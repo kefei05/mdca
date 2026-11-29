@@ -59,7 +59,7 @@ python -m mdca validate case.json     # 只做校验，不计算
 python -m mdca palette <md或目录>      # 口径审计（扫 Markdown 里的数字）
 python -m mdca plugins                # 列插件与默认状态
 python -m mdca selftest               # A 路冒烟（7 条）
-python -m mdca check 300              # A 路边界算例（17 条）
+python -m mdca check 300              # A 路边界算例（18 条）
 
 # B 路（显式启用）
 python -m mdca audit cases/ --plugins thermal,scaling
@@ -68,18 +68,26 @@ python -m mdca check 300 --plugins thermal,scaling
 
 # 回测与自测
 python road_a_backtest.py             # 五大真实数据集，72 条断言
-python -m mdca.inverter selftest      # 反推器判据（12 条）
-python baseline_b_road.py --diff      # B 路 34 算例与基线逐字段对比
+python -m mdca.inverter selftest      # 反推器判据（18 条）
+python baseline_b_road.py --diff      # B 路 35 个算例与基线逐字段对比
 
 # 批量审查外部候选（把一堆审计结果变成可行动的分类）
 python -m mdca.review cases_ai/                        # 控制台 + out/review.json
 python -m mdca.review cases_ai/ --md out/review_ai.md  # 额外写 Markdown 报告
 python -m mdca.review cases/ cases_negative/ cases_ai/  # 一次审多批
 
-powershell -File run_tests.ps1        # 全部 19 项
+powershell -File run_tests.ps1        # 全部 20 项
 ```
 
 ---
+
+### 运行诊断
+
+audit 和 review 默认将 INFO 及更高级别的运行事件写到 stderr，原有控制台报表仍写到 stdout。每条日志含时间、事件名、run_id、命令与耗时。可用 PowerShell 的 2> 将诊断保存到单独文件。排错时先找 run_end 的计数和最后成功阶段，再按同一 run_id 回查输入读取、插件、来源校验、账本追加及报告写入事件。
+
+运行错误与业务判定可分别查看。某一候选被 BLOCK 并不等于命令执行失败。报告和账本的写入阶段各自记录结果。插件事件同时记录算例 ID、源文件名和适用的行号或数组索引。JSONL 的行号从 1 开始，JSON 数组索引从 0 开始。相对证据路径以源文件所在目录为基准。
+
+零候选或发现确定的输出路径冲突时退出码为 2，已有报告与账本保留。部分输入失败时仍处理有效候选，audit 按原业务结论退出，review 返回 2。预检之后的实际 I/O 错误按原有行为处理，并记录对应写入阶段。
 
 ## 三、一次 A 路审计经过什么
 
@@ -237,7 +245,7 @@ near_limit_band_K = 5 K ≈ 2× 热电偶不确定度（±2K）+ 1K
 
 ## 六、A 路的判据
 
-实现见 [mdca/inverter.py](mdca/inverter.py)（900 行，12 条自测）。核心方法只有一句：
+实现见 [mdca/inverter.py](mdca/inverter.py)（1387 非空行，18 条自测）。核心方法只有一句：
 **不需要自己的热阻与实测，用对方给的数检验对方给的数。**
 
 ### 6.1 电磁与功率链闭合（C1~C3）
@@ -440,17 +448,18 @@ Rrs ∝ g / (λ_air · A_gap)          A_gap = π · D_gap · L
 ## 九、测试
 
 ```text
-run_tests.ps1     19 项
+run_tests.ps1     20 项
   A 路  plugins 15 / provenance 9 / scaling 5 / schema 15 / grading 17 /
-        palette 5 / mdca A 路 7 / check A 路 17 / inverter 12 / backtest 5 集
+        palette 5 / mdca A 路 7 / check A 路 18 / inverter 18 / backtest 5 集 /
+        review 10 / doc 一致 / anatomy 7 / spec_audit
   B 路  thermal 13 / thermal 插件 8 / scaling 插件 4 / mdca B 路 10 /
-        check B 路 17+MC / B 路基线 34（差异必须为 0）
+        check B 路 18+MC / B 路基线 35（差异必须为 0）
 ```
 
 ### 措辞纪律
 
 ```text
-「17 条边界算例全部命中预期」= 植入的 17 类错误都被相应规则拦下或降级。
+「18 条边界算例全部命中预期」= 18 个算例均命中各自期望的判定。
 这 ≠ 漏报率（判 PASS 而外部复核不通过）。后者样本量为 0。
 
 「72/72 回测通过」= 断言命中，≠ 判据被证明正确。
@@ -514,6 +523,15 @@ U  来自用户工程文件，待提供原件
 
 ## 十三、文件
 
+下表按去除空白行后的行数统计。
+
+| 文件 | 非空行 |
+|---|---:|
+| `mdca/cli.py` | 1120 |
+| `mdca/inverter.py` | 1387 |
+| `mdca/palette.py` | 890 |
+| `mdca/review.py` | 523 |
+
 ```text
 顶层
   README.md                     用法、判据、限制
@@ -524,7 +542,7 @@ U  来自用户工程文件，待提供原件
   .github/workflows/ci.yml      CI：Python 3.9 / 3.12 上跑全量
 
 包结构
-  mdca/                         15 个模块，命令一律 `python -m mdca.<模块>`
+  mdca/                         19 个 mdca 模块（含 __init__.py 和 __main__.py），命令一律 `python -m mdca.<模块>`
     cli.py                      主入口（校验→拦截→插件→判定→分级→账本）
     inverter.py                 A 路核心判据：电磁链闭合 + 热守恒反推
     anatomy.py                  判据码 → 电机部位映射（可视化地基）
@@ -539,9 +557,12 @@ U  来自用户工程文件，待提供原件
     scaling.py                  B 路缩放律本体
     checks.py                   B 路随机回代自检
     review.py                   批量审查外部候选（五类分类 + 指纹聚合）
+    run_diagnostics.py          审计与批量审查的运行诊断
+    case_io.py                  候选读取与批次来源定位
+    spec_audit.py               Spec 闭环审查门禁
 
 测试与校验
-  run_tests.ps1                 19 项一键自测
+  run_tests.ps1                 20 项一键自测
   road_a_backtest.py            五大真实数据集回测（72 条断言）
   baseline_b_road.py            B 路回归基线（--diff 必须差异 0）
   doc_consistency.py            文档里的行数/项数是否等于实测（防文档漂移）
@@ -552,7 +573,7 @@ U  来自用户工程文件，待提供原件
   cases/                        4 条主算例
   benchmarks/                   3 台基准
   cases_negative/               13 条输入层负例（带 _expect 与 _expect_a 两套期望）
-  cases_edge/                   4 条结论层边界
+  cases_edge/                   5 条结论层边界
   cases_ai/                     10 个外部模型方案
   baselines/v0.2_b_road.json    B 路基线快照
   mdca_schema.json              候选契约（1.0）

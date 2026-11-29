@@ -45,12 +45,15 @@ A 路的结论词汇（与温度无关）：
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
+from . import run_diagnostics as diag
+from .case_io import collect_candidates
 from .palette import MIX_BLOCKING, PALETTE_FIELDS, Palette  # noqa: E402
 from .plugins import (  # noqa: E402
     DEFAULT_PLUGINS,
@@ -74,7 +77,7 @@ from .provenance import (  # noqa: E402
     sha256_bytes,
     sha256_file,
 )
-from .schema import read_jsonl, validate_document  # noqa: E402
+from .schema import validate_document  # noqa: E402
 from .inverter import audit_case_consistency  # noqa: E402
 
 try:
@@ -228,6 +231,8 @@ class Case:
     operating_points: List[Dict[str, Any]] = field(default_factory=list)  # 多工况点
     topology_spec: Dict[str, Any] = field(default_factory=dict)     # 支路热阻拓扑声明
 
+    source_path: Optional[Path] = field(default=None, repr=False, compare=False)
+
     def get(self, key: str) -> Optional[Param]:
         return self.params.get(key)
 
@@ -265,7 +270,7 @@ def load_case(path: Path) -> Case:
     return parse_case_doc(raw, str(path))
 
 
-def parse_case_doc(raw: Dict[str, Any], source: str) -> Case:
+def parse_case_doc(raw: Dict[str, Any], source: str, *, source_path: Optional[Path] = None) -> Case:
     """从 dict 构造 Case。JSONL 与单文件共用此入口。"""
     contract = validate_document(raw)
     params: Dict[str, Param] = {}
@@ -291,6 +296,7 @@ def parse_case_doc(raw: Dict[str, Any], source: str) -> Case:
         scaling=raw.get("scaling") or {},
         sources=raw.get("sources") or [],
         source_file=source,
+        source_path=source_path,
         contract_errors=contract,
         source_type=str(raw.get("source_type") or ""),
         benchmark=str(raw.get("benchmark") or ""),
@@ -330,7 +336,7 @@ def _run_plugin_into(name: str, case: Case, issues: List[Issue]) -> Dict[str, An
 
     约定：插件被**显式启用**却跑不起来，一定记 BLOCK，不静默降级。
     """
-    out = run_plugin(name, case)
+    out = diag.run_plugin(name, case, run_plugin)
     got = _to_issues(out.get("issues") or [])
     issues.extend(got)
     if not out.get("ok") and not any(i.severity == "BLOCK" for i in got):
@@ -483,13 +489,14 @@ def check_domain(case: Case) -> List[Issue]:
                     f"params={'已声明 ' + prm_tb if prm_tb else '未声明'}，"
                     f"domain={'已声明 ' + dom_tb if dom_tb else '未声明'}",
                     (key,), {"params_temp_basis": prm_tb, "domain_temp_basis": dom_tb}))
+                continue
             elif prm_tb != dom_tb:
                 issues.append(Issue(
                     "P2_temp_basis", "BLOCK",
                     f"{key} 的 domain 参考温度 {dom_tb} 与 params 的 {prm_tb} 不一致，"
                     f"超域判断无意义",
                     (key,), {"params_temp_basis": prm_tb, "domain_temp_basis": dom_tb}))
-            continue  # 口径未对齐时不继续做超域判断，避免给出误导性结论
+                continue  # 口径未对齐时不继续做超域判断，避免给出误导性结论
 
         # 用 value 与 interval 的并集：只看 interval 会漏掉「点值越界但区间没改」的情况，
         # 只看 value 会漏掉「区间端点越界」。两者都要覆盖。
@@ -535,6 +542,10 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
     except PluginError as e:
         active, plugin_source = [], "error"
         issues.append(Issue("B0_plugin_name", "BLOCK", str(e), ()))
+        diag.event("plugin_selection_failed", logging.WARNING, stage="plugin",
+                   exception_type=type(e).__name__, message="无法解析有效插件")
+    diag.event("plugin_selected", stage="plugin", plugins=active, plugin_source=plugin_source,
+               message="已解析有效插件")
 
     if plugins is not None and case.plugins:
         # CLI 显式覆盖了 case 的声明：留痕，免得「我明明在文件里写了插件」变成悬案
@@ -581,15 +592,22 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
                     tuple(d["param"] for d in overwritten),
                     {"overwritten": overwritten}))
     elif case.scaling:
+        diag.event("plugin_skipped", stage="plugin", plugin="scaling", reason="not_enabled",
+                   message="算例含缩放输入，插件未启用")
         issues.append(Issue(
             "B1_scaling_skipped", "INFO",
             "case 有 scaling 段但 scaling 插件未启用：Rws/Rsa/Rrs 用 case 里的原值，不缩放",
             ("Rws", "Rsa", "Rrs")))
 
     # ---- 溯源：case 哈希 + 外部来源哈希校验（方案 7.2） ----
-    base_dir = Path(case.source_file).parent if case.source_file else Path.cwd()
-    src_checks = check_sources(case.sources, base_dir)
+    base_dir = (case.source_path or Path(case.source_file)).parent if case.source_file else Path.cwd()
+    with diag.stage("source_check", logging.INFO if case.sources else logging.DEBUG,
+                    source=diag.source_label(case.source_file), sources=len(case.sources)):
+        src_checks = check_sources(case.sources, base_dir)
     src_bad = [s for s in src_checks if not s.ok]
+    if src_bad:
+        diag.event("source_check_rejected", logging.WARNING, stage="source_check",
+                   rejected=len(src_bad), message="来源校验未通过")
     # 哈希基于「规范化审计输入」而非文件字节：
     # 同样的内容无论是 .json 还是 .jsonl 的一行，指纹必须相同，
     # 否则账本会把"换了个文件格式"误报成"输入被修改"。
@@ -683,6 +701,9 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
 
     # ---- 硬拦截：不计算温度 ----
     if blocked:
+        if "thermal" in active:
+            diag.event("plugin_skipped", stage="plugin", plugin="thermal", reason="validation_blocked",
+                       message="输入校验拦截，跳过热插件")
         result["coupling"] = {
             "status": "NOT_RUN",
             "reason": "blocked_by_validation",
@@ -699,7 +720,7 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
 
     # ---- B 路：插件跑温度 ----
     if "thermal" in active:
-        tout = run_plugin("thermal", case)
+        tout = diag.run_plugin("thermal", case, run_plugin)
         plugin_issues = _to_issues(tout.get("issues") or [])
         issues.extend(plugin_issues)
         result["validation"]["issues"] = [i.__dict__ for i in issues]
@@ -856,76 +877,66 @@ def print_report(o: Dict[str, Any]) -> None:
     print(f"  总体结论：{a.get('overall_status')}  {a.get('reasons')}")
 
 
-def _load_cases(f: Path) -> List[Case]:
-    """一个文件 → 一批 Case。.json 一文件一例；.jsonl 每行一例（单行失败不影响其他行）。"""
-    if f.suffix == ".jsonl":
-        out: List[Case] = []
-        for ln, doc, err in read_jsonl(f):
-            if err:
-                print(f"[跳过] {f.name}:{ln} 解析失败 {err}")
-                continue
-            out.append(parse_case_doc(doc, f"{f.name}:{ln}"))
-        return out
-    return [load_case(f)]
-
-
 # --------------------------------------------------------------------------
 # 命令
 # --------------------------------------------------------------------------
 
 
 def cmd_audit(paths: List[str], plugins: Any = None) -> int:
-    files: List[Path] = []
-    for p in paths:
-        pp = Path(p)
-        if pp.is_dir():
-            files.extend(sorted(pp.glob("*.json")))
-            files.extend(sorted(pp.glob("*.jsonl")))
-        elif pp.exists():
-            files.append(pp)
-        else:
-            print(f"[跳过] 不存在：{p}")
-    if not files:
-        print("没有找到算例文件（*.json）")
+    diag.plugin_request(plugins)
+    found, failures = collect_candidates(paths, parse_case_doc)
+    for failure in failures:
+        print(f"[跳过] {failure['source']}：{failure['reason']}")
+    if not found:
+        diag.zero_results("input_read")
+        print("没有有效的算例")
         return 2
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ledger = Ledger(OUT_DIR / LEDGER_NAME)
+    out = OUT_DIR / "audit.json"
+    ledger_path = OUT_DIR / LEDGER_NAME
+    if not diag.preflight_outputs(out, ledger_path):
+        print("输出路径冲突，未写入报告或账本")
+        return 2
+    with diag.stage("output_prepare", source=OUT_DIR.name):
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        ledger = Ledger(ledger_path)
     reports = []
     print("=" * 78)
     print("MDCA 审计报告  v1.0")
     print("=" * 78)
-    all_cases: List[Case] = []
-    for f in files:
-        try:
-            all_cases.extend(_load_cases(f))
-        except Exception as e:
-            print(f"[失败] {f.name}: {type(e).__name__}: {e}")
-    for case in all_cases:
-        o = audit(case, plugins=plugins)
+    for candidate in found:
+        with diag.case_stage(**candidate.diagnostic_fields()):
+            o = audit(candidate.case, plugins=plugins)
+        diag.count("audited")
+        if o["audit"]["overall_status"] == AUDIT_BLOCKED:
+            diag.count("blocked")
 
         # 账本：只追加，改过的输入会留下"变更"痕迹（方案 7.2）
         prov = o["provenance"]
-        prev = ledger.detect_change(o["case_id"], prov["case_hash"])
+        with diag.stage("ledger_read", logging.DEBUG, source=ledger.path.name):
+            prev = ledger.detect_change(o["case_id"], prov["case_hash"])
         if prev:
             print(f"  [变更] {o['case_id']}：输入哈希与上次不同"
                   f"（上次 {str(prev.get('case_hash'))[:12]} → 本次 {prov['case_hash'][:12]}），"
                   f"旧记录已保留")
             o["audit"]["reasons"] = sorted(
                 set(o["audit"]["reasons"]) | {"input_changed_since_last_audit"}, key=str)
-        ledger.append(LedgerEntry(
-            ts=prov["audited_at"], case_id=o["case_id"], case_hash=prov["case_hash"],
-            status=o["audit"]["overall_status"], code_digest=prov["code_digest"],
-            constraint_version=CONSTRAINT_VERSION,
-            delta_cal_K=float((o.get("calibration") or {}).get("delta_cal_K") or 0.0),
-        ))
+        with diag.stage("ledger_append", source=ledger.path.name):
+            ledger.append(LedgerEntry(
+                ts=prov["audited_at"], case_id=o["case_id"], case_hash=prov["case_hash"],
+                status=o["audit"]["overall_status"], code_digest=prov["code_digest"],
+                constraint_version=CONSTRAINT_VERSION,
+                delta_cal_K=float((o.get("calibration") or {}).get("delta_cal_K") or 0.0),
+            ))
 
+        diag.count("ledger_appended")
         print_report(o)
         reports.append(o)
 
-    out = OUT_DIR / "audit.json"
-    payload = {"schema": SCHEMA_VERSION, "reports": reports} if len(reports) > 1 else reports[0]
-    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with diag.stage("report_write", source=out.name, format="json"):
+        payload = {"schema": SCHEMA_VERSION, "reports": reports} if len(reports) > 1 else reports[0]
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    diag.count("published")
     print("-" * 78)
     if reports:
         print("汇总：")
@@ -934,6 +945,9 @@ def cmd_audit(paths: List[str], plugins: Any = None) -> int:
     print(f"JSON：{out}")
     bad = [o for o in reports
            if o["audit"]["overall_status"] in ("MODEL_FAIL", "COUPLING_FAILED")]
+    if bad:
+        diag.event("business_result_nonzero", message="B 路业务结论触发原退出码",
+                   results=len(bad))
     return 0 if not bad else 1
 
 
@@ -1210,6 +1224,13 @@ def cmd_check(args: List[str], plugins: Any = None) -> int:
 # --------------------------------------------------------------------------
 
 
+def _audit_argument_error(exc: PluginError) -> int:
+    diag.event("plugin_request_invalid", logging.WARNING, stage="input_scan",
+               exception_type=type(exc).__name__, message="插件参数无效")
+    print(f"参数错误：{exc}")
+    return 2
+
+
 def main(argv: List[str]) -> int:
     if not argv:
         print(__doc__)
@@ -1218,6 +1239,8 @@ def main(argv: List[str]) -> int:
     try:
         argv, plugins = split_plugin_args(argv)
     except PluginError as e:
+        if argv[0] == "audit":
+            return diag.run_command("audit", _audit_argument_error, e)
         print(f"参数错误：{e}")
         return 2
 
@@ -1227,7 +1250,7 @@ def main(argv: List[str]) -> int:
 
     cmd, rest = argv[0], argv[1:]
     if cmd == "audit":
-        return cmd_audit(rest or ["cases"], plugins=plugins)
+        return diag.run_command("audit", cmd_audit, rest or ["cases"], plugins=plugins)
     if cmd == "validate":
         return cmd_validate(rest)
     if cmd == "palette":

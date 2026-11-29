@@ -466,6 +466,32 @@
    "V5_interval"
   ]
  },
+ "cases_edge/E5_aligned_temp_basis_out_of_domain.json": {
+  "Tr": null,
+  "Ts": null,
+  "Tw": 109.456,
+  "Twc": 109.456,
+  "blocks": [],
+  "coupling": "CONVERGED",
+  "infos": [
+   "V2_conservative"
+  ],
+  "interval": [
+   82.059,
+   199.167
+  ],
+  "model_nodes": 2,
+  "reasons": [
+   "D1_out_of_domain",
+   "temperature_bound_crosses_limit"
+  ],
+  "reviews": [
+   "D1_out_of_domain"
+  ],
+  "status": "MODEL_REVIEW",
+  "stress_flipped": false,
+  "warns": []
+ },
  "cases_negative/N01_missing_param.json": {
   "Tr": null,
   "Ts": null,

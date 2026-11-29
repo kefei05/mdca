@@ -9,7 +9,7 @@
 
 检查三类：
     ① 文档里的 `<file>.py  N 行` 与 `<file>.py | ~N |` 是否等于实际行数
-    ② 文档里的「N 个 mdca 模块」是否等于实际 mdca_*.py 数
+    ② 文档里的「N 个 mdca 模块」是否等于实际 mdca/*.py 数
     ③ 文档里的「run_tests.ps1 N 项」与脚本实际 Step 数、各 Step 标签里的条数
 
 用法：
@@ -48,7 +48,7 @@ TOL = 0
 
 
 def count_lines(path: Path) -> int:
-    return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+    return sum(bool(line.strip()) for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
 def actual_lines() -> Dict[str, int]:
@@ -63,13 +63,13 @@ def actual_lines() -> Dict[str, int]:
 # 两种写法：
 #   "  mdca.py              1200 行  编排（...）"
 #   "| `mdca_inverter.py` | ~900 | A 路核心..."
-PAT_A = re.compile(r"([A-Za-z0-9_]+\.py)\s+(~?\d+)\s*行")
-PAT_B = re.compile(r"\|\s*`?([A-Za-z0-9_]+\.py)`?\s*\|\s*~?(\d+)\s*\|")
+PAT_A = re.compile(r"((?:mdca/)?[A-Za-z0-9_]+\.py)\s+(~?\d+)\s*行")
+PAT_B = re.compile(r"\|\s*`?((?:mdca/)?[A-Za-z0-9_]+\.py)`?\s*\|\s*~?(\d+)\s*\|")
 
 
 def check_line_claims() -> List[Tuple[str, int, str, int, int]]:
     """返回 (文档, 行号, 文件名, 文档值, 实际值)。"""
-    actual = actual_lines()
+    actual = {name.removeprefix("mdca/"): count for name, count in actual_lines().items()}
     bad: List[Tuple[str, int, str, int, int]] = []
     for doc in DOCS:
         p = HERE / doc
@@ -79,16 +79,17 @@ def check_line_claims() -> List[Tuple[str, int, str, int, int]]:
             for pat in (PAT_A, PAT_B):
                 for m in pat.finditer(line):
                     name, claimed = m.group(1), int(m.group(2))
-                    if name not in actual:
+                    key = name.removeprefix("mdca/")
+                    if key not in actual:
                         continue
-                    if abs(claimed - actual[name]) > TOL:
-                        bad.append((doc, i, name, claimed, actual[name]))
+                    if abs(claimed - actual[key]) > TOL:
+                        bad.append((doc, i, name, claimed, actual[key]))
     return bad
 
 
 def check_module_count() -> List[Tuple[str, int, int, int]]:
-    """「N 个 mdca 模块」vs 实际 mdca_*.py 数量。"""
-    real = len(list(HERE.glob("mdca*.py")))
+    """「N 个 mdca 模块」vs 实际 mdca/*.py 数量。"""
+    real = len(list((HERE / "mdca").glob("*.py")))
     pat = re.compile(r"(\d+)\s*个\s*mdca\s*模块")
     bad: List[Tuple[str, int, int, int]] = []
     for doc in DOCS:
@@ -151,7 +152,7 @@ def apply_fix(bad_lines, bad_mod, bad_steps) -> int:
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     # 模块数
-    real_mod = len(list(HERE.glob("mdca*.py")))
+    real_mod = len(list((HERE / "mdca").glob("*.py")))
     total_lines = sum(count_lines(HERE / n) for n in LINE_CHECKED if (HERE / n).exists())
     for doc, ln, claimed, real in bad_mod:
         p = HERE / doc

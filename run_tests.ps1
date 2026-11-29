@@ -13,8 +13,8 @@ $psExe = (Get-Process -Id $PID).Path
 function Step($name, $cmd) {
     Write-Host ("--- " + $name) -ForegroundColor Cyan
     & $psExe -NoProfile -Command $cmd
-    if ($LASTEXITCODE -ne 0) { $script:fail++; $results += "$name : FAIL" }
-    else { $results += "$name : OK" }
+    if ($LASTEXITCODE -ne 0) { $script:fail++; $script:results += "$name : FAIL" }
+    else { $script:results += "$name : OK" }
 }
 
 Write-Host ""
@@ -26,12 +26,13 @@ Step "schema 15"       "python -m mdca.schema selftest"
 Step "grading 17"      "python -m mdca.grading selftest"
 Step "palette 5"       "python -m mdca.palette --selftest"
 Step "mdca A 路 7"     "python -m mdca selftest"
-Step "check A 路 17"   "python -m mdca check 300"
+Step "check A 路 18"   "python -m mdca check 300"
 Step "inverter 18"     "python -m mdca.inverter selftest"
 Step "backtest 5 集"   "python road_a_backtest.py"
 Step "review 10"       "python -m mdca.review selftest"
 Step "doc 一致"        "python doc_consistency.py"
 Step "anatomy 7"       "python -m mdca.anatomy selftest"
+Step "spec_audit"      "python -m mdca.spec_audit selftest"
 
 Write-Host ""
 Write-Host "########## B 路（显式启用插件）##########" -ForegroundColor Magenta
@@ -39,8 +40,8 @@ Step "thermal 13"      "python -m mdca.thermal --selftest"
 Step "thermal 插件 8"  "python -m mdca.plugin_thermal"
 Step "scaling 插件 4"  "python -m mdca.plugin_scaling"
 Step "mdca B 路 10"    "python -m mdca selftest --plugins thermal,scaling"
-Step "check B 路 17+MC" "python -m mdca check 300 --plugins thermal,scaling"
-Step "B 路基线 34"     "python baseline_b_road.py --diff"
+Step "check B 路 18+MC" "python -m mdca check 300 --plugins thermal,scaling"
+Step "B 路基线 35"     "python baseline_b_road.py --diff"
 
 Write-Host ""
 Write-Host "===== 汇总 =====" -ForegroundColor Yellow

@@ -28,6 +28,7 @@ review.py   审查外部候选：没有标签、来源混杂、字段可能不�
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -37,10 +38,11 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
+from . import run_diagnostics as diag
+from .case_io import collect_candidates
 from .cli import audit, load_case, parse_case_doc  # noqa: E402
 from .grading import grade, load_config  # noqa: E402
 from .plugins import PluginError, split_plugin_args  # noqa: E402
-from .schema import read_jsonl  # noqa: E402
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -70,64 +72,9 @@ CLASS_LABEL = dict(CLASSES)
 
 
 def collect_cases(paths: Sequence[str]) -> Tuple[List[Tuple[str, Any]], List[Dict[str, str]]]:
-    """把目录 / 单文件 / JSON 数组 展开成 [(来源标签, Case 或失败记录)]。"""
-    found: List[Tuple[str, Any]] = []
-    failures: List[Dict[str, str]] = []
-
-    for p in paths:
-        pp = Path(p)
-        if pp.is_dir():
-            files = sorted(list(pp.glob("*.json")) + list(pp.glob("*.jsonl")))
-        elif pp.exists():
-            files = [pp]
-        else:
-            failures.append({"source": p, "reason": "路径不存在"})
-            continue
-
-        for f in files:
-            if f.suffix == ".jsonl":
-                for ln, doc, err in read_jsonl(f):
-                    label = f"{f.name}:{ln}"
-                    if err:
-                        failures.append({"source": label, "reason": f"JSONL 解析失败 {err}"})
-                        continue
-                    try:
-                        found.append((label, parse_case_doc(doc, label)))
-                    except Exception as e:  # noqa: BLE001
-                        failures.append({"source": label,
-                                         "reason": f"{type(e).__name__}: {e}"})
-                continue
-
-            try:
-                raw = json.loads(f.read_text(encoding="utf-8-sig"))
-            except Exception as e:  # noqa: BLE001
-                failures.append({"source": f.name, "reason": f"JSON 解析失败：{e}"})
-                continue
-
-            # 一个 .json 里装多条：顶层是数组，或 {"cases": [...]}
-            if isinstance(raw, list):
-                for i, doc in enumerate(raw):
-                    label = f"{f.name}#{i}"
-                    try:
-                        found.append((label, parse_case_doc(doc, label)))
-                    except Exception as e:  # noqa: BLE001
-                        failures.append({"source": label,
-                                         "reason": f"{type(e).__name__}: {e}"})
-            elif isinstance(raw, dict) and isinstance(raw.get("cases"), list):
-                for i, doc in enumerate(raw["cases"]):
-                    label = f"{f.name}#{i}"
-                    try:
-                        found.append((label, parse_case_doc(doc, label)))
-                    except Exception as e:  # noqa: BLE001
-                        failures.append({"source": label,
-                                         "reason": f"{type(e).__name__}: {e}"})
-            else:
-                try:
-                    found.append((f.name, load_case(f)))
-                except Exception as e:  # noqa: BLE001
-                    failures.append({"source": f.name,
-                                     "reason": f"{type(e).__name__}: {e}"})
-    return found, failures
+    """展开审查输入，保留原有的标签与算例接口。"""
+    found, failures = collect_candidates(paths, parse_case_doc, arrays=True)
+    return [(item.label, item.case) for item in found], failures
 
 
 # --------------------------------------------------------------------------
@@ -546,15 +493,20 @@ def selftest() -> bool:
 
 
 def main(argv: List[str]) -> int:
-    if not argv:
-        print(__doc__)
-        return 2
-    if argv[0] == "selftest":
+    if argv and argv[0] == "selftest":
         return 0 if selftest() else 1
-    if argv[0] in ("-h", "--help"):
+    if argv and argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
 
+    return diag.run_command("review", _run_review, argv)
+
+
+def _run_review(argv: List[str]) -> int:
+    if not argv:
+        diag.zero_results("input_scan")
+        print(__doc__)
+        return 2
     targets: List[str] = []
     md_path: Optional[str] = None
     i = 0
@@ -562,6 +514,8 @@ def main(argv: List[str]) -> int:
         a = argv[i]
         if a == "--md":
             if i + 1 >= len(argv):
+                diag.event("output_argument_missing", logging.WARNING, stage="output_prepare",
+                           message="Markdown 输出路径缺失")
                 print("--md 需要一个输出路径")
                 return 2
             md_path = argv[i + 1]
@@ -577,32 +531,54 @@ def main(argv: List[str]) -> int:
     try:
         targets, plugins = split_plugin_args(targets)
     except PluginError as e:
+        diag.event("plugin_request_invalid", logging.WARNING, stage="input_scan",
+                   exception_type=type(e).__name__, message="插件参数无效")
         print(f"参数错误：{e}")
         return 2
 
+    diag.plugin_request(plugins)
     if not targets:
+        diag.zero_results("input_scan")
         print("请给出要审查的目录或文件")
         return 2
 
     try:
-        cfg = load_config()
+        with diag.stage("config_read", source="grading.json"):
+            cfg = load_config()
     except Exception as e:  # noqa: BLE001
         print(f"分级配置读取失败：{e}")
         return 2
 
-    found, failures = collect_cases(targets)
+    found, failures = collect_candidates(targets, parse_case_doc, arrays=True)
     rows: List[Dict[str, Any]] = []
-    for label, case in found:
+    for candidate in found:
+        label = candidate.label
         try:
-            rows.append(review_one(label, case, cfg, plugins))
+            with diag.case_stage(**candidate.diagnostic_fields()):
+                row = review_one(label, candidate.case, cfg, plugins)
+            rows.append(row)
+            diag.count("audited")
+            if row["status"] == "AUDIT_BLOCKED":
+                diag.count("blocked")
         except Exception as e:  # noqa: BLE001
             failures.append({"source": label, "reason": f"审计失败：{type(e).__name__}: {e}"})
 
+    if not rows:
+        diag.zero_results("case" if found else "input_read")
+        print("没有有效的审查结果")
+        return 2
+    jpath = OUT_DIR / "review.json"
+    mpath = Path(md_path) if md_path else None
+    output_paths = [jpath] if mpath is None else [jpath, mpath]
+    if not diag.preflight_outputs(*output_paths):
+        print("输出路径冲突，未写入报告")
+        return 2
     stats = aggregate(rows, failures)
     title = "、".join(targets)
     print_console(stats, rows, failures, title)
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with diag.stage("output_prepare", source=OUT_DIR.name):
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
         "schema": "1.0",
         "title": title,
@@ -613,15 +589,18 @@ def main(argv: List[str]) -> int:
         "rows": rows,
         "failures": failures,
     }
-    jpath = OUT_DIR / "review.json"
-    jpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with diag.stage("report_write", source=jpath.name, format="json"):
+        jpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    diag.count("published")
     print(f"\nJSON：{jpath}")
 
-    if md_path:
-        mpath = Path(md_path)
-        mpath.parent.mkdir(parents=True, exist_ok=True)
-        mpath.write_text(render_markdown(stats, rows, failures, title, plugins),
-                         encoding="utf-8")
+    if mpath is not None:
+        with diag.stage("output_prepare", source=mpath.parent.name):
+            mpath.parent.mkdir(parents=True, exist_ok=True)
+        with diag.stage("report_write", source=mpath.name, format="markdown"):
+            mpath.write_text(render_markdown(stats, rows, failures, title, plugins),
+                             encoding="utf-8")
+        diag.count("published")
         print(f"Markdown：{mpath}")
 
     # 退出码只表示「审查本身是否完成」：0 = 完成，2 = 有读取/审计失败。
