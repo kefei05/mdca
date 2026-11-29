@@ -1,6 +1,10 @@
-# MDCA — 电机设计约束审计器
+# 电机设计数据校验工具（MDCA）
+
+**Motor Design Data Checker**
 
 [English](README.en.md) · [MIT 许可证](LICENSE)
+
+检查电机设计数据的单位、工况和计算结果是否一致，并生成可追溯的审计报告。
 
 > ## ⚠️ 使用前必读：五条限制
 >

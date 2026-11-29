@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mdca"
 version = "0.4.0"
-description = "Consistency and constraint auditing for motor design data"
+description = "Check motor design data and generate audit reports | 检查电机设计数据并生成审计报告"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

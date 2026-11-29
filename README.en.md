@@ -1,8 +1,10 @@
-# MDCA — Motor Design Constraint Auditor
+# Motor Design Data Checker (MDCA)
+
+**电机设计数据校验工具**
 
 [简体中文](README.md) · [MIT License](LICENSE)
 
-MDCA audits candidate data from motor design workflows. It checks whether units, reference conditions, loss calculations, and reported thermal results agree before engineers spend time on detailed simulation or testing. It accepts candidates from optimizers, AI tools, and human engineers, and produces findings with reason codes and machine-readable reports.
+Check motor design data for consistent units, operating conditions, and calculations, and generate traceable audit reports. MDCA helps engineers review candidate data before detailed simulation or testing. It accepts candidates from optimizers, AI tools, and human engineers, and produces findings with reason codes and machine-readable reports.
 
 ## Quick start
 
