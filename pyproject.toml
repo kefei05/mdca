@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mdca"
 version = "0.4.0"
-description = "电机设计约束审计器 —— 审数据能不能用，不算电机的性能"
+description = "Consistency and constraint auditing for motor design data"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT with Non-Commercial Clause" }
+license = { text = "MIT" }
 authors = [{ name = "kefei" }]
 keywords = ["motor-design", "audit", "pmsm", "thermal-network", "consistency-check"]
 classifiers = [

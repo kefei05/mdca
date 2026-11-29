@@ -1,5 +1,7 @@
 # 参与与改动
 
+[English project guide](README.en.md)
+
 这个工具只做一件事：判断一批电机数据能不能立住。它的价值全在判据上，所以对改动的唯一要求是——**每条判据都得有可追溯的依据，每次改动都得能被现有测试证明没弄坏别的东西**。
 
 ## 环境
@@ -12,7 +14,7 @@ python --version        # 需要 ≥ 3.9
 ## 改动前先跑一遍
 
 ```powershell
-powershell -File run_tests.ps1    # 19 项，全绿才动手
+powershell -File run_tests.ps1    # 20 项，全绿才动手
 ```
 
 ## 加一条新判据的流程

@@ -1,5 +1,7 @@
 # MDCA — 电机设计约束审计器
 
+[English](README.en.md) · [MIT 许可证](LICENSE)
+
 > ## ⚠️ 使用前必读：五条限制
 >
 > ```text
@@ -535,7 +537,7 @@ U  来自用户工程文件，待提供原件
 ```text
 顶层
   README.md                     用法、判据、限制
-  LICENSE                       MIT + 非商用条款（source-available，非开源）
+  LICENSE                       标准 MIT 许可证
   CONTRIBUTING.md               改判据的六步流程
   pyproject.toml                项目元信息（可 pip install -e .）
   requirements.txt              无第三方依赖，仅注明 Python ≥ 3.9
