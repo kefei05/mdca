@@ -1,0 +1,4 @@
+case_id,source_type,Tw_max[C],temperature_type,Pcu[W],Pcu.verified,Pfe[W],Pfe.verified,Ta[C],Ta.verified,N_ref[turns],N_ref.verified,N_coil[turns],N_coil.verified,R_ref[Ohm],R_ref.verified,R_phase[Ohm],R_phase.verified,R_phase.winding_constraint
+DEMO-unknown,human,155,mean,13.6,true,5.33,true,25,true,8,true,6,true,0.032,true,0.024,true,
+DEMO-wire,human,155,mean,13.6,true,5.33,true,25,true,8,true,6,true,0.032,true,0.024,true,fixed_wire
+DEMO-copper,human,155,mean,13.6,true,5.33,true,25,true,8,true,6,true,0.032,true,0.024,true,fixed_total_copper

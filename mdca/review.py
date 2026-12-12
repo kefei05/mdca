@@ -13,14 +13,18 @@ review.py   审查外部候选：没有标签、来源混杂、字段可能不�
 核心不是「再跑一遍 audit」，而是**把一堆审计结果变成可行动的分类**：
 
     格式不对      输入本身不合契约（P0 / V1 / V5 / V6 / P1 / P2）→ 让对方按契约重交
-    物理不可能    电磁链或热守恒自洽性被证伪（C1~C3 / I1~I4）→ 直接淘汰
+    模型内矛盾    核对输入、适用条件和计算过程后重跑
     数据没来源    未验证且未声明保守方向（V2）→ 找来源，不是找错
     待人工确认    超域 / 外推 / 基准豁免（REVIEW）→ 人看一眼
-    全干净        AUDIT_PASS → 可以进下一轮
+    已审项通过    检查未审项和适用范围
 
 用法：
+    python -m mdca review docs/预审模板.csv --out-dir out/demo --md out/demo.md
+    python -m mdca review docs/预审模板.csv --out-dir out/demo --tasks out/demo/补件.csv
     python -m mdca.review cases_ai/                  # 控制台报告 + out/review.json
     python -m mdca.review cases_ai/ --md out/r.md    # 额外写 Markdown 报告
+    python -m mdca.review cases_ai/ --out-dir out/before --md out/before/review.md
+    python -m mdca.review cases_ai/ --compare out/before/review.json --out-dir out/after
     python -m mdca.review cases/ cases_ai/ --plugins thermal,scaling
     python -m mdca.review 某个候选.jsonl             # 单文件（支持 JSONL）
 """
@@ -28,21 +32,26 @@ review.py   审查外部候选：没有标签、来源混杂、字段可能不�
 from __future__ import annotations
 
 import json
+import html
 import logging
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
 from . import run_diagnostics as diag
-from .case_io import collect_candidates
+from .case_io import collect_candidates, publish_reports, split_batch_plugins, split_paths
 from .cli import audit, load_case, parse_case_doc  # noqa: E402
 from .grading import grade, load_config  # noqa: E402
-from .plugins import PluginError, split_plugin_args  # noqa: E402
+from .provenance import LEDGER_NAME, sha256_bytes
+from .review_compare import compare_reports, comparison_lines, read_reference, trace_entry
+from .review_tasks import render_tasks
+from .plugins import PluginError  # noqa: E402
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -64,6 +73,116 @@ CLASSES: List[Tuple[str, str]] = [
     ("error", "读取或审计失败"),
 ]
 CLASS_LABEL = dict(CLASSES)
+DISPLAY_CLASS = dict(CLASS_LABEL, physically_impossible="模型内矛盾", clean="已审项通过")
+DISPLAY_TIER = {"淘汰": "退回核对", "送外部": "待评估送审"}
+ACTIONS = {
+    "physically_impossible": "核对输入、模型前提和计算过程后重跑",
+    "format_error": "按契约更正输入或来源后重交",
+    "unverifiable": "补充数据来源、测量记录和保守方向",
+    "needs_review": "补充适用工况和支持证据后复核",
+    "clean": "核对未审范围，确认本轮需要的判据是否已执行",
+    "error": "排查读取或审计失败原因",
+}
+
+
+def _kcl_evidence(detail):
+    """用引擎留存的数值标明模型前提，不把复算称为实测真值。"""
+    parts = []
+    for node, label in (("Tw", "绕组"), ("Tr", "转子")):
+        reported = detail.get(f"{node}_reported_C")
+        computed = detail.get(f"{node}_kcl_true_C")
+        residual = detail.get(f"{node}_residual_K")
+        if None in (reported, computed, residual):
+            continue
+        text = f"{label}申报 {reported} °C，模型复算 {computed} °C，申报减复算 {residual} K"
+        if detail.get(f"{node}_fingerprint"):
+            text += f"，待核对 {detail[node + '_fingerprint']}"
+        parts.append(text)
+    if parts:
+        return "按给定稳态热路核对。" + "；".join(parts)
+    return ""
+
+
+def review_guidance(case, issues, coverage, default_action):
+    """用原始审计证据生成工程师可复核的补件清单。"""
+    notes, tasks = [], []
+    for issue in issues:
+        if issue["severity"] not in ("BLOCK", "REVIEW") and issue["code"] != "C2_slot_fill_basis_note":
+            continue
+        code = issue["code"]
+        detail = issue.get("detail") or {}
+        message = issue["message"]
+        action = default_action
+        if code == "D1_out_of_domain":
+            key = issue["params"][0]
+            parameter = case.params[key]
+            unit = parameter.unit
+            basis = parameter.palette.temp_basis
+            low, high = detail["target"]
+            lower, upper = detail["domain"]
+            message = f"{key} 申报 {low:g}–{high:g} {unit}，校准域 {lower:g}–{upper:g} {unit}"
+            if basis:
+                message += f"，共同温度基准 {basis}"
+            action = "提供覆盖该工况的校准记录，证据不足时保留复核"
+        elif code == "I1_kcl_violation":
+            message = _kcl_evidence(detail) or message
+            action = "核对节点连接、各支路损耗与测温位置"
+        elif code.startswith("V2_"):
+            action = ACTIONS["unverifiable"]
+            values = [f"{name}={case.params[name].value:g} {case.params[name].unit}"
+                      for name in issue["params"] if name in case.params]
+            if values:
+                message = "、".join(values) + " · " + message
+        elif code.startswith("C2_turn_scaling_"):
+            action = "提供线规、平均匝长、并联支路和同温电阻记录，核实总净铜面积"
+        elif code == "C1_bus_voltage_tight":
+            action = "提供最低带载母线电压与控制器限流记录"
+        elif code == "P1_source_hash":
+            action = "核对原始证据文件的相对路径、可读性与申报的 SHA-256"
+        notes.append(f"{code} · {message}" + (f" · {action}" if action != default_action else ""))
+        tasks.append({"kind": issue["severity"], "code": code, "fields": "、".join(issue["params"]),
+                      "observation": message, "action": action})
+    notes.append(f"自洽性覆盖 {coverage['audited_count']}/{coverage['total']}，已审 "
+                 + ("、".join(coverage["audited"]) or "无"))
+    for item in coverage["skipped"]:
+        reason = "、".join(item["missing"]) or item.get("reason", "请核对适用条件")
+        notes.append(f"未审 {item['check']} · {reason}")
+    if coverage["skipped"]:
+        fields = sorted({key for item in coverage["skipped"] for key in item["missing"]})
+        tasks.append({"kind": "SCOPE", "fields": "、".join(fields),
+                      "observation": "未审 " + "、".join(item["check"] for item in coverage["skipped"]),
+                      "action": "按用途确认适用判据，补齐所需字段或记录不适用理由"})
+    return notes, tasks
+
+
+def review_lines(row):
+    yield f"{row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]} · {row['source']}"
+    yield "启用插件 " + ("、".join(row["plugins"]) or "无（A 路）")
+    yield ACTIONS[row["class"]]
+    yield from row.get("thermal_notes", [])
+    for item in row.get("trace", {}).get("sources", []):
+        digest = (item["actual"] or "")[:12] or "未取得"
+        yield f"证据 {item['name']} · {item['reason']} · SHA-256 摘要 {digest}"
+    yield from row.get("guidance", [])
+    yield from row["warnings"]
+
+
+def _thermal_notes(result):
+    """区分插件启用、因输入拦截跳过和已有热模型结果。"""
+    if "thermal" not in result["plugins"]["active"]:
+        return []
+    notes = []
+    temperature = result.get("temperature") or {}
+    fields = (("winding_point_C", "绕组点值"), ("winding_corrected_C", "修正值"),
+              ("rotor_point_C", "转子点值"))
+    values = [f"{label} {temperature[key]} °C" for key, label in fields if temperature.get(key) is not None]
+    if values:
+        notes.append("热模型 · " + "，".join(values))
+    else:
+        notes.append("未取得热模型温度，请核对输入拦截或求解状态。")
+    if result["audit"].get("reasons"):
+        notes.append("审计原因 · " + "、".join(result["audit"]["reasons"]))
+    return notes
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +269,7 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         warns.append(f"AUDIT_PASS 但自洽性判据 0/{cov.get('total', '?')} 条被触发"
                      f"（字段不足），该 PASS 只覆盖口径层")
     elif cls == "clean" and cov.get("skipped_count", 0) > 0:
-        warns.append(f"AUDIT_PASS 但仍有 {cov['skipped_count']} 条判据因缺字段未审")
+        warns.append(f"AUDIT_PASS 但仍有 {cov['skipped_count']} 条判据未审，请核对字段和适用条件")
 
     # 一句可读的主要矛盾
     why = "—"
@@ -161,6 +280,7 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
     elif reviews:
         why = reviews[0]
 
+    guidance, tasks = review_guidance(case, issues, cov, ACTIONS[cls])
     return {
         "source": label,
         "case_id": getattr(case, "case_id", label),
@@ -178,6 +298,11 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         "plugins": active,
         "checks_run": list((o.get("consistency") or {}).get("checks_run") or []),
         "warnings": warns,
+        "guidance": guidance,
+        "tasks": tasks,
+        "thermal_notes": _thermal_notes(o),
+        "trace": trace_entry(label, case.case_id, o["provenance"]),
+        "versions": {key: o["provenance"][key] for key in ("code_digest", "constraint_version")},
     }
 
 
@@ -250,7 +375,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     print("=" * 78)
     print(f"MDCA 批量审查：{title}")
     print("=" * 78)
-    print(f"候选 {stats['total']} 条，读取失败 {stats['failed']} 条")
+    print(f"候选 {stats['total']} 条，读取或审计失败 {stats['failed']} 条")
     if stats["total"] == 0:
         print("\n没有可审查的候选。")
         for f in failures:
@@ -262,7 +387,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         if c["count"] == 0:
             continue
         bar = "█" * max(1, round(c["pct"] / 4))
-        print(f"  {c['label']:<12}{c['count']:>4}  {c['pct']:>5.1f}%  {bar}")
+        print(f"  {DISPLAY_CLASS[c['key']]:<12}{c['count']:>4}  {c['pct']:>5.1f}%  {bar}")
 
     print("\n【状态】")
     for s in stats["status"]:
@@ -270,7 +395,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
 
     print("\n【四档】")
     for t in stats["tiers"]:
-        print(f"  {t['key']:<10}{t['count']:>4}")
+        print(f"  {DISPLAY_TIER.get(t['key'], t['key']):<10}{t['count']:>4}")
 
     if stats["checks_run"]:
         print("\n【A 路自洽性判据触发次数】")
@@ -280,7 +405,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     if stats["top_fingerprints"]:
         print("\n【错法指纹（具体到错在哪一步）】")
         for f in stats["top_fingerprints"]:
-            mark = "  ← 系统性" if f["count"] >= 3 else ""
+            mark = "  ← 重复出现，请核对共用来源" if f["count"] >= 3 else ""
             print(f"  {f['fingerprint']:<52}{f['count']:>4}{mark}")
 
     print("\n【矛盾码频次】")
@@ -290,7 +415,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     print("\n【按来源交叉】")
     if True:
         tiers = ["淘汰", "人工复核", "继续优化", "送外部"]
-        hdr = f"  {'来源':<14}{'条数':>5}" + "".join(f"{t:>10}" for t in tiers)
+        hdr = f"  {'来源':<14}{'条数':>5}" + "".join(f"{DISPLAY_TIER.get(t, t):>10}" for t in tiers)
         print(hdr)
         for s, d in stats["by_source_type"].items():
             line = f"  {s:<14}{d['total']:>5}" + "".join(
@@ -298,53 +423,62 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
             print(line)
 
     if stats.get("warnings"):
-        print("\n【盲区提示（这些 case 的结论只是「没审」，不是「没问题」）】")
+        print("\n【未审范围与复核提示】")
         for w in stats["warnings"]:
             print(f"  {w['count']:>3} 条  {w['message']}")
 
     print("\n【逐条明细】")
     for r in rows:
-        print(f"  {str(r['case_id'])[:24]:<26}{r['status']:<14}{r['tier_label']:<8}"
-              f"{r['class_label']:<12}{r['why'][:34]}")
+        for line in review_lines(r):
+            print("  " + line)
+        print()
 
     if failures:
-        print("\n【读取失败】")
+        print("\n【读取或审计失败】")
         for f in failures:
             print(f"  {f['source']}: {f['reason']}")
 
 
+def _md(value):
+    """外部字段只作为单行文字呈现，避免干扰表格或生成链接。"""
+    text = html.escape(" ".join(str(value).splitlines()), quote=False)
+    for char in "\\`[]|*~":
+        text = text.replace(char, "\\" + char)
+    return text
+
+
 def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
                     failures: List[Dict[str, str]], title: str,
-                    plugins: Optional[str]) -> str:
+                    plugins: Optional[str], comparison=None, report_id=None) -> str:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     L: List[str] = []
     L.append("# MDCA 批量审查报告")
     L.append("")
-    L.append(f"> 目标：`{title}`")
+    L.append(f"> 目标：{_md(title)}")
     L.append(f"> 生成时间：{now}")
-    L.append(f"> 插件：{plugins or '(无，A 路)'}")
-    L.append(f"> 候选 {stats['total']} 条，读取失败 {stats['failed']} 条")
+    if report_id:
+        L.append(f"> 报告编号：{report_id}")
+    modes = sorted({"、".join(row["plugins"]) or "无（A 路）" for row in rows})
+    L.append(f"> 实际启用的插件组合：{_md(' / '.join(modes))}")
+    L.append(f"> 候选 {stats['total']} 条，读取或审计失败 {stats['failed']} 条")
     L.append("")
-    L.append("> ⚠️ 本报告只说明「这批数据自己能不能立住」，不说明电机的真实性能。"
-             "`物理不可能`以外的分类都不等于「电机合格」。")
+    L.append("> 预审只反映已执行判据。档位用于安排复核，整机性能和放行仍需工程验证。")
     L.append("")
 
+    if comparison:
+        L.extend(["## 补件对比", ""])
+        for line in comparison_lines(comparison):
+            L.append("- " + _md(line))
+        L.append("")
     L.append("## 一、分类摘要")
     L.append("")
     L.append("| 分类 | 条数 | 占比 | 该怎么处理 |")
     L.append("|---|---:|---:|---|")
-    handle = {
-        "physically_impossible": "直接淘汰；已证伪，不是待确认项",
-        "format_error": "让对方按契约重交",
-        "unverifiable": "找来源或补 conservatism 声明，不是找错",
-        "needs_review": "人看一眼（超域/外推/基准豁免）",
-        "clean": "可进下一轮",
-        "error": "人工排查",
-    }
+    handle = ACTIONS
     for c in stats["classes"]:
         if c["count"] == 0:
             continue
-        L.append(f"| {c['label']} | {c['count']} | {c['pct']}% | {handle.get(c['key'], '')} |")
+        L.append(f"| {DISPLAY_CLASS[c['key']]} | {c['count']} | {c['pct']}% | {handle[c['key']]} |")
     L.append("")
 
     L.append("## 二、状态与档位")
@@ -357,7 +491,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     L.append("| 档位 | 条数 |")
     L.append("|---|---:|")
     for t in stats["tiers"]:
-        L.append(f"| {t['key']} | {t['count']} |")
+        L.append(f"| {DISPLAY_TIER.get(t['key'], t['key'])} | {t['count']} |")
     L.append("")
 
     if stats["checks_run"]:
@@ -372,33 +506,30 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     if stats["top_fingerprints"]:
         L.append("## 四、错法指纹")
         L.append("")
-        L.append("指纹说明「错在哪一步」，比只报一个原因码更有用。")
-        L.append("出现 3 次及以上的标为「系统性」——同一批数据里反复出现同一个指纹，")
-        L.append("说明是生成器的一致缺陷，不是个别笔误。")
+        L.append("同一指纹出现至少 3 次时标为重复出现。请检查重复提交和共用数据源，再核实成因。")
         L.append("")
         L.append("| 指纹 | 出现次数 | 判读 |")
         L.append("|---|---:|---|")
         for f in stats["top_fingerprints"]:
-            tag = "**系统性错法**" if f["count"] >= 3 else "个别"
-            L.append(f"| `{f['fingerprint']}` | {f['count']} | {tag} |")
+            tag = "**重复出现**" if f["count"] >= 3 else "个别"
+            L.append(f"| {_md(f['fingerprint'])} | {f['count']} | {tag} |")
         L.append("")
 
     if stats["by_source_type"]:
         L.append("## 五、按来源交叉")
         L.append("")
         tiers = ["淘汰", "人工复核", "继续优化", "送外部"]
-        L.append("| 来源 | 条数 | " + " | ".join(tiers) + " |")
+        L.append("| 来源 | 条数 | " + " | ".join(DISPLAY_TIER.get(t, t) for t in tiers) + " |")
         L.append("|---|---:|" + "---:|" * len(tiers))
         for s, d in stats["by_source_type"].items():
-            L.append(f"| {s} | {d['total']} | "
+            L.append(f"| {_md(s)} | {d['total']} | "
                      + " | ".join(str(d["tiers"].get(t, 0)) for t in tiers) + " |")
         L.append("")
 
     if stats.get("warnings"):
         L.append("## 六、盲区提示")
         L.append("")
-        L.append("**这些 case 的结论是「没审」，不是「没问题」。**"
-                 "要看完整结论需按提示启用对应能力。")
+        L.append("已审项的结果仍然有效。请结合本次用途核对以下未审范围。")
         L.append("")
         L.append("| 提示 | 命中条数 |")
         L.append("|---|---:|")
@@ -408,18 +539,17 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
 
     L.append("## 七、逐条明细")
     L.append("")
-    L.append("| case_id | 来源类型 | 状态 | 档位 | 分类 | 主要矛盾 |")
-    L.append("|---|---|---|---|---|---|")
-    for r in rows:
-        L.append(f"| `{r['case_id']}` | {r['source_type']} | `{r['status']}` | "
-                 f"{r['tier_label']} | {r['class_label']} | `{r['why']}` |")
-    L.append("")
+    for row in rows:
+        for index, line in enumerate(review_lines(row)):
+            safe = _md(line)
+            L.append(("### " if index == 0 else "- ") + safe)
+        L.append("")
 
     if failures:
-        L.append("## 八、读取失败")
+        L.append("## 八、读取或审计失败")
         L.append("")
         for f in failures:
-            L.append(f"- `{f['source']}`：{f['reason']}")
+            L.append(f"- {_md(f['source'])}：{_md(f['reason'])}")
         L.append("")
 
     return "\n".join(L)
@@ -507,29 +637,8 @@ def _run_review(argv: List[str]) -> int:
         diag.zero_results("input_scan")
         print(__doc__)
         return 2
-    targets: List[str] = []
-    md_path: Optional[str] = None
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a == "--md":
-            if i + 1 >= len(argv):
-                diag.event("output_argument_missing", logging.WARNING, stage="output_prepare",
-                           message="Markdown 输出路径缺失")
-                print("--md 需要一个输出路径")
-                return 2
-            md_path = argv[i + 1]
-            i += 2
-            continue
-        if a.startswith("--md="):
-            md_path = a.split("=", 1)[1]
-            i += 1
-            continue
-        targets.append(a)
-        i += 1
-
     try:
-        targets, plugins = split_plugin_args(targets)
+        targets, plugins = split_batch_plugins(argv)
     except PluginError as e:
         diag.event("plugin_request_invalid", logging.WARNING, stage="input_scan",
                    exception_type=type(e).__name__, message="插件参数无效")
@@ -537,6 +646,19 @@ def _run_review(argv: List[str]) -> int:
         return 2
 
     diag.plugin_request(plugins)
+    try:
+        targets, options = split_paths(targets, "--md", "--out-dir", "--compare", "--tasks")
+    except ValueError as exc:
+        diag.event("output_argument_invalid", logging.WARNING, stage="output_prepare", message=str(exc))
+        print(f"参数错误：{exc}")
+        return 2
+    output_dir = options.get("--out-dir", OUT_DIR)
+    reference_path = options.get("--compare")
+    mpath = options.get("--md")
+    sheet = options.get("--tasks")
+    if sheet is not None and sheet.suffix.lower() != ".csv":
+        print("--tasks 需要一个新的 .csv 文件路径")
+        return 2
     if not targets:
         diag.zero_results("input_scan")
         print("请给出要审查的目录或文件")
@@ -549,7 +671,16 @@ def _run_review(argv: List[str]) -> int:
         print(f"分级配置读取失败：{e}")
         return 2
 
-    found, failures = collect_candidates(targets, parse_case_doc, arrays=True)
+    reference = None
+    if reference_path is not None:
+        try:
+            with diag.stage("input_read", source=reference_path.name):
+                reference = read_reference(reference_path)
+        except (ValueError, OSError) as exc:
+            print(f"参照报告读取失败 {reference_path.name} · {exc}")
+            return 2
+    protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
+    found, failures = collect_candidates(targets, parse_case_doc, arrays=True, protected=protected)
     rows: List[Dict[str, Any]] = []
     for candidate in found:
         label = candidate.label
@@ -565,43 +696,75 @@ def _run_review(argv: List[str]) -> int:
 
     if not rows:
         diag.zero_results("case" if found else "input_read")
+        for failure in failures:
+            print(f"[跳过] {failure['source']}：{failure['reason']}")
         print("没有有效的审查结果")
         return 2
-    jpath = OUT_DIR / "review.json"
-    mpath = Path(md_path) if md_path else None
-    output_paths = [jpath] if mpath is None else [jpath, mpath]
-    if not diag.preflight_outputs(*output_paths):
+    jpath = output_dir / "review.json"
+    output_paths = [path for path in (jpath, mpath, sheet) if path is not None]
+    exclusive = (sheet,) if sheet is not None else ()
+    if mpath is not None and mpath.name.casefold() in (LEDGER_NAME, "audit.json", "review.json"):
+        protected.add(mpath)
+    if reference_path is not None:
+        protected.add(reference_path)
+    if not diag.preflight_outputs(*output_paths, inputs=protected, exclusive=exclusive):
         print("输出路径冲突，未写入报告")
+        if sheet is not None:
+            print("补件清单须使用新路径，以保留已有回复。")
         return 2
+    counts = Counter(row["case_id"] for row in rows)
+    duplicate_ids = sorted(key for key, count in counts.items() if count > 1)
+    for row in rows:
+        if counts[row["case_id"]] > 1:
+            note = "ID 重复，无法逐例匹配。请核实重复提交或分配独立 ID 后重跑。"
+            row["guidance"].insert(0, note)
+            row["tasks"].insert(0, {"kind": "DUPLICATE", "fields": "case_id",
+                                    "observation": "ID 重复", "action": note})
     stats = aggregate(rows, failures)
     title = "、".join(targets)
-    print_console(stats, rows, failures, title)
 
-    with diag.stage("output_prepare", source=OUT_DIR.name):
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with diag.stage("output_prepare", source=output_dir.name):
+        output_dir.mkdir(parents=True, exist_ok=True)
     payload = {
         "schema": "1.0",
         "title": title,
         "generated_by": "review.py",
+        "report_id": "R-" + uuid4().hex,
+        "duplicate_ids": duplicate_ids,
         "plugins": plugins,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "stats": stats,
-        "rows": rows,
+        "versions": {**rows[0]["versions"], "grading": cfg.get("version"),
+                     "grading_digest": sha256_bytes(json.dumps(cfg, sort_keys=True).encode("utf-8"))},
+        "trace": [row["trace"] for row in rows],
+        "rows": [{key: value for key, value in row.items()
+                  if key not in ("guidance", "versions", "trace", "thermal_notes", "tasks")}
+                 for row in rows],
         "failures": failures,
     }
-    with diag.stage("report_write", source=jpath.name, format="json"):
-        jpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    diag.count("published")
-    print(f"\nJSON：{jpath}")
-
+    if reference is not None:
+        payload["comparison"] = compare_reports(reference, payload)
+        print("【补件对比】")
+        for line in comparison_lines(payload["comparison"]):
+            print(line)
+    print(f"报告编号 {payload['report_id']}")
+    print_console(stats, rows, failures, title)
+    reports = [(jpath, "json", lambda: json.dumps(payload, ensure_ascii=False, indent=2))]
     if mpath is not None:
         with diag.stage("output_prepare", source=mpath.parent.name):
             mpath.parent.mkdir(parents=True, exist_ok=True)
-        with diag.stage("report_write", source=mpath.name, format="markdown"):
-            mpath.write_text(render_markdown(stats, rows, failures, title, plugins),
-                             encoding="utf-8")
-        diag.count("published")
+        reports.append((mpath, "markdown", lambda: render_markdown(
+            stats, rows, failures, title, plugins, payload.get("comparison"), payload["report_id"])))
+    if sheet is not None:
+        with diag.stage("output_prepare", source=sheet.parent.name):
+            sheet.parent.mkdir(parents=True, exist_ok=True)
+        reports.append((sheet, "tasks", lambda: render_tasks(rows, failures, payload["report_id"])))
+    publish_reports(*reports, exclusive=exclusive)
+    print(f"\nJSON：{jpath}")
+    if mpath is not None:
         print(f"Markdown：{mpath}")
+    if sheet is not None:
+        print(f"补件清单：{sheet}")
 
     # 退出码只表示「审查本身是否完成」：0 = 完成，2 = 有读取/审计失败。
     # 「发现了物理不可能」是审查的正常产出，不该让管道报错——

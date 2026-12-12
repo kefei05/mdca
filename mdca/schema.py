@@ -45,6 +45,9 @@ PALETTE_ENUMS = {
     "scope": ("motor", "module"),
     "load_case": ("continuous", "peak", "rated", "short_circuit"),
     "current_basis": ("rms", "peak"),
+    "winding_constraint": ("fixed_wire", "fixed_total_copper"),
+    "slot_fill_basis": ("net_cu_over_envelope", "net_cu_over_slot",
+                        "enamel_cu_over_envelope", "enamel_cu_over_slot"),
     "convergence": ("converged", "not_converged"),
     "method": ("analytic", "analytic_scaled", "fem", "fem_transient",
                "measured", "design_target", "literature", "convention"),
@@ -206,15 +209,19 @@ def read_jsonl(path: Path) -> List[Tuple[int, Any, Optional[str]]]:
     """读 JSONL：每行一个候选。返回 [(行号, 对象, 错误信息)]。
     单行解析失败不影响其他行（纠偏基线 B2 要求）。"""
     out: List[Tuple[int, Any, Optional[str]]] = []
-    text = path.read_text(encoding="utf-8-sig")
-    for i, line in enumerate(text.splitlines(), 1):
-        s = line.strip()
-        if not s or s.startswith("//") or s.startswith("#"):
-            continue
-        try:
-            out.append((i, json.loads(s), None))
-        except json.JSONDecodeError as e:
-            out.append((i, None, f"{type(e).__name__}: {e}"))
+    with path.open(encoding="utf-8-sig", errors="surrogateescape") as stream:
+        for i, line in enumerate(stream, 1):
+            s = line.strip()
+            if not s or s.startswith("//") or s.startswith("#"):
+                continue
+            try:
+                # 逐行拒绝解码时保留的非法字节，避免整批中断或静默替换。
+                s.encode("utf-8")
+                out.append((i, json.loads(s), None))
+            except UnicodeError:
+                out.append((i, None, "不是有效的 UTF-8 文本"))
+            except (ValueError, RecursionError) as e:
+                out.append((i, None, f"{type(e).__name__}: {e}"))
     return out
 
 

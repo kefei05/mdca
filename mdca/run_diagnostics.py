@@ -23,8 +23,10 @@ _STAGES = {
     "output_preflight": "预检输出目标",
     "output_prepare": "准备输出目录",
     "ledger_read": "读取溯源账本",
+    "ledger_transaction": "锁定账本并记录审计",
     "ledger_append": "追加溯源账本",
     "report_write": "写入报告",
+    "report_publish": "发布报告",
 }
 
 
@@ -219,7 +221,7 @@ def run_plugin(name, case, invoke):
     return result
 
 
-def preflight_outputs(*paths):
+def preflight_outputs(*paths, inputs=(), exclusive=()):
     """检查可确定的输出冲突，允许后续创建缺失的目录。"""
     valid = True
     prior = []
@@ -231,7 +233,10 @@ def preflight_outputs(*paths):
               source=source_label(path), reason=reason, message="输出路径冲突")
 
     with stage("output_preflight", targets=len(paths)):
+        sources = set(inputs)
         for path in paths:
+            if path in exclusive and (path.exists() or path.is_symlink()):
+                conflict(path, "output_already_exists")
             try:
                 mode = path.stat().st_mode
             except (FileNotFoundError, NotADirectoryError):
@@ -258,6 +263,14 @@ def preflight_outputs(*paths):
                 resolved = path.resolve()
             except (OSError, RuntimeError):
                 resolved = path.absolute()
+            for source in sources:
+                try:
+                    origin = source.resolve()
+                    if resolved == origin or resolved in origin.parents or path.samefile(source):
+                        conflict(path, "output_overwrites_input")
+                        break
+                except (OSError, RuntimeError, ValueError):
+                    continue
             for other in prior:
                 if resolved == other or resolved in other.parents or other in resolved.parents:
                     conflict(path, "output_targets_overlap")

@@ -16,15 +16,19 @@ Python 里也可以用：
 
 from __future__ import annotations
 
-from .cli import (
-    AUDIT_BLOCKED,
-    AUDIT_PASS,
-    AUDIT_REVIEW,
-    Case,
-    audit,
-    load_case,
-    parse_case_doc,
-)
+def __getattr__(name):
+    """按需加载公开接口，避免 python -m 运行各模块时重复导入。"""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from . import cli
+    value = getattr(cli, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
+
 
 __version__ = "0.4.0"
 

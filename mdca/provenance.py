@@ -19,16 +19,78 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-CONSTRAINT_VERSION = "mdca-constraints-1.0"
+CONSTRAINT_VERSION = "mdca-constraints-1.1"
 """约束定义的版本。改任何一条规则（MIX_BLOCKING、单位表、阈值）都要升版本号。"""
 
 LEDGER_NAME = "ledger.jsonl"
+CASE_HASH_VERSION = 2
+
+
+def _canonical_numbers(value):
+    """让同值整数和浮点数在不同封装下有相同的摘要。"""
+    if isinstance(value, dict):
+        return {key: _canonical_numbers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical_numbers(item) for item in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def input_fingerprints(original, effective, active, sources):
+    """兼容旧账本的派生参数摘要，并记录实际参与审计的申报与证据。"""
+    legacy = {
+        "case_id": effective.case_id,
+        "params": {key: param.as_dict() for key, param in effective.params.items()},
+        "limits": effective.limits,
+        "calibration": effective.calibration,
+        "domain": effective.domain,
+        "scaling": effective.scaling,
+        "plugins": sorted(active),
+    }
+    legacy_bytes = json.dumps(legacy, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    current = {
+        **legacy,
+        "case_hash_version": CASE_HASH_VERSION,
+        "reported": original.reported,
+        "meta": original.meta,
+        "operating_points": original.operating_points,
+        "topology_spec": original.topology_spec,
+        "benchmark": original.benchmark,
+        "source_type": original.source_type,
+        "declared_plugins": sorted(original.plugins or []),
+        "contract_errors": sorted(original.contract_errors),
+        "sources": [{"path": check.path, "expected": check.expected, "actual": check.actual,
+                     "ok": check.ok} for check in sources],
+    }
+    if original is not effective:
+        current["declared_params"] = {key: param.as_dict() for key, param in original.params.items()}
+    payload = json.dumps(_canonical_numbers(current), sort_keys=True, ensure_ascii=False)
+    return {"case_hash_version": CASE_HASH_VERSION, "case_hash": sha256_bytes(payload.encode("utf-8")),
+            "legacy_case_hash": sha256_bytes(legacy_bytes)}
+
+
+def compare_input(previous, current):
+    """旧摘要只能确认旧版覆盖范围内的变化。"""
+    if previous is None:
+        return "first"
+    version = previous.get("case_hash_version", 1)
+    digest = previous.get("case_hash")
+    if not digest:
+        return "incompatible"
+    if version == 1:
+        return "legacy_match" if digest == current["legacy_case_hash"] else "legacy_changed"
+    if version != current["case_hash_version"]:
+        return "incompatible"
+    return "match" if digest == current["case_hash"] else "changed"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -78,16 +140,26 @@ def check_sources(sources: List[Dict[str, Any]], base: Path) -> List[SourceCheck
     文件缺失或哈希不符 ⇒ ok=False。这是防止"外部结果被静默替换"的唯一机制。
     """
     results: List[SourceCheck] = []
-    for s in sources or []:
-        raw_path = str(s.get("path", ""))
+    if not isinstance(sources, list):
+        return [SourceCheck("", None, None, False, "来源应为数组")]
+    for s in sources:
+        if not isinstance(s, dict) or not isinstance(s.get("path"), str) or not s["path"].strip():
+            results.append(SourceCheck("", None, None, False, "来源缺少有效文件路径"))
+            continue
+        raw_path = s["path"]
         expected = s.get("sha256")
         p = Path(raw_path)
         if not p.is_absolute():
             p = base / p
-        if not p.exists():
-            results.append(SourceCheck(raw_path, expected, None, False, "文件不存在"))
+        try:
+            if not p.is_file():
+                reason = "来源不是普通文件" if p.exists() else "文件不存在"
+                results.append(SourceCheck(raw_path, expected, None, False, reason))
+                continue
+            actual = sha256_file(p)
+        except (OSError, ValueError) as exc:
+            results.append(SourceCheck(raw_path, expected, None, False, f"无法读取来源（{type(exc).__name__}）"))
             continue
-        actual = sha256_file(p)
         if expected is None:
             results.append(SourceCheck(raw_path, None, actual, True, "未声明哈希，仅记录实际值"))
         elif expected == actual:
@@ -133,31 +205,77 @@ class Ledger:
     def __init__(self, path: Path):
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._latest = {}
+        self._offset = 0
+        self._identity = None
+
+    @contextmanager
+    def transaction(self):
+        """比较和追加共用排他锁，关闭文件时操作系统释放锁。"""
+        with self.path.open("a+b") as stream:
+            stream.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            yield stream
+
+    @staticmethod
+    def _records(stream):
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line.decode("utf-8-sig"))
+            except (ValueError, RecursionError):
+                record = None
+            if isinstance(record, dict) and isinstance(record.get("case_id"), str):
+                yield record
+            else:
+                yield {"_corrupt": line[:120].decode("utf-8", errors="replace").strip()}
 
     def read(self) -> List[Dict[str, Any]]:
         if not self.path.exists():
             return []
-        out = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                out.append({"_corrupt": line[:120]})
-        return out
+        with self.path.open("rb") as stream:
+            return list(self._records(stream))
 
     def history(self, case_id: str) -> List[Dict[str, Any]]:
         return [e for e in self.read() if e.get("case_id") == case_id]
 
-    def last(self, case_id: str) -> Optional[Dict[str, Any]]:
-        h = self.history(case_id)
-        return h[-1] if h else None
+    def last(self, case_id: str, *, stream=None) -> Optional[Dict[str, Any]]:
+        """批次内沿用索引，持锁后只解析上次读取以来追加的记录。"""
+        if stream is None:
+            history = self.history(case_id)
+            return history[-1] if history else None
+        info = os.fstat(stream.fileno())
+        identity = (info.st_dev, info.st_ino)
+        if identity != self._identity or info.st_size < self._offset:
+            self._latest.clear()
+            self._identity = identity
+            self._offset = 0
+        stream.seek(self._offset)
+        for record in self._records(stream):
+            if "case_id" in record:
+                self._latest[record["case_id"]] = record
+        self._offset = stream.tell()
+        return self._latest.get(case_id)
 
-    def append(self, entry: LedgerEntry) -> None:
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry.as_dict(), ensure_ascii=False) + "\n")
+    def append(self, entry: LedgerEntry, *, stream=None) -> None:
+        if stream is None:
+            with self.transaction() as locked:
+                self.append(entry, stream=locked)
+            return
+        data = (json.dumps(entry.as_dict(), ensure_ascii=False) + "\n").encode("utf-8")
+        if stream.seek(0, os.SEEK_END):
+            stream.seek(-1, os.SEEK_END)
+            if stream.read(1) != b"\n":
+                data = b"\n" + data
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
 
     def detect_change(self, case_id: str, case_hash: str) -> Optional[Dict[str, Any]]:
         """返回最后一次不同哈希的记录（供报告里说明"输入被改过"）。"""

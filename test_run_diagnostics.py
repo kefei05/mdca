@@ -32,6 +32,77 @@ class RunDiagnosticsTest(unittest.TestCase):
         self.path = self.root / "candidate.json"
         self.path.write_text(json.dumps(self.candidate), encoding="utf-8")
 
+    def test_preflight_protects_failed_inputs_and_evidence(self):
+        self.out.mkdir()
+        for module, args, target in (
+            (cli, ["audit"], "audit.json"),
+            (cli, ["audit"], "ledger.jsonl"),
+            (review, [], "review.json"),
+            (review, ["--md", str(self.out / "evidence.txt")], "evidence.txt"),
+        ):
+            with self.subTest(target=target):
+                destination = self.out / target
+                destination.write_bytes(b"damaged input")
+                self.path.write_text(json.dumps(self.candidate), encoding="utf-8")
+                status, _, _ = self.invoke(module, [*args, str(self.path), str(destination)])
+                self.assertEqual(status, 2)
+                self.assertEqual(destination.read_bytes(), b"damaged input")
+                doc = dict(self.candidate, sources=[{"path": "reports/" + target}])
+                self.path.write_text(json.dumps(doc), encoding="utf-8")
+                self.assertEqual(self.invoke(module, [*args, str(self.path)])[0], 2)
+                self.assertEqual(destination.read_bytes(), b"damaged input")
+                destination.unlink()
+                self.assertEqual(self.invoke(module, [*args, str(self.path)])[0], 2)
+                self.assertFalse(destination.exists())
+                self.assertFalse(any(self.out.iterdir()))
+
+    def test_bad_sources_block_only_affected_candidate(self):
+        batch = self.root / "bad_sources.jsonl"
+        variants = [[{"path": "."}], ["missing"], [{"path": ""}], [{"path": "bad" + chr(0) + "name"}]]
+        docs = [dict(self.candidate, case_id=f"bad-{i}", sources=value) for i, value in enumerate(variants)]
+        batch.write_text("\n".join(json.dumps(d) for d in docs + [self.candidate]), encoding="utf-8")
+        for module, args in ((cli, ["audit"]), (review, [])):
+            with self.subTest(command=module.__name__):
+                status, _, _ = self.invoke(module, [*args, str(batch)])
+                self.assertEqual(status, 0)
+                if module is cli:
+                    rows = json.loads((self.out / "audit.json").read_text(encoding="utf-8"))["reports"]
+                    statuses = [r["audit"]["overall_status"] for r in rows]
+                    self.assertTrue(all(any(i["code"] == "P1_source_hash" for i in r["validation"]["issues"])
+                                        for r in rows[:-1]))
+                else:
+                    rows = json.loads((self.out / "review.json").read_text(encoding="utf-8"))["rows"]
+                    statuses = [r["status"] for r in rows]
+                    self.assertTrue(all("P1_source_hash" in r["block_codes"] for r in rows[:-1]))
+                self.assertEqual(statuses, ["AUDIT_BLOCKED"] * len(docs) + ["AUDIT_PASS"])
+
+    def test_nonfinite_json_records_and_invalid_utf8_are_isolated(self):
+        path = self.root / "invalid.JSONL"
+        good = json.dumps(self.candidate).encode()
+        malformed = [good.replace(b'"value": 10', b'"value": ' + token)
+                     for token in (b"NaN", b"1e999", b"-Infinity")]
+        path.write_bytes(b"\n".join([good, *malformed, bytes([255]), good]))
+        for module, args, expected in ((review, [], 2), (cli, ["audit"], 0)):
+            with self.subTest(command=module.__name__):
+                code, output, _ = self.invoke(module, [*args, str(path)])
+                self.assertEqual(code, expected)
+                for line in (2, 3, 4, 5):
+                    self.assertIn(f"invalid.JSONL:{line}", output)
+                if module is review:
+                    report = json.loads((self.out / "review.json").read_text(encoding="utf-8"))
+                    self.assertEqual([r["source"] for r in report["rows"]], ["invalid.JSONL:1", "invalid.JSONL:6"])
+                else:
+                    self.assertEqual(len((self.out / "ledger.jsonl").read_bytes().splitlines()), 2)
+
+    def test_all_invalid_review_shows_bad_record(self):
+        batch = self.root / "broken.jsonl"
+        batch.write_text("{} bad\n", encoding="utf-8")
+        status, output, _ = self.invoke(review, [str(batch)])
+        self.assertEqual(status, 2)
+        self.assertIn("broken.jsonl:1", output)
+        self.assertIn("JSONL", output)
+        self.assertFalse(self.out.exists())
+
     def invoke(self, module, argv, raises=None):
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch.object(module, "OUT_DIR", self.out), redirect_stdout(stdout), redirect_stderr(stderr):
@@ -136,7 +207,7 @@ class RunDiagnosticsTest(unittest.TestCase):
         self.ordered(events, "output_path_conflict", "run_end")
         self.assertNotIn("ledger_append_start", [e["event"] for e in events])
         self.assertEqual(ledger.read_bytes(), b"previous ledger\n")
-        with patch.object(Path, "write_text", side_effect=PermissionError("secret-write")):
+        with patch("mdca.case_io.os.fsync", side_effect=PermissionError("secret-write")):
             _, _, events = self.invoke(review, [str(self.path)], raises=PermissionError)
         self.ordered(events, "report_write_start", "report_write_failed", "run_end")
         self.assertEqual(self.event(events, "report_write_failed")["exception_type"], "PermissionError")
@@ -172,22 +243,41 @@ class RunDiagnosticsTest(unittest.TestCase):
                 self.ordered(events, "output_path_conflict", "run_end")
                 self.assertNotIn("report_write_start", [e["event"] for e in events])
 
+    def test_staging_failure_preserves_reports(self):
+        self.out.mkdir()
+        for name in ("review.json", "audit.json", "report.md"):
+            (self.out / name).write_bytes(b"old report")
+        with patch("mdca.case_io.os.fsync", side_effect=[None, OSError("disk full")]):
+            _, _, events = self.invoke(review, [str(self.path), "--md", str(self.out / "report.md")],
+                                       raises=OSError)
+        self.assertEqual(self.event(events, "run_end")["counts"]["published"], 0)
+        self.assertEqual(self.event(events, "report_write_failed")["format"], "markdown")
+        with patch.object(Path, "replace", side_effect=PermissionError("locked")):
+            _, _, events = self.invoke(cli, ["audit", str(self.path)], raises=PermissionError)
+        self.assertEqual(self.event(events, "run_end")["counts"]["published"], 0)
+        for name in ("review.json", "audit.json", "report.md"):
+            self.assertEqual((self.out / name).read_bytes(), b"old report")
+        self.assertFalse(list(self.root.rglob(".mdca-*.tmp")))
+
     def test_review_detects_partial_publication_on_actual_error(self):
         md_path = self.root / "report.md"
-        write_text = Path.write_text
+        md_path.write_bytes(b"old markdown")
+        replace = Path.replace
 
-        def write(path, *args, **kwargs):
-            if path == md_path:
+        def publish(path, target):
+            if target == md_path:
                 raise PermissionError("injected-markdown")
-            return write_text(path, *args, **kwargs)
+            return replace(path, target)
 
-        with patch.object(Path, "write_text", write):
+        with patch.object(Path, "replace", publish):
             _, _, events = self.invoke(review, [str(self.path), "--md", str(md_path)], raises=PermissionError)
-        writes = [event for event in events if event["event"].startswith("report_write_")]
+        writes = [event for event in events if event["event"].startswith("report_publish_")]
         self.assertEqual([(event["event"], event["format"]) for event in writes], [
-            ("report_write_start", "json"), ("report_write_end", "json"),
-            ("report_write_start", "markdown"), ("report_write_failed", "markdown"),
+            ("report_publish_start", "json"), ("report_publish_end", "json"),
+            ("report_publish_start", "markdown"), ("report_publish_failed", "markdown"),
         ])
+        self.assertEqual(md_path.read_bytes(), b"old markdown")
+        self.assertFalse(list(self.root.rglob(".mdca-*.tmp")))
         summary = self.event(events, "run_end")
         self.assertEqual(summary["outcome"], "partial")
         self.assertEqual(summary["counts"]["published"], 1)
@@ -199,14 +289,14 @@ class RunDiagnosticsTest(unittest.TestCase):
     def test_input_file_error_and_config_error(self):
         target = self.root / "unreadable.jsonl"
         target.touch()
-        read_text = Path.read_text
+        open_path = Path.open
 
         def read(path, *args, **kwargs):
             if path == target:
                 raise OSError("secret-input")
-            return read_text(path, *args, **kwargs)
+            return open_path(path, *args, **kwargs)
 
-        with patch.object(Path, "read_text", read):
+        with patch.object(Path, "open", read):
             status, _, events = self.invoke(review, [str(target), str(self.path)])
         self.assertEqual(status, 2)
         self.ordered(events, "input_read_start", "input_read_failed", "input_file_failed", "report_write_end", "run_end")

@@ -14,9 +14,9 @@ MDCA A 路核心引擎：反推器 + 电磁-热全链路自洽性判据集 + 矛
                              转矩常数 Kt ↔ 1.5·p·λpm（抓 RMS/Peak √2 倍混用）
                              线反电势 E_line_pk ↔ √3·ωe·λpm 与母线电压余量 E/U_bus
       C2_winding_copper      三相铜损 Pcu ↔ 3·I_rms²·R_phase
-                             固定槽满率改匝数 R2/R1 ↔ (N2/N1)²（抓线性误缩放）
+                             同温改匝数按固定线规或固定总净铜面积核对一次或二次律
                              2D/3D 铜损比 vs Energies 2021 §4 端部形状因子 α
-                             槽满率三口径分离（净铜/包络 vs 净铜/槽 vs 含漆/槽）
+                             槽满率四口径对照（净铜或含漆导线面积除以包络或整槽面积）
       C3_power_efficiency    机械功率 P_out ↔ T_out·ωm
                              效率分母闭合 η ↔ 1 - P_loss/P_in（抓误用 P_out 作分母）
 
@@ -181,6 +181,14 @@ def _to_si(val: Optional[float], unit: str, target: str) -> Optional[float]:
 # ==========================================================================
 
 
+SLOT_FILL_AREAS = {
+    "net_cu_over_envelope": ("A_cu_net", "A_env"),
+    "net_cu_over_slot": ("A_cu_net", "A_slot"),
+    "enamel_cu_over_slot": ("A_cu_enamel", "A_slot"),
+    "enamel_cu_over_envelope": ("A_cu_enamel", "A_env"),
+}
+
+
 def audit_electromagnetic_chain(
     params: Mapping[str, Any],
     meta: Optional[Mapping[str, Any]] = None,
@@ -199,7 +207,7 @@ def audit_electromagnetic_chain(
                     Pcu (铜损 W), Pcu_2d (2D 槽内铜损 W), D_slot (槽中心直径 mm)
       槽满率      ：K_f (申报槽满率), A_cu_net (每槽净铜 mm²), A_cu_enamel (含漆铜 mm²),
                     A_slot (槽面积 mm²), A_env (绕组包络面积 mm²)
-      功率与效率  ：P_out (机械输出功率 W), Pfe (铁损 W), Peddy (涡流 W), eta (效率 %)
+      功率与效率  ：P_out (机械输出功率 W), P_loss (同一边界的总损耗 W), eta (效率 %)
     """
     meta = dict(meta or {})
     findings: List[AuditFinding] = []
@@ -227,14 +235,15 @@ def audit_electromagnetic_chain(
         phi_geom_wb = float(alpha_p) * float(b_delta) * (float(tau_p_mm) * 1e-3) * (float(l_stack_mm) * 1e-3)
 
     if lam_wb is not None and kw is not None and phi_wb is not None:
-        n_used = n_series if n_series is not None else n_coil
+        # 单线圈匝数和每相线圈数不能证明并联支路接法，仅供几何抵消疑点复核。
+        n_used = n_series if n_series is not None else (n_coil if phi_geom_wb is not None else None)
         if n_used is not None and n_used > 0:
-            report["checks_run"].append("C1a_flux_linkage")
             lam_calc = n_used * kw * phi_wb
             rel_err = abs(lam_wb - lam_calc) / max(abs(lam_calc), 1e-12)
             c1a_info: Dict[str, Any] = {
                 "lambda_reported_mWb": round(lam_wb * 1e3, 4),
                 "lambda_calc_mWb": round(lam_calc * 1e3, 4),
+                "turns_basis": "N_series" if n_series is not None else "N_coil_hypothesis",
                 "rel_error": round(rel_err, 5),
             }
             # 检查是否存在「N 用了每线圈匝数、Φ 用了 4 个线圈合计磁通」的抵消陷阱
@@ -253,7 +262,7 @@ def audit_electromagnetic_chain(
                         f"两个倍数互相抵消）",
                         ("lambda_pm", "Phi_pole"), c1a_info,
                     ))
-            if rel_err > 0.025:
+            if n_series is not None and rel_err > 0.025:
                 # 看是不是差了一个 coils_per_phase 倍数
                 ratio_lam = lam_wb / max(lam_calc, 1e-12)
                 c1a_info["ratio_reported_to_calc"] = round(ratio_lam, 3)
@@ -265,15 +274,16 @@ def audit_electromagnetic_chain(
                     f"{lam_calc*1e3:.3f} mWb（偏差 {rel_err*100:.1f}%）",
                     ("lambda_pm", "Phi_pole"), c1a_info,
                 ))
-            report["details"]["C1a_flux_linkage"] = c1a_info
+            if n_series is not None:
+                report["checks_run"].append("C1a_flux_linkage")
+                report["details"]["C1a_flux_linkage"] = c1a_info
 
     # ---- C1b: 转矩常数 Kt ↔ 1.5 · p · λpm（含 Peak / RMS √2 倍错配诊断） ----
     kt_raw = _extract_val(params, "Kt")
     kt_nm_a = _to_si(kt_raw, _extract_unit(params, "Kt") or "mN.m/A", "N.m/A")
-    if kt_nm_a is not None and lam_wb is not None and p_pairs is not None:
+    basis = _extract_palette(params, "Kt").get("current_basis")
+    if kt_nm_a is not None and lam_wb is not None and p_pairs is not None and basis in ("peak", "rms"):
         report["checks_run"].append("C1b_kt_flux")
-        kt_pal = _extract_palette(params, "Kt")
-        basis = kt_pal.get("current_basis") or "peak"
         kt_peak_theory = 1.5 * float(p_pairs) * lam_wb
         kt_rms_theory = kt_peak_theory * math.sqrt(2.0)
         expected = kt_rms_theory if basis == "rms" else kt_peak_theory
@@ -344,19 +354,14 @@ def audit_electromagnetic_chain(
             "E_line_pk_V": round(e_line, 3),
             "U_bus_V": round(u_bus, 3),
             "voltage_utilization": round(ratio_u, 4),
+            "voltage_basis": "open_circuit_line_peak_over_dc_bus",
+            "loaded_feasibility_checked": False,
         }
-        if ratio_u > 1.0:
-            findings.append(AuditFinding(
-                "C1_bus_voltage_exceeded", "BLOCK",
-                f"线反电势峰值 {e_line:.2f} V 超过母线电压 {u_bus:.2f} V"
-                f"（占比 {ratio_u*100:.1f}%）：该转速下无法进入正常电流环控制",
-                ("E_line_pk", "U_bus"), c1d_info,
-            ))
-        elif ratio_u >= 0.88:
+        if ratio_u >= 0.88:
             findings.append(AuditFinding(
                 "C1_bus_voltage_tight", "REVIEW",
-                f"线反电势峰值 {e_line:.2f} V 占母线电压 {u_bus:.2f} V 的 "
-                f"{ratio_u*100:.1f}%（≥88%）：高速带载电压余量不足（如 8 匝方案占 97.9% 需降为 6 匝）",
+                f"空载线反电势峰值 {e_line:.2f} V 占母线电压 {u_bus:.2f} V 的 "
+                f"{ratio_u*100:.1f}%（≥88%）。带载可行性需结合调制方式、弱磁电流和电压电流限值复核。",
                 ("E_line_pk", "U_bus"), c1d_info,
             ))
         report["details"]["C1d_bus_voltage_margin"] = c1d_info
@@ -398,82 +403,116 @@ def audit_electromagnetic_chain(
             ))
         report["details"]["C2a_copper_loss_ohm"] = c2a_info
 
-    # ---- C2b: 固定槽满率下改匝数 R2 / R1 ↔ (N2 / N1)² ----
+    # ---- C2b: R = ρℓ/A；仅在已声明的绕组约束下判定改匝电阻 ----
     n_curr = n_series if n_series is not None else n_coil
-    n_ref = _extract_val(params, "N_ref") or meta.get("N_ref")
-    r_ref_raw = _extract_val(params, "R_ref") or meta.get("R_ref")
-    r_ref_ohm = _to_si(
-        float(r_ref_raw) if r_ref_raw is not None else None,
-        _extract_unit(params, "R_ref") or "Ohm", "Ohm"
-    )
-    if r_ohm is not None and r_ref_ohm is not None and n_curr is not None and n_ref is not None and n_ref > 0:
-        report["checks_run"].append("C2b_turn_scaling_R")
-        ratio_n = float(n_curr) / float(n_ref)
-        r_quad = r_ref_ohm * (ratio_n ** 2)
+    n_ref = _extract_val(params, "N_ref")
+    if n_ref is None:
+        n_ref = _extract_val(meta, "N_ref")
+    r_ref_raw = _extract_val(params, "R_ref")
+    if r_ref_raw is None:
+        r_ref_raw = _extract_val(meta, "R_ref")
+    r_ref_ohm = _to_si(r_ref_raw, _extract_unit(params, "R_ref") or "Ohm", "Ohm")
+    if (r_ohm is not None and r_ref_ohm is not None and r_ref_ohm > 0
+            and n_curr is not None and n_curr > 0 and n_ref is not None and n_ref > 0):
+        ratio_n = n_curr / n_ref
+        r_quad = r_ref_ohm * ratio_n ** 2
         r_lin = r_ref_ohm * ratio_n
-        err_quad = abs(r_ohm - r_quad) / max(r_quad, 1e-12)
-        err_lin = abs(r_ohm - r_lin) / max(r_lin, 1e-12)
-        c2b_info: Dict[str, Any] = {
+        err_quad = abs(r_ohm - r_quad) / r_quad
+        err_lin = abs(r_ohm - r_lin) / r_lin
+        winding = _extract_palette(params, "R_phase")
+        declared = winding.get("winding_constraint")
+        model = declared if declared in ("fixed_wire", "fixed_total_copper") else None
+        ref_temp = _extract_palette(params, "R_ref").get("temp_basis")
+        temp = winding.get("temp_basis")
+        c2b_info = {
+            "declared_model": declared,
+            "selected_model": model,
             "R_reported_Ohm": round(r_ohm, 5),
+            "R_fixed_wire_Ohm": round(r_lin, 5),
+            "R_fixed_total_copper_Ohm": round(r_quad, 5),
             "R_quadratic_theory_Ohm": round(r_quad, 5),
-            "R_linear_wrong_Ohm": round(r_lin, 5),
             "turns_ratio": round(ratio_n, 4),
+            "rel_error_linear": round(err_lin, 5),
             "rel_error_quadratic": round(err_quad, 5),
         }
-        if err_quad > 0.04:
-            if err_lin <= 0.03:
+        if model is None or (temp and ref_temp and temp != ref_temp):
+            c2b_info["selected_model"] = None
+            message = ("请声明 R_phase.palette.winding_constraint 为 fixed_wire 或 fixed_total_copper"
+                       if model is None else f"请将 R_phase（{temp}）和 R_ref（{ref_temp}）折算到同温")
+            findings.append(AuditFinding(
+                "C2_turn_scaling_mismatch", "REVIEW",
+                f"{message}；同温且平均匝长、材料及并联方式相同的参照为"
+                f"固定线规 {r_lin:.5g} Ω、固定总净铜面积 {r_quad:.5g} Ω",
+                ("R_phase", "R_ref"), c2b_info,
+            ))
+        else:
+            report["checks_run"].append("C2b_turn_scaling_R")
+            if model == "fixed_total_copper" and err_quad > 0.04 and err_lin <= 0.03:
                 c2b_info["fingerprint"] = "winding_resistance_linear_turn_scaling"
                 findings.append(AuditFinding(
                     "C2_turn_scaling_linear_bug", "BLOCK",
-                    f"改匝数相电阻缩放错误：固定槽满率下 R ∝ N²（应为 {r_quad:.4f} Ω），"
-                    f"但申报值 {r_ohm:.4f} Ω 按一次方 R ∝ N（{r_lin:.4f} Ω）缩放",
+                    f"已声明固定总净铜面积，应为 {r_quad:.5g} Ω；申报值 {r_ohm:.5g} Ω "
+                    f"与固定线规的一次缩放 {r_lin:.5g} Ω 一致",
                     ("R_phase",), c2b_info,
                 ))
-            else:
+            elif (err_lin if model == "fixed_wire" else err_quad) > 0.04:
+                expected_r = r_lin if model == "fixed_wire" else r_quad
                 findings.append(AuditFinding(
                     "C2_turn_scaling_mismatch", "REVIEW",
-                    f"改匝数后相电阻 {r_ohm:.4f} Ω 与固定槽满率 N² 缩放值 {r_quad:.4f} Ω "
-                    f"偏差 {err_quad*100:.1f}%（若改变了槽满率请显式声明）",
+                    f"绕组声明 {model} 对应 {expected_r:.5g} Ω，申报值为 {r_ohm:.5g} Ω",
                     ("R_phase",), c2b_info,
                 ))
         report["details"]["C2b_turn_scaling_R"] = c2b_info
 
-    # ---- C2c: 槽满率三口径分离检查 ----
+    # ---- C2c: 仅对实际提供的分子、分母计算面积比 ----
     kf = _extract_val(params, "K_f")
-    a_cu_net = _extract_val(params, "A_cu_net")
-    a_cu_enamel = _extract_val(params, "A_cu_enamel")
-    a_slot = _extract_val(params, "A_slot")
-    a_env = _extract_val(params, "A_env")
-    if kf is not None and a_cu_net is not None and (a_slot is not None or a_env is not None):
-        report["checks_run"].append("C2c_slot_fill_factor")
-        candidates: Dict[str, float] = {}
-        if a_env and a_env > 0:
-            candidates["net_cu_over_envelope"] = a_cu_net / a_env
-        if a_slot and a_slot > 0:
-            candidates["net_cu_over_slot"] = a_cu_net / a_slot
-            if a_cu_enamel and a_cu_enamel > 0:
-                candidates["enamel_cu_over_slot"] = a_cu_enamel / a_slot
-        matched = [name for name, val in candidates.items() if abs(kf - val) <= 0.015]
-        c2c_info = {
-            "K_f_reported": round(kf, 4),
-            "computed_definitions": {k: round(v, 4) for k, v in candidates.items()},
-            "matched_definition": matched[0] if matched else None,
-        }
-        if not matched:
-            findings.append(AuditFinding(
-                "C2_slot_fill_unmatched", "BLOCK",
-                f"申报槽满率 K_f={kf:.3f} 与三种标准分母口径均不闭合："
-                f"{c2c_info['computed_definitions']}",
-                ("K_f",), c2c_info,
-            ))
-        elif len(candidates) > 1:
-            findings.append(AuditFinding(
-                "C2_slot_fill_basis_note", "INFO",
-                f"槽满率 K_f={kf:.3f} 对应口径为 {matched[0]}；"
-                f"其余口径值：{c2c_info['computed_definitions']}",
-                ("K_f",), c2c_info,
-            ))
-        report["details"]["C2c_slot_fill_factor"] = c2c_info
+    if kf is not None:
+        areas = {}
+        area_scales = {"": 1.0, "mm2": 1.0, "cm2": 100.0, "m2": 1e6}
+        for key in ("A_cu_net", "A_cu_enamel", "A_env", "A_slot"):
+            value = _extract_val(params, key)
+            unit = _extract_unit(params, key).strip().replace("²", "2").replace("^", "")
+            if value is not None and value > 0 and unit in area_scales:
+                areas[key] = value * area_scales[unit]
+        candidates = {name: areas[num] / areas[den] for name, (num, den) in SLOT_FILL_AREAS.items()
+                      if num in areas and den in areas}
+        declared = _extract_palette(params, "K_f").get("slot_fill_basis")
+        if candidates:
+            matched = [name for name, value in candidates.items() if abs(kf - value) <= 0.015]
+            c2c_info = {
+                "K_f_reported": round(kf, 4),
+                "declared_definition": declared,
+                "computed_definitions": {name: round(value, 4) for name, value in candidates.items()},
+                "matched_definitions": matched,
+                "matched_definition": matched[0] if len(matched) == 1 else None,
+            }
+            if declared is not None and (not isinstance(declared, str) or declared not in candidates):
+                findings.append(AuditFinding(
+                    "C2_slot_fill_unmatched", "REVIEW",
+                    f"槽满率声明 {declared} 缺少可核算的面积或口径说明",
+                    ("K_f",), c2c_info,
+                ))
+            else:
+                report["checks_run"].append("C2c_slot_fill_factor")
+                if declared is not None and declared not in matched:
+                    findings.append(AuditFinding(
+                        "C2_slot_fill_unmatched", "BLOCK",
+                        f"申报槽满率 {kf:.3f} 与声明口径 {declared} 的面积比 "
+                        f"{candidates[declared]:.4f} 不闭合", ("K_f",), c2c_info,
+                    ))
+                elif not matched:
+                    findings.append(AuditFinding(
+                        "C2_slot_fill_unmatched", "REVIEW",
+                        f"申报槽满率 {kf:.3f} 与现有面积比均不闭合，请明确分子与分母",
+                        ("K_f",), c2c_info,
+                    ))
+                elif len(candidates) > 1:
+                    findings.append(AuditFinding(
+                        "C2_slot_fill_basis_note", "INFO",
+                        f"申报槽满率 {kf:.3f} 与以下口径相容：{', '.join(matched)}",
+                        ("K_f",), c2c_info,
+                    ))
+            report["details"]["C2c_slot_fill_factor"] = c2c_info
 
     # ---- C3: 机械功率与效率分母闭合（含误用 P_out 作分母指纹识别） ----
     p_out = _extract_val(params, "P_out")
@@ -498,11 +537,7 @@ def audit_electromagnetic_chain(
         report["details"]["C3a_mech_power"] = c3a_info
 
     eta_pct = _extract_val(params, "eta")
-    pfe = _extract_val(params, "Pfe") or 0.0
-    peddy = _extract_val(params, "Peddy") or 0.0
     p_loss = _extract_val(params, "P_loss")
-    if p_loss is None and pcu is not None:
-        p_loss = pcu + pfe + peddy
 
     if eta_pct is not None and p_out is not None and p_out > 0 and p_loss is not None and p_loss >= 0:
         report["checks_run"].append("C3b_efficiency_closure")
@@ -1198,16 +1233,16 @@ def audit_topology_reduction(spec: Mapping[str, Any]) -> Tuple[Dict[str, Any], L
 #
 # 判据 → 所需字段。表里没跑到的判据，按「缺哪几个字段」归入未审。
 CHECK_REQUIREMENTS: Dict[str, Tuple[str, ...]] = {
-    "C1a_flux_linkage": ("lambda_pm", "kw", "Phi_pole"),
-    "C1b_kt_flux": ("Kt", "lambda_pm", "p"),
+    "C1a_flux_linkage": ("lambda_pm", "kw", "Phi_pole", "N_series"),
+    "C1b_kt_flux": ("Kt", "lambda_pm", "p", "Kt.palette.current_basis"),
     "C1c_back_emf": ("E_line_pk", "lambda_pm", "n_rpm", "p"),
     "C1d_bus_voltage_margin": ("E_line_pk", "U_bus"),
-    "C2a_copper_loss_ohm": ("Pcu", "R_phase", "I_rms"),
-    "C2b_turn_scaling_R": ("R_phase", "R_ref", "N_ref"),
-    "C2c_slot_fill_factor": ("K_f", "A_cu_net"),
+    "C2a_copper_loss_ohm": ("Pcu", "R_phase", "I_rms | I_peak"),
+    "C2b_turn_scaling_R": ("R_phase", "R_ref", "N_ref", "N_series | N_coil", "R_phase.palette.winding_constraint"),
+    "C2c_slot_fill_factor": ("K_f", "A_cu_net | A_cu_enamel", "A_env | A_slot"),
     "C3a_mech_power": ("P_out", "T_out", "n_rpm"),
-    "C3b_efficiency_closure": ("eta", "P_out"),
-    "I1_thermal_kcl": ("Rws", "Rsa", "Tw"),
+    "C3b_efficiency_closure": ("eta", "P_out", "P_loss"),
+    "I1_thermal_kcl": ("Rws", "Rsa", "Tw", "Pcu", "Pfe", "Ta"),
     "I2_implied_resistance": ("Tw", "Pcu", "Pfe", "Ta"),
 }
 
@@ -1217,8 +1252,8 @@ CHECK_DESC: Dict[str, str] = {
     "C1c_back_emf": "线反电势 = √3·ωe·λpm",
     "C1d_bus_voltage_margin": "反电势占母线余量",
     "C2a_copper_loss_ohm": "铜损 = 3·I²·R",
-    "C2b_turn_scaling_R": "改匝数时 R ∝ N²",
-    "C2c_slot_fill_factor": "槽满率三口径",
+    "C2b_turn_scaling_R": "按申报的线规或总净铜面积约束核对相电阻",
+    "C2c_slot_fill_factor": "核对槽满率的分子与分母",
     "C3a_mech_power": "机械功率 = T·ω",
     "C3b_efficiency_closure": "效率分母闭合",
     "I1_thermal_kcl": "稳态热流守恒（KCL）",
@@ -1249,25 +1284,41 @@ def _declared_uncertainty(reported: Mapping[str, Any], key: str) -> float:
 
 
 def build_coverage(params: Mapping[str, Any], reported: Mapping[str, Any],
-                   checks_run: Sequence[str]) -> Dict[str, Any]:
+                   checks_run: Sequence[str], meta: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """算出「审了哪些、哪些因为缺字段没审」。"""
     view = _coverage_view(params, reported)
+    for key in ("kw", "p", "n_rpm", "U_bus", "N_ref", "R_ref"):
+        if _extract_val(view, key) is None and meta and key in meta:
+            view[key] = meta[key]
+
+    def supplied(field: str) -> bool:
+        if field == "Kt.palette.current_basis":
+            return _extract_palette(view, "Kt").get("current_basis") in ("peak", "rms")
+        if field == "R_phase.palette.winding_constraint":
+            return _extract_palette(view, "R_phase").get("winding_constraint") in ("fixed_wire", "fixed_total_copper")
+        return any(_extract_val(view, key) is not None for key in field.split(" | "))
     ran = [c for c in checks_run if c in CHECK_REQUIREMENTS]
     ran_set = set(ran)
     skipped: List[Dict[str, Any]] = []
     for name, needs in CHECK_REQUIREMENTS.items():
         if name in ran_set:
             continue
-        miss = [f for f in needs if _extract_val(view, f) is None]
-        if miss:
-            skipped.append({"check": name, "desc": CHECK_DESC[name], "missing": miss})
+        if name == "C2c_slot_fill_factor":
+            basis = _extract_palette(view, "K_f").get("slot_fill_basis")
+            if isinstance(basis, str) and basis in SLOT_FILL_AREAS:
+                needs = ("K_f", *SLOT_FILL_AREAS[basis])
+        miss = [field for field in needs if not supplied(field)]
+        row = {"check": name, "desc": CHECK_DESC[name], "missing": miss}
+        if not miss:
+            row["reason"] = "输入数值或口径未满足此判据的执行条件"
+        skipped.append(row)
 
     total = len(CHECK_REQUIREMENTS)
     audited = len(ran)
     if not skipped:
         note = f"审了 {audited}/{total} 条判据，无因缺字段未审项"
     else:
-        note = f"审了 {audited}/{total} 条判据，{len(skipped)} 条因缺字段未审"
+        note = f"审了 {audited}/{total} 条判据，{len(skipped)} 条未审"
     return {
         "audited": sorted(ran),
         "skipped": skipped,
@@ -1329,7 +1380,7 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
         all_findings.extend(topo_f)
         checks_run.append("I4_topology_reduction")
 
-    coverage = build_coverage(case.params, reported, checks_run)
+    coverage = build_coverage(case.params, reported, checks_run, meta)
 
     return {
         "ran": bool(checks_run),
@@ -1396,7 +1447,7 @@ def selftest() -> bool:
         "N_coil": {"value": 6, "unit": "turns"},
         "N_ref": {"value": 8, "unit": "turns"},
         "R_ref": {"value": 0.032, "unit": "Ohm"},
-        "R_phase": {"value": 0.024, "unit": "Ohm"},
+        "R_phase": {"value": 0.024, "unit": "Ohm", "palette": {"winding_constraint": "fixed_total_copper"}},
     })
     check("④ C2b 检出改匝数时电阻误按一次方 N 而非 N² 缩放",
           any(x.code == "C2_turn_scaling_linear_bug" for x in f4), str([x.code for x in f4]))

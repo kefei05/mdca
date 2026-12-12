@@ -59,7 +59,9 @@ A 路不需要它，也就不会重犯这个错。
 
 ```bash
 # A 路（默认）
-python -m mdca audit cases/           # 审计目录 / .json / .jsonl
+python -m mdca audit cases/           # 目录扫描 .json / .jsonl
+python -m mdca review docs/预审模板.csv --out-dir out/demo --md out/demo.md --tasks out/demo/补件.csv
+python -m mdca audit docs/预审模板.csv --out-dir out/demo  # 独立 audit.json 和 ledger.jsonl
 python -m mdca audit cases_ai/AI01.json   # 看矛盾定位长什么样
 python -m mdca validate case.json     # 只做校验，不计算
 python -m mdca palette <md或目录>      # 口径审计（扫 Markdown 里的数字）
@@ -91,9 +93,26 @@ powershell -File run_tests.ps1        # 全部 20 项
 
 audit 和 review 默认将 INFO 及更高级别的运行事件写到 stderr，原有控制台报表仍写到 stdout。每条日志含时间、事件名、run_id、命令与耗时。可用 PowerShell 的 2> 将诊断保存到单独文件。排错时先找 run_end 的计数和最后成功阶段，再按同一 run_id 回查输入读取、插件、来源校验、账本追加及报告写入事件。
 
-运行错误与业务判定可分别查看。某一候选被 BLOCK 并不等于命令执行失败。报告和账本的写入阶段各自记录结果。插件事件同时记录算例 ID、源文件名和适用的行号或数组索引。JSONL 的行号从 1 开始，JSON 数组索引从 0 开始。相对证据路径以源文件所在目录为基准。
+运行错误与业务判定可分别查看。插件事件同时记录算例 ID、源文件名和适用的行号或数组索引。CSV 和 JSONL 的物理行号从 1 开始，JSON 数组索引从 0 开始。相对证据路径以源文件所在目录为基准。
+
+报告先写到目标目录内的临时文件，全部写完并同步到磁盘后逐个原子替换。若第二次替换失败，首份报告可能已经更新，可查 stderr 的 report_publish_failed 和 published 计数。audit 在写报告前已追加的账本记录会保留。调用 Python API 时，scaling 在本次工作副本中派生热阻，原候选可用于下一次审计。
 
 零候选或发现确定的输出路径冲突时退出码为 2，已有报告与账本保留。部分输入失败时仍处理有效候选，audit 按原业务结论退出，review 返回 2。预检之后的实际 I/O 错误按原有行为处理，并记录对应写入阶段。
+
+### 如何理解账本的输入变更
+
+`audit` 在报告的 provenance 和新账本行记录 `case_hash_version=2`。同一个 case_id 按上一条记录比较。新版摘要覆盖申报温度、元数据、多工况、拓扑、基准身份、来源类型、契约错误、声明和启用的插件、外部证据路径与预期和实际哈希，以及缩放前后参数。候选文件名、展示行号、描述和运行时间不参与。代码、约束版本在溯源字段单独记录，后续分级配置独立于候选输入。
+
+| comparison | 含义 |
+|---|---|
+| first | 首条记录 |
+| match / changed | 当前版本字段相同 / 有变化 |
+| legacy_match / legacy_changed | 历史行缺版本或版本为 1。使用旧算法比较，新增字段从本次开始追踪 |
+| incompatible | 未知版本或摘要缺失，需人工核对 |
+
+记录为 changed 或 legacy_changed 时，报告原因含 input_changed_since_last_audit。旧记录保留原样。切换有效插件也属于输入变化。多版本混跑时，旧版程序无法识别新版摘要，审计同一本账本请使用新版。
+
+本地账本按记录加锁，比较和追加在同一个锁内完成。尾行缺换行时先补分隔符，残缺记录按损坏项读取，后续有效记录仍可追踪。批内按追加顺序增量更新索引。使用过程中请避免手工改写账本。
 
 ## 三、一次 A 路审计经过什么
 
@@ -251,7 +270,7 @@ near_limit_band_K = 5 K ≈ 2× 热电偶不确定度（±2K）+ 1K
 
 ## 六、A 路的判据
 
-实现见 [mdca/inverter.py](mdca/inverter.py)（1387 非空行，18 条自测）。核心方法只有一句：
+实现见 [mdca/inverter.py](mdca/inverter.py)（1435 非空行，18 条自测）。核心方法只有一句：
 **不需要自己的热阻与实测，用对方给的数检验对方给的数。**
 
 ### 6.1 电磁与功率链闭合（C1~C3）
@@ -261,12 +280,16 @@ near_limit_band_K = 5 K ≈ 2× 热电偶不确定度（±2K）+ 1K
 | `C1a` | `λpm = N_series · kw · Φ_pole` | 「N 用每线圈匝数、Φ 用 N 个线圈合计磁通」的 4 倍互相抵消 |
 | `C1b` | `Kt = 1.5 · p · λpm` | peak / rms 电流基准混用（差 √2） |
 | `C1c` | `E_line_pk = √3 · ωe · λpm` | 相电势当线电势（差 √3） |
-| `C1d` | `E_line_pk / U_bus` | 母线电压余量不足（>1 拦截，≥0.88 告警） |
+| `C1d` | `E_line_pk / U_bus` | 空载比值 ≥0.88 提示复核，带载能力另需 dq、电流上限与调制方式 |
 | `C2a` | `Pcu = 3 · I_rms² · R_phase` | I_peak 未除 √2 / 漏乘 3 / 2D 不含端部 |
-| `C2b` | 固定槽满率下 `R ∝ N²` | 按一次方误缩放 |
-| `C2c` | 槽满率三口径 | 净铜/包络、净铜/槽、含漆/槽 用了哪个当分母 |
+| `C2b` | 同温、同材料、同平均匝长及并联方式，固定线规 R ∝ N，固定总净铜面积 R ∝ N² | 缺少约束时展示两项参照并复核 |
+| `C2c` | 净铜或含漆导线面积除以包络或整槽面积 | 列出全部相容口径，申报口径明确时核对该项 |
 | `C3a` | `P_out = T_out · ωm` | — |
 | `C3b` | `η = 1 − P_loss / P_in` | 误用 `P_out` 作分母 |
+
+约束版本 `mdca-constraints-1.1` 要求磁链提供每相有效串联匝数 `N_series`，转矩常数提供 `Kt.palette.current_basis`（peak 或 rms），效率提供同一功率边界的总损耗 `P_loss`。缺项见 `consistency.coverage.skipped`。
+
+改匝时在 `R_phase.palette.winding_constraint` 声明 `fixed_wire` 或 `fixed_total_copper`。`K_f.palette.slot_fill_basis` 可选 `net_cu_over_slot`、`net_cu_over_envelope`、`enamel_cu_over_slot`、`enamel_cu_over_envelope`。这两个字段可同时使用。
 
 ### 6.2 热网络反推（I1~I4）
 
@@ -416,11 +439,15 @@ Rrs ∝ g / (λ_air · A_gap)          A_gap = π · D_gap · L
 
 | 分类 | 判据 | 该怎么处理 |
 |---|---|---|
-| **物理不可能** | 电磁链或热守恒被证伪（`C1~C3` / `I1~I4`） | 直接淘汰；已证伪，不是待确认项 |
+| **模型内矛盾** | 电磁链或热守恒检查触发 BLOCK（`C1~C3` / `I1~I4`） | 核实输入、模型前提和推导后重跑 |
 | **格式不对** | 任何非 `V2_` 的 BLOCK（契约/单位/口径/哈希/负值） | 让对方按契约重交 |
 | **数据没来源** | 只有 `V2_*` | 找来源或补 conservatism 声明，**不是找错** |
 | **待人工确认** | REVIEW（超域/外推/基准豁免） | 人看一眼 |
-| **全干净** | `AUDIT_PASS` | 可进下一轮 |
+| **已审项通过** | `AUDIT_PASS` | 检查覆盖范围，补齐本轮需要的项目 |
+
+控制台和 Markdown 按候选列出原始状态、来源、补件动作、已审和未审项目。JSON 沿用历史分类键及标签。参见[预审试用说明](docs/预审试用.md)。
+
+用 `--compare out/before/review.json --out-dir out/after` 对比两轮，按唯一 case_id 列出状态、原因码和检查覆盖变化。重复 ID 不自动配对。
 
 优先级是刻意排的：**「连比较都做不了」比「数据能用但不知真伪」更根本**，所以只要存在任何非 `V2_` 的 BLOCK，就不能归入「数据没来源」。
 
@@ -533,10 +560,10 @@ U  来自用户工程文件，待提供原件
 
 | 文件 | 非空行 |
 |---|---:|
-| `mdca/cli.py` | 1120 |
-| `mdca/inverter.py` | 1387 |
-| `mdca/palette.py` | 890 |
-| `mdca/review.py` | 523 |
+| `mdca/cli.py` | 1142 |
+| `mdca/inverter.py` | 1435 |
+| `mdca/palette.py` | 894 |
+| `mdca/review.py` | 678 |
 
 ```text
 顶层
@@ -548,7 +575,10 @@ U  来自用户工程文件，待提供原件
   .github/workflows/ci.yml      CI：Python 3.9 / 3.12 上跑全量
 
 包结构
-  mdca/                         19 个 mdca 模块（含 __init__.py 和 __main__.py），命令一律 `python -m mdca.<模块>`
+  mdca/                         22 个 mdca 模块（含 __init__.py 和 __main__.py），主命令 `python -m mdca`
+  pilot_bundle.py               在 out/pilot 构建本地源码试用 ZIP，不上传
+  pilot_check.py                解压后核对清单和文件内容
+    csv_input.py                带单位的 CSV 预审表读取与行级校验
     cli.py                      主入口（校验→拦截→插件→判定→分级→账本）
     inverter.py                 A 路核心判据：电磁链闭合 + 热守恒反推
     anatomy.py                  判据码 → 电机部位映射（可视化地基）

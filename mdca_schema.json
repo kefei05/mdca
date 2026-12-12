@@ -182,6 +182,14 @@
             "scope": { "enum": ["motor", "module"] },
             "load_case": { "enum": ["continuous", "peak", "rated", "short_circuit"] },
             "current_basis": { "enum": ["rms", "peak"] },
+            "winding_constraint": {
+              "description": "R_phase 改匝对照。前后材料、温度、平均匝长与并联方式一致。",
+              "enum": ["fixed_wire", "fixed_total_copper"]
+            },
+            "slot_fill_basis": {
+              "description": "K_f 在同一槽截面所取的分子与分母。",
+              "enum": ["net_cu_over_envelope", "net_cu_over_slot", "enamel_cu_over_envelope", "enamel_cu_over_slot"]
+            },
             "temp_basis": { "type": "string" },
             "baseline": { "type": "string" },
             "convergence": { "enum": ["converged", "not_converged"] },

@@ -228,7 +228,7 @@ def run_joint_module(verbose: bool = False) -> Group:
         "N_coil": P(6, "turns"),
         "N_ref": P(8, "turns"),
         "R_ref": P(0.032, "Ohm"),
-        "R_phase": P(0.024, "Ohm"),
+        "R_phase": P(0.024, "Ohm", winding_constraint="fixed_total_copper"),
     }))
     bug = find_issue(o, "C2_turn_scaling_linear_bug")
     g.check("JM-3 命中 C2_turn_scaling_linear_bug", bug is not None, codes_of(o))

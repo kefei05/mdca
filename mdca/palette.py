@@ -64,6 +64,8 @@ PALETTE_FIELDS = (
     "baseline",       # 基准：降幅基准 / 分母基准
     "convergence",    # 收敛：converged / not_converged
     "verified",       # 是否经过外部校准或实测
+    "winding_constraint",
+    "slot_fill_basis",
 )
 
 # 只有这些字段"混了就一定是错"。method 不在此列：仿真的齿槽转矩除以解析的
@@ -94,6 +96,8 @@ class Palette:
     baseline: Optional[str] = None
     convergence: Optional[str] = None
     verified: Optional[bool] = None
+    winding_constraint: Optional[str] = None
+    slot_fill_basis: Optional[str] = None
 
     def conflicts_with(self, other: "Palette",
                        fields: Optional[Tuple[str, ...]] = None) -> List[Tuple[str, Any, Any]]:

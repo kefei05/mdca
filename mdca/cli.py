@@ -27,11 +27,14 @@ A 路的结论词汇（与温度无关）：
     AUDIT_BLOCKED  有硬拦截（契约 / 单位 / 口径冲突 / 哈希 / 负值 / 区间）
 
 **AUDIT_PASS 只表示「这批数据没有明显口径毛病」，不表示「数据可信」，
-更不表示「这台电机合格」。** 自洽性判断要等反推器（路线图第 3 步）。
+更不表示「这台电机合格」。** 请同时核对自洽性判据的执行范围和未审项目。
 
 用法：
 
     python -m mdca audit cases/                          # A 路（默认，不算温度）
+    python -m mdca audit docs/预审模板.csv --out-dir out/trial   # 独立报告和账本
+    python -m mdca review docs/预审模板.csv --out-dir out/trial --md out/trial/review.md
+    python -m mdca review --help                         # 补件重跑说明
     python -m mdca audit cases/ --plugins thermal,scaling  # B 路：叠加温度计算
     python -m mdca validate cases/joint_A_body_conduction.json
     python -m mdca palette <md文件或目录>                  # 口径审计（转发）
@@ -47,13 +50,14 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 from . import run_diagnostics as diag
-from .case_io import collect_candidates
+from .case_io import collect_candidates, publish_reports, split_batch_plugins, split_paths
 from .palette import MIX_BLOCKING, PALETTE_FIELDS, Palette  # noqa: E402
 from .plugins import (  # noqa: E402
     DEFAULT_PLUGINS,
@@ -74,7 +78,8 @@ from .provenance import (  # noqa: E402
     code_fingerprint,
     fingerprint_digest,
     now_iso,
-    sha256_bytes,
+    input_fingerprints,
+    compare_input,
     sha256_file,
 )
 from .schema import validate_document  # noqa: E402
@@ -558,8 +563,10 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
 
     # ---- scaling（可选）：先跑，因为它改写 Rws/Rsa/Rrs ----
     scaling_result: Optional[Dict[str, Any]] = None
+    original = case
     overwritten: List[Dict[str, Any]] = []
     if "scaling" in active:
+        case = deepcopy(case)
         out = _run_plugin_into("scaling", case, issues)
         if out.get("ok"):
             for k, raw in (out.get("answer", {}).get("derived") or {}).items():
@@ -613,16 +620,7 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
     # 否则账本会把"换了个文件格式"误报成"输入被修改"。
     # 插件列表也算输入的一部分：A 路与 B 路的审计输入本来就不同，
     # 混用同一个 hash 会让账本把"换了运行模式"误报成"输入被改"。
-    payload = json.dumps({
-        "case_id": case.case_id,
-        "params": {k: v.as_dict() for k, v in sorted(case.params.items())},
-        "limits": case.limits,
-        "calibration": case.calibration,
-        "domain": case.domain,
-        "scaling": case.scaling,
-        "plugins": sorted(active),
-    }, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    case_hash = sha256_bytes(payload)
+    hashes = input_fingerprints(original, case, active, src_checks)
     fp = code_fingerprint()
     code_digest = fingerprint_digest(fp)
 
@@ -681,7 +679,7 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
         "params_overwritten": overwritten,
         "consistency": consistency,
         "provenance": {
-            "case_hash": case_hash,
+            **hashes,
             "code_digest": code_digest,
             "code_fingerprint": fp,
             "constraint_version": CONSTRAINT_VERSION,
@@ -884,7 +882,17 @@ def print_report(o: Dict[str, Any]) -> None:
 
 def cmd_audit(paths: List[str], plugins: Any = None) -> int:
     diag.plugin_request(plugins)
-    found, failures = collect_candidates(paths, parse_case_doc)
+    try:
+        paths, options = split_paths(paths, "--out-dir")
+    except ValueError as exc:
+        diag.event("output_argument_invalid", logging.WARNING, stage="output_prepare", message=str(exc))
+        print(f"参数错误：{exc}")
+        return 2
+    output_dir = options.get("--out-dir", OUT_DIR)
+    if not paths:
+        paths = ["cases"]
+    protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
+    found, failures = collect_candidates(paths, parse_case_doc, protected=protected)
     for failure in failures:
         print(f"[跳过] {failure['source']}：{failure['reason']}")
     if not found:
@@ -892,13 +900,13 @@ def cmd_audit(paths: List[str], plugins: Any = None) -> int:
         print("没有有效的算例")
         return 2
 
-    out = OUT_DIR / "audit.json"
-    ledger_path = OUT_DIR / LEDGER_NAME
-    if not diag.preflight_outputs(out, ledger_path):
+    out = output_dir / "audit.json"
+    ledger_path = output_dir / LEDGER_NAME
+    if not diag.preflight_outputs(out, ledger_path, inputs=protected):
         print("输出路径冲突，未写入报告或账本")
         return 2
-    with diag.stage("output_prepare", source=OUT_DIR.name):
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with diag.stage("output_prepare", source=output_dir.name):
+        output_dir.mkdir(parents=True, exist_ok=True)
         ledger = Ledger(ledger_path)
     reports = []
     print("=" * 78)
@@ -913,30 +921,37 @@ def cmd_audit(paths: List[str], plugins: Any = None) -> int:
 
         # 账本：只追加，改过的输入会留下"变更"痕迹（方案 7.2）
         prov = o["provenance"]
-        with diag.stage("ledger_read", logging.DEBUG, source=ledger.path.name):
-            prev = ledger.detect_change(o["case_id"], prov["case_hash"])
-        if prev:
+        with diag.stage("ledger_transaction", logging.DEBUG, source=ledger.path.name), ledger.transaction() as stream:
+            with diag.stage("ledger_read", logging.DEBUG, source=ledger.path.name):
+                prev = ledger.last(o["case_id"], stream=stream)
+                comparison = compare_input(prev, prov)
+                prov["comparison"] = comparison
+            with diag.stage("ledger_append", source=ledger.path.name):
+                ledger.append(LedgerEntry(
+                    ts=prov["audited_at"], case_id=o["case_id"], case_hash=prov["case_hash"],
+                    status=o["audit"]["overall_status"], code_digest=prov["code_digest"],
+                    constraint_version=CONSTRAINT_VERSION,
+                    delta_cal_K=float((o.get("calibration") or {}).get("delta_cal_K") or 0.0),
+                    extra={"case_hash_version": prov["case_hash_version"], "comparison": comparison},
+                ), stream=stream)
+        if comparison.startswith("legacy_"):
+            print(f"  [旧账本] {o['case_id']} 仅比较旧版已记录字段，新增字段从本次开始追踪")
+        if comparison == "incompatible":
+            print(f"  [需复核] {o['case_id']} 上一条指纹版本未知或缺失摘要，无法比较")
+        if comparison in ("changed", "legacy_changed"):
+            compared = prov["legacy_case_hash"] if comparison == "legacy_changed" else prov["case_hash"]
             print(f"  [变更] {o['case_id']}：输入哈希与上次不同"
-                  f"（上次 {str(prev.get('case_hash'))[:12]} → 本次 {prov['case_hash'][:12]}），"
+                  f"（上次 {str(prev.get('case_hash'))[:12]} → 本次 {compared[:12]}），"
                   f"旧记录已保留")
             o["audit"]["reasons"] = sorted(
                 set(o["audit"]["reasons"]) | {"input_changed_since_last_audit"}, key=str)
-        with diag.stage("ledger_append", source=ledger.path.name):
-            ledger.append(LedgerEntry(
-                ts=prov["audited_at"], case_id=o["case_id"], case_hash=prov["case_hash"],
-                status=o["audit"]["overall_status"], code_digest=prov["code_digest"],
-                constraint_version=CONSTRAINT_VERSION,
-                delta_cal_K=float((o.get("calibration") or {}).get("delta_cal_K") or 0.0),
-            ))
 
         diag.count("ledger_appended")
         print_report(o)
         reports.append(o)
 
-    with diag.stage("report_write", source=out.name, format="json"):
-        payload = {"schema": SCHEMA_VERSION, "reports": reports} if len(reports) > 1 else reports[0]
-        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    diag.count("published")
+    payload = {"schema": SCHEMA_VERSION, "reports": reports} if len(reports) > 1 else reports[0]
+    publish_reports((out, "json", lambda: json.dumps(payload, ensure_ascii=False, indent=2)))
     print("-" * 78)
     if reports:
         print("汇总：")
@@ -1232,12 +1247,19 @@ def _audit_argument_error(exc: PluginError) -> int:
 
 
 def main(argv: List[str]) -> int:
+    if argv and argv[0] == "review":
+        from .review import main as run_review
+        return run_review(argv[1:])
+    if argv and (argv[0] in ("-h", "--help") or
+                 (argv[0] == "audit" and any(arg in ("-h", "--help") for arg in argv[1:]))):
+        print(__doc__)
+        return 0
     if not argv:
         print(__doc__)
         return 2
 
     try:
-        argv, plugins = split_plugin_args(argv)
+        argv, plugins = split_batch_plugins(argv) if argv[0] == "audit" else split_plugin_args(argv)
     except PluginError as e:
         if argv[0] == "audit":
             return diag.run_command("audit", _audit_argument_error, e)
@@ -1250,7 +1272,7 @@ def main(argv: List[str]) -> int:
 
     cmd, rest = argv[0], argv[1:]
     if cmd == "audit":
-        return diag.run_command("audit", cmd_audit, rest or ["cases"], plugins=plugins)
+        return diag.run_command("audit", cmd_audit, rest, plugins=plugins)
     if cmd == "validate":
         return cmd_validate(rest)
     if cmd == "palette":
