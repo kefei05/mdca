@@ -81,6 +81,7 @@ class Candidate:
     label: str
     line: int | None = None
     index: int | None = None
+    sequence: int = 0
 
     def diagnostic_fields(self):
         fields = {"case_id": self.case.case_id[:80], "source_file": diag.source_label(self.path)}
@@ -91,17 +92,17 @@ class Candidate:
         return fields
 
 
-def _check_json_values(value, field="$"):
+def _check_json_values(value, field="$", *, number_error=ValueError):
     """拒绝 JSON 解码器放行但无法可靠计算或输出的值。"""
     if isinstance(value, dict):
         for key, item in value.items():
             key.encode("utf-8")
-            _check_json_values(item, f"{field}.{key}")
-    elif isinstance(value, list):
+            _check_json_values(item, f"{field}.{key}", number_error=number_error)
+    elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
-            _check_json_values(item, f"{field}[{index}]")
+            _check_json_values(item, f"{field}[{index}]", number_error=number_error)
     elif isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"{field} 需要有限数值")
+        raise number_error(f"{field} 需要有限数值")
     elif isinstance(value, str):
         value.encode("utf-8")
 
@@ -126,12 +127,18 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
     files = []
     found = []
     failures = []
+    sequence = 0
     if protected is None:
         protected = set()
 
-    def failure(event, label, reason, exc=None):
+    def failure(event, label, reason, exc=None, *, record=False):
+        nonlocal sequence
         diag.input_problem(event, label, exc)
-        failures.append({"source": str(label), "reason": reason})
+        entry = {"source": str(label), "reason": reason, "stage": "input"}
+        if record or event == "input_record_failed":
+            sequence += 1
+            entry["sequence"] = sequence
+        failures.append(entry)
 
     with diag.stage("input_scan", targets=len(targets)):
         for target in targets:
@@ -152,6 +159,7 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
                 failure("input_file_failed", target, f"{type(exc).__name__}: {exc}", exc)
 
     def append(doc, path, *, line=None, index=None):
+        nonlocal sequence
         sources = doc.get("sources") if isinstance(doc, dict) else None
         if isinstance(sources, list):
             for item in sources:
@@ -168,9 +176,10 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
             case = parse(doc, source, source_path=path.absolute())
         except Exception as exc:
             event = "input_file_failed" if line is None and index is None else "input_record_failed"
-            failure(event, label, f"{type(exc).__name__}: {exc}", exc)
+            failure(event, label, f"{type(exc).__name__}: {exc}", exc, record=True)
         else:
-            found.append(Candidate(case, path, label, line, index))
+            sequence += 1
+            found.append(Candidate(case, path, label, line, index, sequence))
             diag.count("loaded")
 
     protected.update(files)
@@ -179,7 +188,7 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
         try:
             with diag.stage("input_read", source=diag.source_label(path)):
                 if path.suffix.lower() == ".csv":
-                    from .cli import OPTIONAL, REQUIRED_A
+                    from .audit_core import OPTIONAL, REQUIRED_A
                     for line, doc, error in read_csv(path, {**REQUIRED_A, **OPTIONAL}):
                         if error:
                             failure("input_record_failed", f"{labels[path]}:{line}", f"CSV 解析失败 {error}")
@@ -201,5 +210,23 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
                     else:
                         append(raw, path)
         except (OSError, ValueError, RecursionError) as exc:
-            failure("input_file_failed", labels[path], f"{type(exc).__name__}: {exc}", exc)
+            failure("input_file_failed", labels[path], f"{type(exc).__name__}: {exc}", exc,
+                    record=not arrays and path.suffix.lower() == ".json")
     return found, failures
+
+
+def run_cases_serial(candidates, invoke, failures, *, propagate_single=False):
+    """逐案执行并记录可恢复的异常，输出与账本由调用方处理。"""
+    for candidate in candidates:
+        try:
+            with diag.case_stage(**candidate.diagnostic_fields()):
+                result = invoke(candidate)
+                _check_json_values(result, number_error=OverflowError)
+        except Exception as exc:
+            if propagate_single and len(candidates) == 1 and not failures and not isinstance(exc, ArithmeticError):
+                raise
+            failures.append({"source": candidate.label, "stage": "execution",
+                             "code": "numeric_error" if isinstance(exc, ArithmeticError) else "execution_error",
+                             "reason": type(exc).__name__, "sequence": candidate.sequence})
+            continue
+        yield candidate, result

@@ -966,7 +966,7 @@ def main(argv: List[str]) -> int:
             out_dir.mkdir(parents=True, exist_ok=True)
             slim = [{k: v for k, v in i.items() if k != "bare_samples"} for i in invs]
             (out_dir / "inventory.json").write_text(
-                json.dumps(slim, ensure_ascii=False, indent=2), encoding="utf-8")
+                json.dumps(slim, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
             print(f"\n盘点 JSON：{out_dir / 'inventory.json'}")
         return 0
     else:
@@ -982,7 +982,7 @@ def main(argv: List[str]) -> int:
     out_dir = Path(__file__).resolve().parent / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "palette_audit.json"
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
 
     print("=" * 78)
     print("MDCA 口径审计报告  v0.1")

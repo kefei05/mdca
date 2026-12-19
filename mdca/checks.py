@@ -189,8 +189,8 @@ def check_analytic_vs_iter_strict(n: int, rng: random.Random,
     # 判定：偏差是否随容差下降
     errs = [r["max_err_K"] for r in rows if r["converged"]]
     monotonic = all(errs[i] >= errs[i + 1] * 0.5 for i in range(len(errs) - 1)) if len(errs) > 1 else True
-    tightened = errs[-1] if errs else float("nan")
-    ok = monotonic and tightened < 1e-8
+    tightened = errs[-1] if errs else None
+    ok = monotonic and tightened is not None and tightened < 1e-8
 
     return {"rows": rows, "monotonic_decrease": monotonic,
             "tightest_err_K": tightened, "ok": ok}
@@ -310,7 +310,7 @@ def main(argv: List[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     import json
     (out / "checks.json").write_text(
-        json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(rep, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     return 0 if rep["ok"] else 1
 
 

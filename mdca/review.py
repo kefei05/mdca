@@ -45,8 +45,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
 from . import run_diagnostics as diag
-from .case_io import collect_candidates, publish_reports, split_batch_plugins, split_paths
-from .cli import audit, load_case, parse_case_doc  # noqa: E402
+from .case_io import collect_candidates, publish_reports, run_cases_serial, split_batch_plugins, split_paths
+from .audit_core import audit, load_case, parse_case_doc
+from .audit_result import PURPOSES  # noqa: E402
 from .grading import grade, load_config  # noqa: E402
 from .inverter import kcl_diagnostic_notes
 from .provenance import LEDGER_NAME, sha256_bytes
@@ -74,7 +75,7 @@ CLASSES: List[Tuple[str, str]] = [
     ("error", "读取或审计失败"),
 ]
 CLASS_LABEL = dict(CLASSES)
-DISPLAY_CLASS = dict(CLASS_LABEL, physically_impossible="模型内矛盾", clean="已审项通过")
+DISPLAY_CLASS = dict(CLASS_LABEL, physically_impossible="模型内矛盾", clean="无旧版阻断记录")
 DISPLAY_TIER = {"淘汰": "退回核对", "送外部": "待评估送审"}
 ACTIONS = {
     "physically_impossible": "核对输入、模型前提和计算过程后重跑",
@@ -128,8 +129,12 @@ def review_guidance(case, issues, coverage, default_action):
             action = "核对节点连接、各支路损耗与测温位置"
         elif code.startswith("V2_"):
             action = ACTIONS["unverifiable"]
-            values = [f"{name}={case.params[name].value:g} {case.params[name].unit}"
-                      for name in issue["params"] if name in case.params]
+            values = []
+            for name in issue["params"]:
+                if name in case.params:
+                    value = case.params[name].value
+                    label = format(value, "g") if isinstance(value, (int, float)) else repr(value)
+                    values.append(f"{name}={label} {case.params[name].unit}")
             if values:
                 message = "、".join(values) + " · " + message
         elif code.startswith("C2_turn_scaling_"):
@@ -155,7 +160,17 @@ def review_guidance(case, issues, coverage, default_action):
 
 
 def review_lines(row):
-    yield f"{row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]} · {row['source']}"
+    if "engineering_audit" in row:
+        result = row["engineering_audit"]
+        cov = result["coverage"]
+        yield (f"{row['case_id']} · 工程状态 {result['status']} · 用途 {result['purpose'] or '未指定'}"
+               f" · 必审 {cov['required_executed']}/{cov['required_total']} · {row['source']}")
+        for check in result["checks"]:
+            for node, record in check.get("nodes", {}).items():
+                if record["required"] and record["status"] != "EXECUTED":
+                    details = "、".join(record["missing_fields"] or record["rejected_fields"])
+                    yield f"必审节点未核对 {node} · {record['reason']}" + (f" · {details}" if details else "")
+    yield f"旧版兼容 {row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]}"
     yield "启用插件 " + ("、".join(row["plugins"]) or "无（A 路）")
     yield ACTIONS[row["class"]]
     yield from row.get("thermal_notes", [])
@@ -225,8 +240,8 @@ def classify(block_codes: Iterable[str], review_codes: Iterable[str],
 
 
 def review_one(label: str, case: Any, cfg: Dict[str, Any],
-               plugins: Optional[str]) -> Dict[str, Any]:
-    o = audit(case, plugins=plugins)
+               plugins: Optional[str], *, purpose=None) -> Dict[str, Any]:
+    o = audit(case, plugins=plugins, purpose=purpose)
     issues = (o.get("validation") or {}).get("issues") or []
     blocks = sorted({i["code"] for i in issues if i.get("severity") == "BLOCK"})
     reviews = sorted({i["code"] for i in issues if i.get("severity") == "REVIEW"})
@@ -269,10 +284,9 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         warns.append("有 operating_points 但多工况判据未运行")
     cov = (o.get("consistency") or {}).get("coverage") or {}
     if cls == "clean" and cov.get("audited_count", 0) == 0:
-        warns.append(f"AUDIT_PASS 但自洽性判据 0/{cov.get('total', '?')} 条被触发"
-                     f"（字段不足），该 PASS 只覆盖口径层")
+        warns.append(f"自洽性判据覆盖 0/{cov.get('total', '?')}，请按本次用途核对缺件")
     elif cls == "clean" and cov.get("skipped_count", 0) > 0:
-        warns.append(f"AUDIT_PASS 但仍有 {cov['skipped_count']} 条判据未审，请核对字段和适用条件")
+        warns.append(f"仍有 {cov['skipped_count']} 条自洽性判据未审，请核对字段和适用条件")
 
     # 一句可读的主要矛盾
     why = "—"
@@ -284,11 +298,21 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         why = reviews[0]
 
     guidance, tasks = review_guidance(case, issues, cov, ACTIONS[cls])
+    engineering = o["engineering_audit"]
+    for check in engineering["checks"]:
+        for node, record in check.get("nodes", {}).items():
+            if record["required"] and record["status"] != "EXECUTED":
+                tasks.append({"kind": "NODE_SCOPE", "code": check["check"],
+                              "fields": "、".join([node, *record["missing_fields"], *record["rejected_fields"]]),
+                              "observation": record["reason"],
+                              "action": "补齐节点证据或核对复算依据后重跑"})
     return {
         "source": label,
         "case_id": getattr(case, "case_id", label),
         "source_type": getattr(case, "source_type", "") or "(未声明)",
         "status": status,
+        "engineering_audit": engineering,
+        "legacy_display": {"status": status, "class": cls, "class_label": DISPLAY_CLASS[cls]},
         "tier": g["tier"],
         "tier_label": g["tier_label"],
         "rule": g["rule"],
@@ -318,6 +342,7 @@ def aggregate(rows: List[Dict[str, Any]], failures: List[Dict[str, str]]) -> Dic
     n = len(rows)
     class_cnt = Counter(r["class"] for r in rows)
     status_cnt = Counter(r["status"] for r in rows)
+    engineering_cnt = Counter((r.get("engineering_audit") or {}).get("status", "UNKNOWN") for r in rows)
     tier_cnt = Counter(r["tier_label"] for r in rows)
 
     # 矛盾码 / 指纹频次（含 BLOCK 与 REVIEW）
@@ -355,6 +380,9 @@ def aggregate(rows: List[Dict[str, Any]], failures: List[Dict[str, str]]) -> Dic
                      "pct": round(100.0 * class_cnt.get(k, 0) / n, 1) if n else 0.0}
                     for k, v in CLASSES],
         "status": [{"key": k, "count": v} for k, v in status_cnt.most_common()],
+        "engineering_status": [{"key": key, "count": engineering_cnt[key]}
+                               for key in ("PASS", "BLOCK", "INCOMPLETE", "UNKNOWN") if engineering_cnt[key]],
+        "legacy_summary_fields": ["status", "classes", "tiers"],
         "tiers": [{"key": k, "count": v} for k, v in tier_cnt.most_common()],
         "top_codes": [{"code": k, "count": v} for k, v in code_cnt.most_common(12)],
         "top_fingerprints": [{"fingerprint": k, "count": v}
@@ -385,18 +413,21 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
             print(f"  [失败] {f['source']}: {f['reason']}")
         return
 
-    print("\n【分类】")
+    print("\n【工程状态】")
+    for item in stats["engineering_status"]:
+        print(f"  {item['key']:<16}{item['count']:>4}")
+    print("\n【旧版兼容分类】")
     for c in stats["classes"]:
         if c["count"] == 0:
             continue
         bar = "█" * max(1, round(c["pct"] / 4))
         print(f"  {DISPLAY_CLASS[c['key']]:<12}{c['count']:>4}  {c['pct']:>5.1f}%  {bar}")
 
-    print("\n【状态】")
+    print("\n【旧版兼容状态】")
     for s in stats["status"]:
         print(f"  {s['key']:<16}{s['count']:>4}")
 
-    print("\n【四档】")
+    print("\n【旧版兼容四档】")
     for t in stats["tiers"]:
         print(f"  {DISPLAY_TIER.get(t['key'], t['key']):<10}{t['count']:>4}")
 
@@ -473,7 +504,11 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         for line in comparison_lines(comparison):
             L.append("- " + _md(line))
         L.append("")
-    L.append("## 一、分类摘要")
+    L.extend(["## 工程状态", "", "| 工程状态 | 条数 |", "|---|---:|"])
+    for item in stats["engineering_status"]:
+        L.append(f"| {item['key']} | {item['count']} |")
+    L.append("")
+    L.append("## 一、旧版兼容分类")
     L.append("")
     L.append("| 分类 | 条数 | 占比 | 该怎么处理 |")
     L.append("|---|---:|---:|---|")
@@ -484,7 +519,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         L.append(f"| {DISPLAY_CLASS[c['key']]} | {c['count']} | {c['pct']}% | {handle[c['key']]} |")
     L.append("")
 
-    L.append("## 二、状态与档位")
+    L.append("## 二、旧版兼容状态与档位")
     L.append("")
     L.append("| 状态 | 条数 |")
     L.append("|---|---:|")
@@ -519,7 +554,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         L.append("")
 
     if stats["by_source_type"]:
-        L.append("## 五、按来源交叉")
+        L.append("## 五、按来源交叉（旧版档位）")
         L.append("")
         tiers = ["淘汰", "人工复核", "继续优化", "送外部"]
         L.append("| 来源 | 条数 | " + " | ".join(DISPLAY_TIER.get(t, t) for t in tiers) + " |")
@@ -650,10 +685,14 @@ def _run_review(argv: List[str]) -> int:
 
     diag.plugin_request(plugins)
     try:
-        targets, options = split_paths(targets, "--md", "--out-dir", "--compare", "--tasks")
+        targets, options = split_paths(targets, "--md", "--out-dir", "--compare", "--tasks", "--scope")
     except ValueError as exc:
         diag.event("output_argument_invalid", logging.WARNING, stage="output_prepare", message=str(exc))
         print(f"参数错误：{exc}")
+        return 2
+    purpose = str(options["--scope"]) if "--scope" in options else None
+    if purpose is not None and purpose not in PURPOSES:
+        print(f"未知审计用途：{purpose}")
         return 2
     output_dir = options.get("--out-dir", OUT_DIR)
     reference_path = options.get("--compare")
@@ -685,17 +724,15 @@ def _run_review(argv: List[str]) -> int:
     protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
     found, failures = collect_candidates(targets, parse_case_doc, arrays=True, protected=protected)
     rows: List[Dict[str, Any]] = []
-    for candidate in found:
-        label = candidate.label
-        try:
-            with diag.case_stage(**candidate.diagnostic_fields()):
-                row = review_one(label, candidate.case, cfg, plugins)
-            rows.append(row)
-            diag.count("audited")
-            if row["status"] == "AUDIT_BLOCKED":
-                diag.count("blocked")
-        except Exception as e:  # noqa: BLE001
-            failures.append({"source": label, "reason": f"审计失败：{type(e).__name__}: {e}"})
+    def invoke(candidate):
+        return review_one(candidate.label, candidate.case, cfg, plugins, purpose=purpose)
+
+    for candidate, row in run_cases_serial(found, invoke, failures):
+        row["input_sequence"] = candidate.sequence
+        rows.append(row)
+        diag.count("audited")
+        if row["status"] == "AUDIT_BLOCKED":
+            diag.count("blocked")
 
     if not rows:
         diag.zero_results("case" if found else "input_read")
@@ -737,6 +774,13 @@ def _run_review(argv: List[str]) -> int:
         "plugins": plugins,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "stats": stats,
+        "batch_summary": {
+            "input_records": len(found) + sum(f["stage"] == "input" and "sequence" in f for f in failures),
+            "audited": len(rows),
+            "execution_errors": sum(f["stage"] == "execution" for f in failures),
+            "input_errors": sum(f["stage"] == "input" and "sequence" in f for f in failures),
+            "input_file_errors": sum(f["stage"] == "input" and "sequence" not in f for f in failures),
+        },
         "versions": {**rows[0]["versions"], "grading": cfg.get("version"),
                      "grading_digest": sha256_bytes(json.dumps(cfg, sort_keys=True).encode("utf-8"))},
         "trace": [row["trace"] for row in rows],
@@ -752,7 +796,7 @@ def _run_review(argv: List[str]) -> int:
             print(line)
     print(f"报告编号 {payload['report_id']}")
     print_console(stats, rows, failures, title)
-    reports = [(jpath, "json", lambda: json.dumps(payload, ensure_ascii=False, indent=2))]
+    reports = [(jpath, "json", lambda: json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))]
     if mpath is not None:
         with diag.stage("output_prepare", source=mpath.parent.name):
             mpath.parent.mkdir(parents=True, exist_ok=True)

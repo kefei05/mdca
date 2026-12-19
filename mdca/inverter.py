@@ -135,6 +135,16 @@ def _extract_val(params: Mapping[str, Any], key: str) -> Optional[float]:
     return None
 
 
+def _first_value(*values):
+    """沿用备选来源顺序，只有缺失才尝试下一来源。"""
+    return next((value for value in values if value is not None), None)
+
+
+def _finite_calculation(*values):
+    if not all(math.isfinite(value) for value in values):
+        raise OverflowError("non_finite_audit_calculation")
+
+
 def _extract_unit(params: Mapping[str, Any], key: str) -> str:
     if key not in params or params[key] is None:
         return ""
@@ -161,20 +171,20 @@ def _extract_palette(params: Mapping[str, Any], key: str) -> Dict[str, Any]:
     return {}
 
 
+_EXISTING_SI_SCALES = {
+    "Wb": {"Wb": 1, "mWb": 1e-3, "": 1e-3},
+    "N.m/A": {"N.m/A": 1, "mN.m/A": 1e-3, "mNm/A": 1e-3},
+    "N.m": {"N.m": 1, "mN.m": 1e-3, "mNm": 1e-3},
+    "Ohm": {"Ohm": 1, "mOhm": 1e-3},
+}
+
+
 def _to_si(val: Optional[float], unit: str, target: str) -> Optional[float]:
-    """常用电磁量单位归一化：mWb->Wb, mN.m->N.m, mN.m/A->N.m/A, mOhm->Ohm, mm²->m²。"""
-    if val is None:
-        return None
-    u = unit.strip().replace("·", ".").replace("Ω", "Ohm").replace("ω", "Ohm")
-    if target == "Wb":
-        return val * 1e-3 if u in ("mWb", "") else val
-    if target == "N.m/A":
-        return val * 1e-3 if u in ("mN.m/A", "mNm/A") else val
-    if target == "N.m":
-        return val * 1e-3 if u in ("mN.m", "mNm") else val
-    if target == "Ohm":
-        return val * 1e-3 if u in ("mOhm", "mΩ") else val
-    return val
+    """仅转换现有公式已支持的输入单位，其他单位没有可计算值。"""
+    normalized = unit.strip().replace("·", ".").replace("⋅", ".").replace("∙", ".")
+    normalized = normalized.replace("Ω", "Ohm").replace("ω", "Ohm")
+    scale = _EXISTING_SI_SCALES[target].get(normalized)
+    return val * scale if val is not None and scale is not None else None
 
 
 # ==========================================================================
@@ -193,6 +203,7 @@ SLOT_FILL_AREAS = {
 def audit_electromagnetic_chain(
     params: Mapping[str, Any],
     meta: Optional[Mapping[str, Any]] = None,
+    *, skip_checks=(),
 ) -> Tuple[Dict[str, Any], List[AuditFinding]]:
     """审计候选方案中的电磁参数与功率链是否闭合自洽。
 
@@ -214,11 +225,11 @@ def audit_electromagnetic_chain(
     findings: List[AuditFinding] = []
     report: Dict[str, Any] = {"checks_run": [], "details": {}}
 
-    p_pairs = _extract_val(params, "p") or meta.get("p")
-    kw = _extract_val(params, "kw") or meta.get("kw")
+    p_pairs = _first_value(_extract_val(params, "p"), meta.get("p"))
+    kw = _first_value(_extract_val(params, "kw"), meta.get("kw"))
     n_series = _extract_val(params, "N_series")
     n_coil = _extract_val(params, "N_coil")
-    n_c = _extract_val(params, "coils_per_phase") or meta.get("coils_per_phase")
+    n_c = _first_value(_extract_val(params, "coils_per_phase"), meta.get("coils_per_phase"))
 
     phi_raw = _extract_val(params, "Phi_pole")
     phi_wb = _to_si(phi_raw, _extract_unit(params, "Phi_pole") or "mWb", "Wb")
@@ -232,16 +243,20 @@ def audit_electromagnetic_chain(
     l_stack_mm = _extract_val(params, "L_stack")
 
     phi_geom_wb: Optional[float] = None
-    if all(v is not None for v in (b_delta, alpha_p, tau_p_mm, l_stack_mm)):
+    if ("C1a_flux_linkage" not in skip_checks and lam_wb is not None and phi_wb is not None and kw is not None
+            and all(v is not None for v in (b_delta, alpha_p, tau_p_mm, l_stack_mm))):
         phi_geom_wb = float(alpha_p) * float(b_delta) * (float(tau_p_mm) * 1e-3) * (float(l_stack_mm) * 1e-3)
+        _finite_calculation(phi_geom_wb)
 
-    if lam_wb is not None and kw is not None and phi_wb is not None:
+    if ("C1a_flux_linkage" not in skip_checks
+            and lam_wb is not None and kw is not None and phi_wb is not None):
         # 单线圈匝数和每相线圈数不能证明并联支路接法，仅供几何抵消疑点复核。
         n_used = n_series if n_series is not None else (n_coil if phi_geom_wb is not None else None)
         if n_used is not None and n_used > 0:
             lam_calc = n_used * kw * phi_wb
             rel_err = abs(lam_wb - lam_calc) / max(abs(lam_calc), 1e-12)
             c1a_info: Dict[str, Any] = {
+                "comparison": dict(reported=lam_wb, reference=lam_calc, relative_error=rel_err, threshold=0.025, operator=">"),
                 "lambda_reported_mWb": round(lam_wb * 1e3, 4),
                 "lambda_calc_mWb": round(lam_calc * 1e3, 4),
                 "turns_basis": "N_series" if n_series is not None else "N_coil_hypothesis",
@@ -283,7 +298,8 @@ def audit_electromagnetic_chain(
     kt_raw = _extract_val(params, "Kt")
     kt_nm_a = _to_si(kt_raw, _extract_unit(params, "Kt") or "mN.m/A", "N.m/A")
     basis = _extract_palette(params, "Kt").get("current_basis")
-    if kt_nm_a is not None and lam_wb is not None and p_pairs is not None and basis in ("peak", "rms"):
+    if ("C1b_kt_flux" not in skip_checks
+            and kt_nm_a is not None and lam_wb is not None and p_pairs is not None and basis in ("peak", "rms")):
         report["checks_run"].append("C1b_kt_flux")
         kt_peak_theory = 1.5 * float(p_pairs) * lam_wb
         kt_rms_theory = kt_peak_theory * math.sqrt(2.0)
@@ -293,6 +309,7 @@ def audit_electromagnetic_chain(
         alt_err = abs(kt_nm_a - alt) / max(alt, 1e-12)
 
         c1b_info: Dict[str, Any] = {
+            "comparison": dict(reported=kt_nm_a, reference=expected, relative_error=rel_err, threshold=0.025, operator=">"),
             "Kt_reported_mNm_per_A": round(kt_nm_a * 1e3, 3),
             "declared_current_basis": basis,
             "Kt_peak_theory_mNm_per_A": round(kt_peak_theory * 1e3, 3),
@@ -321,14 +338,16 @@ def audit_electromagnetic_chain(
 
     # ---- C1c: 线反电势峰值 E_line_pk ↔ √3 · ωe · λpm 与母线电压余量 ----
     e_line = _extract_val(params, "E_line_pk")
-    n_rpm = _extract_val(params, "n_rpm") or meta.get("n_rpm")
-    u_bus = _extract_val(params, "U_bus") or meta.get("U_bus")
-    if e_line is not None and lam_wb is not None and n_rpm is not None and p_pairs is not None:
+    n_rpm = _first_value(_extract_val(params, "n_rpm"), meta.get("n_rpm"))
+    u_bus = _first_value(_extract_val(params, "U_bus"), meta.get("U_bus"))
+    if ("C1c_back_emf" not in skip_checks
+            and e_line is not None and lam_wb is not None and n_rpm is not None and p_pairs is not None):
         report["checks_run"].append("C1c_back_emf")
         omega_e = 2.0 * math.pi * (float(n_rpm) / 60.0) * float(p_pairs)
         e_line_calc = math.sqrt(3.0) * omega_e * lam_wb
         rel_err = abs(e_line - e_line_calc) / max(e_line_calc, 1e-12)
         c1c_info: Dict[str, Any] = {
+            "comparison": dict(reported=e_line, reference=e_line_calc, relative_error=rel_err, threshold=0.05, operator=">"),
             "E_line_pk_reported_V": round(e_line, 3),
             "E_line_pk_calc_V": round(e_line_calc, 3),
             "n_rpm": n_rpm,
@@ -337,6 +356,7 @@ def audit_electromagnetic_chain(
         if rel_err > 0.05:
             # 检查是不是把相反电势当成了线反电势（差 √3 倍）
             e_phase_calc = omega_e * lam_wb
+            _finite_calculation(e_phase_calc)
             if abs(e_line - e_phase_calc) / max(e_phase_calc, 1e-12) <= 0.05:
                 c1c_info["fingerprint"] = "em_phase_vs_line_emf_sqrt3_mismatch"
             findings.append(AuditFinding(
@@ -348,10 +368,12 @@ def audit_electromagnetic_chain(
             ))
         report["details"]["C1c_back_emf"] = c1c_info
 
-    if e_line is not None and u_bus is not None and u_bus > 0:
+    if ("C1d_bus_voltage_margin" not in skip_checks
+            and e_line is not None and u_bus is not None and u_bus > 0):
         report["checks_run"].append("C1d_bus_voltage_margin")
         ratio_u = e_line / u_bus
         c1d_info = {
+            "comparison": dict(reported=e_line, reference=u_bus, utilization=ratio_u, threshold=0.88, operator=">="),
             "E_line_pk_V": round(e_line, 3),
             "U_bus_V": round(u_bus, 3),
             "voltage_utilization": round(ratio_u, 4),
@@ -376,11 +398,13 @@ def audit_electromagnetic_chain(
     if i_rms is None and i_peak is not None:
         i_rms = i_peak / math.sqrt(2.0)
 
-    if pcu is not None and r_ohm is not None and i_rms is not None:
+    if ("C2a_copper_loss_ohm" not in skip_checks
+            and pcu is not None and r_ohm is not None and i_rms is not None):
         report["checks_run"].append("C2a_copper_loss_ohm")
         pcu_calc = 3.0 * (i_rms ** 2) * r_ohm
         rel_err = abs(pcu - pcu_calc) / max(pcu_calc, 1e-12)
         c2a_info: Dict[str, Any] = {
+            "comparison": dict(reported=pcu, reference=pcu_calc, relative_error=rel_err, threshold=0.03, operator=">"),
             "Pcu_reported_W": round(pcu, 3),
             "Pcu_calc_3I2R_W": round(pcu_calc, 3),
             "I_rms_A": round(i_rms, 3),
@@ -413,7 +437,8 @@ def audit_electromagnetic_chain(
     if r_ref_raw is None:
         r_ref_raw = _extract_val(meta, "R_ref")
     r_ref_ohm = _to_si(r_ref_raw, _extract_unit(params, "R_ref") or "Ohm", "Ohm")
-    if (r_ohm is not None and r_ref_ohm is not None and r_ref_ohm > 0
+    if ("C2b_turn_scaling_R" not in skip_checks and
+            r_ohm is not None and r_ref_ohm is not None and r_ref_ohm > 0
             and n_curr is not None and n_curr > 0 and n_ref is not None and n_ref > 0):
         ratio_n = n_curr / n_ref
         r_quad = r_ref_ohm * ratio_n ** 2
@@ -426,6 +451,9 @@ def audit_electromagnetic_chain(
         ref_temp = _extract_palette(params, "R_ref").get("temp_basis")
         temp = winding.get("temp_basis")
         c2b_info = {
+            "comparison": dict(reported=r_ohm, reference_linear=r_lin, reference_quadratic=r_quad,
+                            relative_error_linear=err_lin, relative_error_quadratic=err_quad,
+                            threshold=0.04, operator=">"),
             "declared_model": declared,
             "selected_model": model,
             "R_reported_Ohm": round(r_ohm, 5),
@@ -467,7 +495,8 @@ def audit_electromagnetic_chain(
 
     # ---- C2c: 仅对实际提供的分子、分母计算面积比 ----
     kf = _extract_val(params, "K_f")
-    if kf is not None:
+    if ("C2c_slot_fill_factor" not in skip_checks
+            and kf is not None):
         areas = {}
         area_scales = {"": 1.0, "mm2": 1.0, "cm2": 100.0, "m2": 1e6}
         for key in ("A_cu_net", "A_cu_enamel", "A_env", "A_slot"):
@@ -481,6 +510,7 @@ def audit_electromagnetic_chain(
         if candidates:
             matched = [name for name, value in candidates.items() if abs(kf - value) <= 0.015]
             c2c_info = {
+                "comparison": dict(reported=kf, references=candidates, threshold=0.015, match_operator="<="),
                 "K_f_reported": round(kf, 4),
                 "declared_definition": declared,
                 "computed_definitions": {name: round(value, 4) for name, value in candidates.items()},
@@ -518,11 +548,13 @@ def audit_electromagnetic_chain(
     # ---- C3: 机械功率与效率分母闭合（含误用 P_out 作分母指纹识别） ----
     p_out = _extract_val(params, "P_out")
     t_out = _extract_val(params, "T_out")
-    if p_out is not None and t_out is not None and n_rpm is not None:
+    if ("C3a_mech_power" not in skip_checks
+            and p_out is not None and t_out is not None and n_rpm is not None):
         report["checks_run"].append("C3a_mech_power")
         p_calc = t_out * (2.0 * math.pi * float(n_rpm) / 60.0)
         rel_err = abs(p_out - p_calc) / max(p_calc, 1e-12)
         c3a_info = {
+            "comparison": dict(reported=p_out, reference=p_calc, relative_error=rel_err, threshold=0.015, operator=">"),
             "P_out_reported_W": round(p_out, 3),
             "P_out_calc_Tw_W": round(p_calc, 3),
             "rel_error": round(rel_err, 5),
@@ -540,7 +572,8 @@ def audit_electromagnetic_chain(
     eta_pct = _extract_val(params, "eta")
     p_loss = _extract_val(params, "P_loss")
 
-    if eta_pct is not None and p_out is not None and p_out > 0 and p_loss is not None and p_loss >= 0:
+    if ("C3b_efficiency_closure" not in skip_checks
+            and eta_pct is not None and p_out is not None and p_out > 0 and p_loss is not None and p_loss >= 0):
         report["checks_run"].append("C3b_efficiency_closure")
         p_in = p_out + p_loss
         eta_true_in = (p_out / p_in) * 100.0                 # 1 - P_loss / P_in
@@ -548,6 +581,8 @@ def audit_electromagnetic_chain(
         diff_true = abs(eta_pct - eta_true_in)
         diff_wrong = abs(eta_pct - eta_wrong_out)
         c3b_info: Dict[str, Any] = {
+            "comparison": dict(reported=eta_pct, reference=eta_true_in, alternate=eta_wrong_out,
+                            difference=diff_true, alternate_difference=diff_wrong, threshold=0.08, operator=">"),
             "eta_reported_pct": round(eta_pct, 3),
             "eta_input_denom_pct": round(eta_true_in, 3),
             "eta_output_denom_pct": round(eta_wrong_out, 3),
@@ -605,7 +640,7 @@ def audit_thermal_kcl_and_inversion(
     params: Mapping[str, Any],
     reported: Optional[Mapping[str, Any]] = None,
     meta: Optional[Mapping[str, Any]] = None,
-    *, skip_i1: bool = False, skip_i2: bool = False,
+    *, skip_i1: bool = False, skip_i2: bool = False, rejected=(),
 ) -> Tuple[Dict[str, Any], List[AuditFinding]]:
     """单工况热网络反推与 KCL 守恒残差审计（I1 & I2）。
 
@@ -623,7 +658,8 @@ def audit_thermal_kcl_and_inversion(
 
     pcu0 = _extract_val(params, "Pcu")
     pfe = _extract_val(params, "Pfe")
-    peddy = _extract_val(params, "Peddy") or 0.0
+    declared_peddy = _extract_val(params, "Peddy")
+    peddy = _first_value(declared_peddy, 0.0)
     ta = _extract_val(params, "Ta")
     alpha = _extract_val(params, "alpha")
     if alpha is None:
@@ -646,21 +682,26 @@ def audit_thermal_kcl_and_inversion(
     # ------------------------------------------------------------------
     # I1: 当同时给出了 (Rws, Rsa) 和申报温度 Tw_rep 时，检验 KCL 与热反馈方程自洽性
     # ------------------------------------------------------------------
-    if not skip_i1 and rws is not None and rsa is not None and tw_rep is not None:
+    tw_ready = tw_rep is not None and not {"Tw", "Tw_unc"} & set(rejected)
+    tr_basis_ready = not {"Rrs", "Tr", "Tr_unc"} & set(rejected)
+    tr_ready = (tr_rep is not None and tr_basis_ready and declared_peddy is not None
+                and (rrs is not None or declared_peddy == 0))
+    if not skip_i1 and rws is not None and rsa is not None and (tw_ready or tr_ready):
         out["checks_run"].append("I1_thermal_kcl")
         req = rws + rsa
         g_true = alpha * req * pcu0
+        _finite_calculation(req, g_true)
         # 门槛随申报的读数不确定度放宽：真实台架 ±2 K 的电偶误差不该被当成建模错误。
         tw_unc = _declared_uncertainty(rep, "Tw_unc")
         tr_unc = _declared_uncertainty(rep, "Tr_unc")
         tol_tw = KCL_TOL_K + tw_unc
         tol_tr = KCL_TOL_K + tr_unc
         i1_detail: Dict[str, Any] = {
-            "Tw_reported_C": round(float(tw_rep), 3),
+            "Tw_reported_C": round(float(tw_rep), 3) if tw_ready else None,
             "Tr_reported_C": round(float(tr_rep), 3) if tr_rep is not None else None,
             "g_true": round(g_true, 5),
             # 保留旧摘要，同时记录实际比较量，不能用三位小数回推边界判定。
-            "comparison": {"gain": g_true, "Tw_reported_C": float(tw_rep),
+            "comparison": {"gain": g_true, "Tw_reported_C": float(tw_rep) if tw_ready else None,
                            "Tw_limit_K": tol_tw, "Tw_window_K": TW_FINGERPRINT_TOL_K},
             "tolerance_K": {"Tw": round(tol_tw, 3), "Tr": round(tol_tr, 3)},
             "declared_uncertainty_K": {"Tw": tw_unc, "Tr": tr_unc},
@@ -671,7 +712,7 @@ def audit_thermal_kcl_and_inversion(
             findings.append(AuditFinding(
                 "I1_feedback_unstable", "BLOCK",
                 f"申报参数的热反馈增益 g = α·(Rws+Rsa)·Pcu = {g_true:.3f} ≥ 1.0："
-                f"线性稳态解不存在（热失稳），但对方却报出了有限稳态温度 Tw={tw_rep}℃",
+                f"线性稳态解不存在（热失稳），但对方却报出了有限稳态温度",
                 ("Rws", "Rsa", "Pcu", "Tw"), i1_detail,
             ))
         else:
@@ -680,78 +721,99 @@ def audit_thermal_kcl_and_inversion(
             tw_true = tref + n_true / (1.0 - g_true)
             pcu_true = pcu0 * (1.0 + alpha * (tw_true - tref))
             ts_true = ta + rsa * (pcu_true + pfe + peddy)
-            tr_true = (ts_true + rrs * peddy) if (rrs is not None and peddy > 0) else None
+            _finite_calculation(n_true, tw_true, pcu_true, ts_true)
+            tr_true = None
+            if tr_basis_ready and rrs is not None and peddy > 0:
+                tr_true = ts_true + rrs * peddy
+                _finite_calculation(tr_true)
+            elif tr_ready and declared_peddy == 0:
+                # 零涡流没有转子支路温降。缺失的涡流证据不能推出这一关系。
+                tr_true = ts_true
 
-            err_tw = float(tw_rep) - tw_true
-            i1_detail["comparison"].update(Tw_model_C=tw_true, Tw_residual_K=err_tw,
-                                           Tw_exceeded=abs(err_tw) > tol_tw)
-            i1_detail["Tw_kcl_true_C"] = round(tw_true, 3)
             i1_detail["Ts_kcl_true_C"] = round(ts_true, 3)
             i1_detail["Tr_kcl_true_C"] = round(tr_true, 3) if tr_true is not None else None
-            i1_detail["Tw_residual_K"] = round(err_tw, 3)
+            err_tw = None
+            if tw_ready:
+                i1_detail["Tw_kcl_true_C"] = round(tw_true, 3)
+                err_tw = float(tw_rep) - tw_true
+                _finite_calculation(err_tw)
+                i1_detail["comparison"].update(Tw_model_C=tw_true, Tw_residual_K=err_tw,
+                                               Tw_exceeded=abs(err_tw) > tol_tw)
+                i1_detail["Tw_residual_K"] = round(err_tw, 3)
 
-            # 2) 计算 5 种典型绕组方程错法指纹
-            tw_cold = ta + rsa * (pfe + peddy) + req * pcu0
-            pcu_1step = pcu0 * (1.0 + alpha * (tw_cold - tref))
-            tw_1step = ta + rsa * (pfe + peddy) + req * pcu_1step
+                # 2) 计算 5 种典型绕组方程错法指纹
+                tw_cold = ta + rsa * (pfe + peddy) + req * pcu0
+                pcu_1step = pcu0 * (1.0 + alpha * (tw_cold - tref))
+                tw_1step = ta + rsa * (pfe + peddy) + req * pcu_1step
 
-            g_no_rsa = alpha * rws * pcu0
-            tw_no_rsa_pcu = (
-                (ta + rsa * (pfe + peddy) + rws * pcu0 * (1.0 - alpha * tref)) / (1.0 - g_no_rsa)
-                if g_no_rsa < 1.0 else float("nan")
-            )
-            tw_pfe_thru_rws = tref + ((ta - tref) + req * (pfe + peddy) + req * pcu0) / (1.0 - g_true)
-            tw_no_peddy = tref + ((ta - tref) + rsa * pfe + req * pcu0) / (1.0 - g_true)
+                g_no_rsa = alpha * rws * pcu0
+                _finite_calculation(tw_cold, pcu_1step, tw_1step, g_no_rsa)
+                tw_no_rsa_pcu = (
+                    (ta + rsa * (pfe + peddy) + rws * pcu0 * (1.0 - alpha * tref)) / (1.0 - g_no_rsa)
+                    if g_no_rsa < 1.0 else None
+                )
+                tw_pfe_thru_rws = tref + ((ta - tref) + req * (pfe + peddy) + req * pcu0) / (1.0 - g_true)
+                tw_no_peddy = tref + ((ta - tref) + rsa * pfe + req * pcu0) / (1.0 - g_true)
+                _finite_calculation(tw_pfe_thru_rws, tw_no_peddy)
+                if tw_no_rsa_pcu is not None:
+                    _finite_calculation(tw_no_rsa_pcu)
 
-            if abs(err_tw) > tol_tw:
-                hypotheses = {
-                    "kcl_missing_pcu_in_rsa": (tw_no_rsa_pcu, "核对定子到环境的温升是否漏算 Rsa·Pcu"),
-                    "unconverged_cold": (tw_cold, "核对铜损是否直接用了冷态值，未按温度修正"),
-                    "unconverged_1step": (tw_1step, "查看迭代记录，核对铜损是否只更新了一次"),
-                    "kcl_pfe_through_rws": (tw_pfe_thru_rws, "核对绕组热阻 Rws 支路是否误计铁损"),
-                    "kcl_missing_peddy": (tw_no_peddy, "核对定子热流合计是否漏掉涡流损耗 Peddy"),
-                }
-                # 用未舍入值检查闭区间；按标识排序只为输出稳定，不表示可能性。
-                matches = []
-                windows = []
-                for fp, (value, hint) in sorted(hypotheses.items()):
-                    if not math.isfinite(value):
-                        continue
-                    low, high = value - TW_FINGERPRINT_TOL_K, value + TW_FINGERPRINT_TOL_K
-                    hit = low <= float(tw_rep) <= high
-                    windows.append({"fingerprint": fp, "low_C": low, "high_C": high, "matched": hit})
-                    if hit:
-                        matches.append({"fingerprint": fp, "value_C": round(value, 3),
-                                        "diff_K": round(abs(float(tw_rep) - value), 4), "check": hint})
-                i1_detail["comparison"]["Tw_windows"] = windows
-                i1_detail["Tw_fingerprint_candidates"] = matches
-                if len(matches) == 1:  # 保留旧单值接口；多解时不向汇总和部位图虚报单一指纹
-                    match = matches[0]
-                    i1_detail["Tw_fingerprint"] = match["fingerprint"]
-                    i1_detail["Tw_fingerprint_value_C"] = match["value_C"]
-                    i1_detail["Tw_fingerprint_diff_K"] = match["diff_K"]
+                if abs(err_tw) > tol_tw:
+                    hypotheses = {
+                        "kcl_missing_pcu_in_rsa": (tw_no_rsa_pcu, "核对定子到环境的温升是否漏算 Rsa·Pcu"),
+                        "unconverged_cold": (tw_cold, "核对铜损是否直接用了冷态值，未按温度修正"),
+                        "unconverged_1step": (tw_1step, "查看迭代记录，核对铜损是否只更新了一次"),
+                        "kcl_pfe_through_rws": (tw_pfe_thru_rws, "核对绕组热阻 Rws 支路是否误计铁损"),
+                        "kcl_missing_peddy": (tw_no_peddy, "核对定子热流合计是否漏掉涡流损耗 Peddy"),
+                    }
+                    # 用未舍入值检查闭区间；按标识排序只为输出稳定，不表示可能性。
+                    matches = []
+                    windows = []
+                    for fp, (value, hint) in sorted(hypotheses.items()):
+                        if value is None:
+                            continue
+                        _finite_calculation(value)
+                        low, high = value - TW_FINGERPRINT_TOL_K, value + TW_FINGERPRINT_TOL_K
+                        hit = low <= float(tw_rep) <= high
+                        windows.append({"fingerprint": fp, "low_C": low, "high_C": high, "matched": hit})
+                        if hit:
+                            matches.append({"fingerprint": fp, "value_C": round(value, 3),
+                                            "diff_K": round(abs(float(tw_rep) - value), 4), "check": hint})
+                    i1_detail["comparison"]["Tw_windows"] = windows
+                    i1_detail["Tw_fingerprint_candidates"] = matches
+                    if len(matches) == 1:  # 保留旧单值接口；多解时不向汇总和部位图虚报单一指纹
+                        match = matches[0]
+                        i1_detail["Tw_fingerprint"] = match["fingerprint"]
+                        i1_detail["Tw_fingerprint_value_C"] = match["value_C"]
+                        i1_detail["Tw_fingerprint_diff_K"] = match["diff_K"]
 
             # 3) 转子温度 Tr 残差与拓扑挂错指纹
-            if tr_rep is not None and tr_true is not None and rrs is not None:
+            err_tr = None
+            if tr_ready and tr_true is not None:
                 err_tr = float(tr_rep) - tr_true
+                _finite_calculation(err_tr)
                 i1_detail["Tr_residual_K"] = round(err_tr, 3)
                 i1_detail["comparison"].update(Tr_reported_C=float(tr_rep), Tr_model_C=tr_true,
                                                Tr_residual_K=err_tr, Tr_limit_K=tol_tr,
                                                Tr_exceeded=abs(err_tr) > tol_tr, Tr_window_K=0.15)
                 # 指纹：Tr = Tw_rep + Rrs * Peddy（把转子热阻挂在绕组 Tw 上而非定子 Ts 上）
-                tr_on_winding = float(tw_rep) + rrs * peddy
-                if (abs(err_tr) > tol_tr and abs(float(tw_rep) - ts_true) > tol_tw
+                tr_on_winding = float(tw_rep) + rrs * peddy if tw_ready and rrs is not None else None
+                if tr_on_winding is not None:
+                    _finite_calculation(tr_on_winding)
+                if (tr_on_winding is not None and peddy > 0 and abs(err_tr) > tol_tr
+                        and abs(float(tw_rep) - ts_true) > tol_tw
                         and tr_on_winding - 0.15 <= float(tr_rep) <= tr_on_winding + 0.15):
                     i1_detail["Tr_fingerprint"] = "topo_rotor_on_winding"
                     i1_detail["Tr_fingerprint_value_C"] = round(tr_on_winding, 3)
                     i1_detail["Tr_fingerprint_diff_K"] = round(abs(float(tr_rep) - tr_on_winding), 4)
 
-            if abs(err_tw) > tol_tw or (tr_rep is not None and tr_true is not None and abs(float(tr_rep) - tr_true) > tol_tr):
-                msg_parts = [
-                    f"申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）："
-                    f"申报 Tw={float(tw_rep):.3f}℃，模型复算 {tw_true:.3f}℃（偏差 {err_tw:+.3f} K）"
-                ]
-                if tr_rep is not None and tr_true is not None:
+            if (err_tw is not None and abs(err_tw) > tol_tw
+                    or err_tr is not None and abs(err_tr) > tol_tr):
+                msg_parts = ["申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）"]
+                if err_tw is not None:
+                    msg_parts.append(
+                        f"申报 Tw={float(tw_rep):.3f}℃，模型复算 {tw_true:.3f}℃（偏差 {err_tw:+.3f} K）")
+                if err_tr is not None:
                     msg_parts.append(
                         f"申报 Tr={float(tr_rep):.3f}℃，模型复算 {tr_true:.3f}℃（偏差 {err_tr:+.3f} K）")
                 msg_parts.extend(kcl_diagnostic_notes(i1_detail))
@@ -771,8 +833,11 @@ def audit_thermal_kcl_and_inversion(
         pcu_at_tw = pcu0 * (1.0 + alpha * (tw_v - tref))
         ptot_at_tw = pcu_at_tw + pfe + peddy
         delta_tw_ta = tw_v - ta
+        _finite_calculation(pcu_at_tw, ptot_at_tw, delta_tw_ta)
 
         i2_detail: Dict[str, Any] = {
+            "comparison": dict(Tw_C=tw_v, Ta_C=ta, rise_K=delta_tw_ta, Pcu_W=pcu_at_tw,
+                               total_loss_W=ptot_at_tw, threshold=0.0, operator="<="),
             "Tw_C": round(tw_v, 3),
             "Ta_C": round(ta, 3),
             "Pcu_at_Tw_W": round(pcu_at_tw, 3),
@@ -802,6 +867,7 @@ def audit_thermal_kcl_and_inversion(
                 ts_v = float(ts_rep)
                 rws_imp = (tw_v - ts_v) / pcu_at_tw
                 rsa_imp = (ts_v - ta) / ptot_at_tw
+                i2_detail["comparison"].update(Ts_C=ts_v, Rws=rws_imp, Rsa=rsa_imp)
                 i2_detail["Rws_implied_KpW"] = round(rws_imp, 5)
                 i2_detail["Rsa_implied_KpW"] = round(rsa_imp, 5)
                 i2_detail["Req_implied_KpW"] = round(rws_imp + rsa_imp, 5)
@@ -816,6 +882,7 @@ def audit_thermal_kcl_and_inversion(
                     ))
                 if tr_rep is not None and peddy > 0:
                     rrs_imp = (float(tr_rep) - ts_v) / peddy
+                    i2_detail["comparison"]["Rrs"] = rrs_imp
                     i2_detail["Rrs_implied_KpW"] = round(rrs_imp, 5)
                     if rrs_imp <= 0:
                         findings.append(AuditFinding(
@@ -824,9 +891,11 @@ def audit_thermal_kcl_and_inversion(
                             ("Tr", "Ts", "Peddy"), i2_detail,
                         ))
             # 若未给 Ts，但给了 Rsa，则可反推隐含 Rws_implied
-            elif rsa is not None:
+            elif rsa is not None and not {"Ts", "Rsa"} & set(rejected):
                 ts_from_rsa = ta + rsa * ptot_at_tw
                 rws_imp_given_rsa = (tw_v - ts_from_rsa) / pcu_at_tw
+                i2_detail["comparison"].update(Rsa_declared=rsa, Ts_from_Rsa=ts_from_rsa,
+                                               Rws_given_Rsa=rws_imp_given_rsa)
                 i2_detail["Rws_implied_given_Rsa_KpW"] = round(rws_imp_given_rsa, 5)
                 if rws_imp_given_rsa <= 0:
                     findings.append(AuditFinding(
@@ -837,9 +906,10 @@ def audit_thermal_kcl_and_inversion(
                     ))
 
         # Boglietti 2008 Eq.(2) 机壳散热系数对照（当提供 A_case 时）
-        a_case = _extract_val(params, "A_case") or meta.get("A_case")
-        rsa_to_check = i2_detail.get("Rsa_implied_KpW") or rsa
-        if a_case is not None and float(a_case) > 0 and rsa_to_check is not None and float(rsa_to_check) > 0:
+        a_case = _first_value(_extract_val(params, "A_case"), meta.get("A_case"))
+        rsa_to_check = _first_value(i2_detail.get("Rsa_implied_KpW"), rsa)
+        if (not {"A_case", "Ts", "Rsa"} & set(rejected) and a_case is not None and float(a_case) > 0
+                and rsa_to_check is not None and float(rsa_to_check) > 0):
             a_m2 = float(a_case)
             r0_boglietti = BOGLIETTI_R0_COEFF / a_m2
             h_eff = 1.0 / (float(rsa_to_check) * a_m2)
@@ -920,12 +990,30 @@ def _interval_intersection(intervals: Sequence[Tuple[float, float]]) -> Tuple[bo
     return False, (round(max_lo, 6), round(min_hi, 6)), round((max_lo - min_hi) / 2.0, 6)
 
 
+def _point_total_loss(point):
+    total = point.get("Ptot")
+    if total is None:
+        total = float(point["Pcu"]) + float(_first_value(point.get("Pfe"), 0)) + float(
+            _first_value(point.get("Peddy"), 0))
+    total = float(total)
+    _finite_calculation(total)
+    return total
+
+
+def present_nodes(point):
+    """检查节点反推的取值与分母条件。"""
+    if any(point.get(key) is None for key in ("Tw", "Ts", "Ta", "Pcu")):
+        return False
+    return float(point["Pcu"]) != 0 and _point_total_loss(point) != 0
+
+
 def audit_multipoint_consistency(
     points: Sequence[Mapping[str, Any]],
     *,
     delta_T_K: float = 1.0,
     rel_P_unc: float = 0.02,
     tw_limit_C: Optional[float] = None,
+    rejected=(),
 ) -> Tuple[Dict[str, Any], List[AuditFinding]]:
     """I3: 多工况有界误差反推与集合成员交集检验（Ragot & Maquin 2005 / Raïssi 2005）。
 
@@ -951,7 +1039,9 @@ def audit_multipoint_consistency(
     }
 
     # ---- 分支 1：有 (Tw, Ts, Pcu, Ptot, Ta) 的完整节点反推（Motor-CAD 类） ----
-    if all(("Tw" in pt and "Ts" in pt and "Ta" in pt) for pt in points):
+    if not set(rejected).intersection(("Tw", "Ts", "Ta", "Pcu", "Ptot", "Pfe", "Peddy")) and all(
+            present_nodes(pt) for pt in points):
+        out["checks_run"] = ["nodes"]
         rws_vals: List[float] = []
         rsa_vals: List[float] = []
         rws_ivs: List[Tuple[float, float]] = []
@@ -965,7 +1055,7 @@ def audit_multipoint_consistency(
             ts = float(pt["Ts"])
             tw = float(pt["Tw"])
             pcu = float(pt["Pcu"])
-            ptot = float(pt.get("Ptot") or (pcu + float(pt.get("Pfe", 0.0)) + float(pt.get("Peddy", 0.0))))
+            ptot = _point_total_loss(pt)
 
             rws_c = (tw - ts) / pcu
             rsa_c = (ts - ta) / ptot
@@ -1051,8 +1141,20 @@ def audit_multipoint_consistency(
                 ("Ta", "Tw", "Ts"), {"Ta_series": ta_vals, "Tw_series": tw_vals},
             ))
 
+    invalid_denominators = [
+        index for index, point in enumerate(points)
+        if not set(rejected).intersection(("Tw", "Ts", "Ta", "Pcu", "Ptot", "Pfe", "Peddy"))
+        and all(point.get(key) is not None for key in ("Tw", "Ts", "Ta", "Pcu"))
+        and not present_nodes(point)
+    ]
+    if invalid_denominators:
+        out["skipped_branches"] = {"nodes": {"reason": "zero_loss_denominator",
+                                             "point_indices": invalid_denominators}}
+
     # ---- 分支 2：模型预测 Tw_calc vs 实验/高保真基准 Tw_exp（AIP 2023 / 任务 2 类） ----
-    if all(("Tw_calc" in pt and "Tw_exp" in pt) for pt in points):
+    if not set(rejected).intersection(("Tw_calc", "Tw_exp", "Ta", "P_kW", "Tw_max")) and all(
+            pt.get("Tw_calc") is not None and pt.get("Tw_exp") is not None for pt in points):
+        out.setdefault("checks_run", []).append("residuals")
         residuals: List[float] = []
         x_vals: List[float] = []
         missed_violations: List[Dict[str, Any]] = []
@@ -1063,7 +1165,7 @@ def audit_multipoint_consistency(
             tw_c = float(pt["Tw_calc"])
             tw_e = float(pt["Tw_exp"])
             res = tw_e - tw_c  # 正值 = 计算低估（危险方向）
-            x_v = float(pt.get("P_kW") or pt.get("Ta") or idx)
+            x_v = float(_first_value(pt.get("P_kW"), pt.get("Ta"), idx))
             residuals.append(res)
             x_vals.append(x_v)
             row: Dict[str, Any] = {
@@ -1125,7 +1227,9 @@ def audit_multipoint_consistency(
             ))
 
     # ---- 分支 3：给定多工况辨识热阻序列 (x, R)（Energies 2021 Table 3 类） ----
-    if all(("R" in pt and "x" in pt) for pt in points):
+    if not set(rejected).intersection(("R", "x")) and all(
+            pt.get("R") is not None and pt.get("x") is not None for pt in points):
+        out.setdefault("checks_run", []).append("resistance_series")
         xs = [float(pt["x"]) for pt in points]
         rs = [float(pt["R"]) for pt in points]
         rel_unc = max(rel_P_unc, 0.05)
@@ -1193,9 +1297,10 @@ def audit_topology_reduction(spec: Mapping[str, Any]) -> Tuple[Dict[str, Any], L
     out["Req_dc_standstill_KpW"] = round(req_standstill, 5)
     out["Req_ac_rotating_KpW"] = round(req_rotating_no_ew, 5)
     out["Rws_share_in_rotating"] = round(rws_share_rot, 4)
+    out["comparison"] = {"Rsa_parallel_KpW": rsa_parallel}
 
     # 若包含改进模型的端部对流支路 Rew,a 与形状因子 Ks = L/D, Np (极数)
-    if rew_a is not None:
+    if rew_a is not None and req_rotating_no_ew + float(rew_a) != 0:
         rew = float(rew_a)
         # 在改进二阶模型（Energies 2021 Fig. 16）中，绕组节点到环境由「主路 Req_rotating_no_ew」
         # 与「端部强迫对流支路 Rew,a」共同散热；若给定 Ks 和 Np，核对 Eq.(4) 的端部铜损占比 α
@@ -1206,10 +1311,15 @@ def audit_topology_reduction(spec: Mapping[str, Any]) -> Tuple[Dict[str, Any], L
         out["Req_total_with_endwinding_parallel_KpW"] = round(
             (req_rotating_no_ew * rew) / (req_rotating_no_ew + rew), 5
         )
-        if ks is not None and np_poles is not None:
+        if ks and np_poles:
             term = math.pi / (float(np_poles) * float(ks))
             alpha_eq4 = term / (1.0 + term)
             out["alpha_ew_eq4"] = round(alpha_eq4, 4)
+            if alpha_rep is not None:
+                out["comparison"]["alpha_ew"] = {
+                    "reported": float(alpha_rep), "reference": alpha_eq4,
+                    "difference": abs(float(alpha_rep) - alpha_eq4), "threshold": 0.05, "operator": ">",
+                }
             if alpha_rep is not None and abs(float(alpha_rep) - alpha_eq4) > 0.05:
                 findings.append(AuditFinding(
                     "I4_endwinding_alpha_mismatch", "REVIEW",
@@ -1223,6 +1333,10 @@ def audit_topology_reduction(spec: Mapping[str, Any]) -> Tuple[Dict[str, Any], L
     if claimed_rsa is not None:
         diff = abs(float(claimed_rsa) - rsa_parallel)
         out["claimed_Rsa_KpW"] = float(claimed_rsa)
+        out["comparison"]["Rsa_KpW"] = {
+            "reported": float(claimed_rsa), "reference": rsa_parallel,
+            "difference": diff, "threshold": 0.005, "operator": ">",
+        }
         if diff > 0.005:
             findings.append(AuditFinding(
                 "I4_topology_reduction_mismatch", "BLOCK",
@@ -1346,8 +1460,104 @@ def build_coverage(params: Mapping[str, Any], reported: Mapping[str, Any],
 # ==========================================================================
 
 
+FINDING_PREFIXES = {
+    "C1_flux": "C1a_flux_linkage",
+    "C1_kt": "C1b_kt_flux",
+    "C1_emf": "C1c_back_emf",
+    "C1_bus": "C1d_bus_voltage_margin",
+    "C2_copper": "C2a_copper_loss_ohm",
+    "C2_turn": "C2b_turn_scaling_R",
+    "C2_slot": "C2c_slot_fill_factor",
+    "C3_mech": "C3a_mech_power",
+    "C3_efficiency": "C3b_efficiency_closure",
+    "I1_": "I1_thermal_kcl",
+    "I2_": "I2_implied_resistance",
+    "I3_": "I3_multipoint_consistency",
+    "I4_": "I4_topology_reduction",
+}
+
+
+def _finding_check(code):
+    return next((check for prefix, check in FINDING_PREFIXES.items() if code.startswith(prefix)), None)
+
+
+def _thermal_node_records(original, reported, usable, invalid, node_fields, detail, common, declarations):
+    """只把实际运行的已批准比较计作节点已审。"""
+    records = {}
+    comparisons = (detail or {}).get("comparison", {})
+    for node, fields in node_fields.items():
+        sources = [entry["path"] for entry in declarations.get(node, [])]
+        if not sources:
+            original_params = (getattr(original, "original_input", None) or {}).get("params") or {}
+            if node in getattr(original, "params", {}) or node in original_params:
+                sources.append(f"params.{node}")
+            if not sources and reported.get(node) is not None:
+                sources.append(f"reported.{node}")
+        declared = bool(sources)
+        missing = []
+        rejected = {key: sorted(invalid[key]) for key in sorted(fields | common | {"Rws", "Rsa"})
+                    if key in invalid} if declared else {}
+        evidence = None
+        if f"{node}_residual_K" in comparisons:
+            evidence = {key: val for key, val in comparisons.items() if key.startswith(f"{node}_")
+                        and key not in ("Tw_windows", "Tw_window_K", "Tr_window_K")}
+            status, reason = "EXECUTED", None
+        elif not declared:
+            status, reason = "NOT_APPLICABLE", "node_not_declared"
+        elif rejected:
+            status, reason = "SKIPPED", "dependency_rejected"
+        elif node == "Ts":
+            status, reason = "SKIPPED", "stator_comparison_tolerance_not_approved"
+        else:
+            required = ("Pcu", "Pfe", "Ta", "Rws", "Rsa")
+            missing = [key for key in required if key not in usable]
+            if node == "Tr":
+                peddy = _extract_val(usable, "Peddy")
+                if peddy is None:
+                    missing.append("Peddy")
+                elif peddy > 0 and "Rrs" not in usable:
+                    missing.append("Rrs")
+            status = "SKIPPED"
+            reason = ("missing_fields" if missing else "no_steady_state" if
+                      (detail or {}).get("status") == "feedback_divergent_g_ge_1" else "precondition_unmet")
+        records[node] = {"declared": declared, "status": status, "reason": reason,
+                         "source_paths": sources, "missing_fields": missing,
+                         "rejected_fields": rejected, "evidence": evidence}
+    return records
+
+
+def _inversion_node_records(i1_nodes, detail, invalid):
+    """记录 I2 反推各节点的证据，与 I1 温差核对分开。"""
+    records = {}
+    comparison = (detail or {}).get("comparison", {})
+    required_values = {
+        "Tw": ("Tw_C", "rise_K", "Pcu_W", "total_loss_W"),
+        "Ts": ("Ts_C", "Rws", "Rsa"),
+        "Tr": ("Rrs",),
+    }
+    for node, keys in required_values.items():
+        previous = i1_nodes[node]
+        declared = previous["declared"]
+        evidence = {key: comparison[key] for key in keys if key in comparison}
+        executed = len(evidence) == len(keys)
+        rejected = {key: sorted(invalid[key]) for key in (node, "Tw", "Ta", "Pcu", "Pfe", "Peddy", "alpha", "Tref")
+                    if key in invalid} if declared and not executed else {}
+        missing = (["Ts"] if not i1_nodes["Ts"]["declared"] else []) if node == "Tr" else []
+        records[node] = {
+            "declared": declared, "source_paths": previous["source_paths"],
+            "status": "EXECUTED" if executed else "SKIPPED" if declared else "NOT_APPLICABLE",
+            "reason": (None if executed else "node_not_declared" if not declared else
+                       "dependency_rejected" if rejected else "missing_fields" if missing else
+                       "inversion_precondition_unmet"),
+            "missing_fields": missing if declared and not executed else [], "rejected_fields": rejected,
+            "evidence": evidence if executed else None,
+        }
+    return records
+
+
 def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = None, *,
-                           invalid_units=()) -> Dict[str, Any]:
+                           invalid_units=(), invalid=None, nested_gates=None, original_case=None,
+                           declarations=None) -> Dict[str, Any]:
     """对一个 Case 运行 A 路全部适用的自洽性判据（引擎 A + 引擎 B）。
 
     返回：
@@ -1372,53 +1582,149 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
         or {}
     )
 
-    # 保留原始输入作证据。失配值不能参与计算，也不能被缺省热参数悄悄替代。
-    invalid = set(invalid_units)
+    invalid = {key: set(reasons) for key, reasons in (invalid or {}).items()}
+    for key in invalid_units:
+        invalid.setdefault(key, set()).add("invalid_unit")
+    nested_gates = nested_gates or {}
+    original_case = original_case or case
     usable = {k: v for k, v in case.params.items() if k not in invalid}
     meta = {k: v for k, v in meta.items() if k not in invalid}
-    common = {"Pcu", "Pfe", "Peddy", "Ta", "alpha", "Tref", "Tw", "Tr", "Rsa"}
-    dependencies = {
-        "I1_thermal_kcl": common | {"Rws", "Rrs"},
-        "I2_implied_resistance": common | {"Ts", "A_case"},
-    }
-    em_rep, em_findings = audit_electromagnetic_chain(usable, meta=meta)
+    effective_reported = {k: v for k, v in reported.items() if k not in invalid}
+    common = {"Pcu", "Pfe", "Peddy", "Ta", "alpha", "Tref"}
+    needs = dict(CHECK_REQUIREMENTS)
+    basis = _extract_palette(case.params, "K_f").get("slot_fill_basis")
+    if isinstance(basis, str) and basis in SLOT_FILL_AREAS:
+        needs["C2c_slot_fill_factor"] = ("K_f", *SLOT_FILL_AREAS[basis])
+    dependencies = {name: {item.split(".")[0] for group in fields for item in group.split(" | ")}
+                    for name, fields in needs.items()}
+    dependencies["I1_thermal_kcl"] |= common | {"Rrs", "Tw_unc", "Tw_uncertainty",
+                                                "Tr_unc", "Tr_uncertainty"}
+    dependencies["I2_implied_resistance"] |= common | {"Ts", "Tr", "A_case", "Rsa"}
+    if "I_rms" in usable:
+        dependencies["C2a_copper_loss_ohm"].discard("I_peak")
+    if "N_series" in usable:
+        dependencies["C2b_turn_scaling_R"].discard("N_coil")
+    if "N_series" not in case.params:
+        dependencies["C1a_flux_linkage"].update(("N_coil", "B_delta", "alpha_p", "tau_p", "L_stack"))
+    blocked = {name: sorted(keys & invalid.keys()) for name, keys in dependencies.items()}
+    skip = {name for name, fields in blocked.items() if fields}
+    i1_name, i2_name = "I1_thermal_kcl", "I2_implied_resistance"
+    node_fields = {"Tw": {"Tw", "Tw_unc", "Tw_uncertainty"},
+                   "Ts": {"Ts"}, "Tr": {"Tr", "Tr_unc", "Tr_uncertainty", "Rrs"}}
+    if not (common | {"Rws", "Rsa"}) & invalid.keys():
+        skip.discard(i1_name)
+    if not (common | {"Tw"}) & invalid.keys():
+        skip.discard(i2_name)
+    em_rep, em_findings = audit_electromagnetic_chain(usable, meta=meta, skip_checks=skip)
     th_rep, th_findings = audit_thermal_kcl_and_inversion(
-        usable, reported=reported, meta=meta,
-        skip_i1=bool(invalid & dependencies["I1_thermal_kcl"]),
-        skip_i2=bool(invalid & dependencies["I2_implied_resistance"]))
+        usable, reported=effective_reported, meta=meta,
+        skip_i1=i1_name in skip, skip_i2=i2_name in skip, rejected=invalid)
 
     all_findings: List[AuditFinding] = list(em_findings) + list(th_findings)
-    checks_run: List[str] = list(em_rep.get("checks_run", [])) + list(th_rep.get("checks_run", []))
-
-    mp_rep = None
-    mp_points = getattr(case, "operating_points", None) or raw.get("operating_points")
-    if isinstance(mp_points, list) and len(mp_points) >= 2:
-        tw_lim = float(case.limits.get("Tw_max")) if (getattr(case, "limits", None) and "Tw_max" in case.limits) else None
-        mp_rep, mp_f = audit_multipoint_consistency(mp_points, tw_limit_C=tw_lim)
+    checks_run: List[str] = list(em_rep["checks_run"]) + list(th_rep["checks_run"])
+    mp_name, topo_name = "I3_multipoint_consistency", "I4_topology_reduction"
+    mp_rep, topo_rep = None, None
+    mp_points = getattr(case, "operating_points", None) or raw.get("operating_points") or []
+    topo_spec = getattr(case, "topology_spec", None) or raw.get("topology_spec") or {}
+    mp_rejected = nested_gates.get(mp_name, {})
+    if len(mp_points) >= 2 and not any(key.startswith("operating_points[") for key in mp_rejected):
+        tw_lim = (getattr(case, "limits", None) or {}).get("Tw_max")
+        mp_rep, mp_f = audit_multipoint_consistency(mp_points, tw_limit_C=tw_lim, rejected=mp_rejected)
         all_findings.extend(mp_f)
-        checks_run.append("I3_multipoint_consistency")
-
-    topo_rep = None
-    topo_spec = getattr(case, "topology_spec", None) or raw.get("topology_spec")
-    if isinstance(topo_spec, Mapping) and topo_spec:
+        if mp_rep.get("checks_run"):
+            checks_run.append(mp_name)
+    if topo_spec and not nested_gates.get(topo_name):
         topo_rep, topo_f = audit_topology_reduction(topo_spec)
         all_findings.extend(topo_f)
-        checks_run.append("I4_topology_reduction")
+        if topo_rep or topo_f:
+            checks_run.append(topo_name)
 
-    coverage = build_coverage(case.params, reported, checks_run, meta)
+    # 兼容覆盖率以旧分母输出，逐项记录以真实执行与来源证据为准。
+    coverage = build_coverage(usable, effective_reported, checks_run, meta)
+    missing = {row["check"]: row["missing"] for row in coverage["skipped"]}
+    declared_input = original_case.original_input if hasattr(original_case, "original_input") else None
+    available_points = ("operating_points" in (declared_input or raw)
+                        or bool(getattr(original_case, "operating_points", ())))
+    available_topology = ("topology_spec" in (declared_input or raw)
+                          or bool(getattr(original_case, "topology_spec", {})))
+    point_fields = ("Tw/Ts/Ta/Pcu", "Tw_calc/Tw_exp", "R/x")
+    needs.update({mp_name: point_fields,
+                  topo_name: ("Req_w", "Req_sr", "Rfc")})
+    missing[mp_name] = ([] if mp_name in checks_run else
+                        ["至少两个具有同一组字段的工况点"])
+    missing[topo_name] = [key for key in needs[topo_name] if topo_spec.get(key) is None]
+
+    details = em_rep["details"] | {"I1_thermal_kcl": th_rep.get("I1_kcl"),
+                                      "I2_implied_resistance": th_rep.get("I2_implied"),
+                                      mp_name: mp_rep, topo_name: topo_rep}
+    i1 = details["I1_thermal_kcl"]
+    if i1:
+        details["I1_thermal_kcl"] = {**i1, "comparison": {
+            **i1["comparison"], "gain_threshold": 1.0, "gain_operator": ">=",
+            "residual_operator": ">", "candidate_operator": "<=",
+        }}
+    declarations = declarations or {}
+    thermal_nodes = _thermal_node_records(
+        original_case, reported, usable, invalid, node_fields, i1, common, declarations)
+    i2_nodes = _inversion_node_records(thermal_nodes, details[i2_name], invalid)
+    execution = []
+    for name, fields in needs.items():
+        applicable = {mp_name: available_points, topo_name: available_topology}.get(name, True)
+        rejected = {key: invalid[key] for key in blocked.get(name, ())}
+        rejected.update(nested_gates.get(name, {}))
+        executed = name in checks_run
+        missing_fields = [] if executed or not applicable else [
+            field for field in missing.get(name, [])
+            if not any(key.split(".")[0] in rejected for key in field.split(" | "))]
+        finding_codes = {f.code for f in all_findings if _finding_check(f.code) == name}
+        associated = [f for f in all_findings if f.code in finding_codes]
+        reason = ("not_applicable" if not applicable else "dependency_rejected" if rejected else
+                  "empty_operating_points" if name == mp_name and not mp_points else
+                  "empty_topology_spec" if name == topo_name and not topo_spec else
+                  "zero_loss_denominator" if name == mp_name and (mp_rep or {}).get("skipped_branches") else
+                  "insufficient_operating_points" if name == mp_name and len(mp_points) < 2 else
+                  "no_supported_point_field_set" if name == mp_name and not executed else
+                  "missing_fields" if missing_fields else "precondition_unmet")
+        partial = name == i1_name and executed and any(
+            item["status"] == "SKIPPED" for item in thermal_nodes.values())
+        if name == i1_name and partial:
+            reason = "thermal_nodes_unreviewed"
+        execution.append({
+            "check": name, "applicable": applicable, "executed": executed,
+            "status": ("PARTIAL" if partial else "EXECUTED" if executed else
+                       "SKIPPED" if applicable else "NOT_APPLICABLE"),
+            "required_fields": list(fields),
+            "depends_on": sorted(dependencies.get(name, fields)),
+            "missing_fields": missing_fields,
+            "rejected_fields": {k: sorted(v) for k, v in sorted(rejected.items())},
+            "invalid_units": sorted(k for k, reasons in rejected.items() if "invalid_unit" in reasons),
+            "reason": reason if partial or not executed else None,
+            "applicability_reason": (None if applicable else
+                                     "operating_points_not_declared" if name == mp_name else
+                                     "topology_spec_not_declared"),
+            "anomaly": (any(f.severity == "BLOCK" or f.code == "C3_efficiency_denom_bug"
+                            for f in associated) if executed else None),
+            "finding_codes": sorted(finding_codes),
+            "evidence": details.get(name) if executed else None,
+            **({"nodes": thermal_nodes} if name == i1_name else
+               {"nodes": i2_nodes} if name == i2_name else {}),
+        })
+    by_check = {row["check"]: row for row in execution}
     for row in coverage["skipped"]:
-        name = row["check"]
-        fields = dependencies.get(name) or {
-            key.split(".")[0] for item in CHECK_REQUIREMENTS[name] for key in item.split(" | ")}
-        bad = sorted(invalid & fields)
-        if bad:
-            row["invalid_units"] = bad
-            row["reason"] = "单位不符，停审：" + "、".join(bad)
+        record = by_check[row["check"]]
+        row["missing"] = record["missing_fields"]
+        if record["invalid_units"]:
+            row["invalid_units"] = record["invalid_units"]
+            row["reason"] = "单位不符，停审：" + "、".join(record["invalid_units"])
+        elif record["rejected_fields"]:
+            row["reason"] = "依赖字段被门控拒绝：" + "、".join(record["rejected_fields"])
 
     return {
         "ran": bool(checks_run),
         "checks_run": checks_run,
         "coverage": coverage,
+        "execution": execution,
+        "declarations": declarations,
         "electromagnetic": em_rep.get("details") or {},
         "thermal_single": {k: v for k, v in th_rep.items() if k != "checks_run"},
         "multipoint": mp_rep,

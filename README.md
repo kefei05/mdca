@@ -573,10 +573,10 @@ U  来自用户工程文件，待提供原件
 
 | 文件 | 非空行 |
 |---|---:|
-| `mdca/cli.py` | 1150 |
-| `mdca/inverter.py` | 1477 |
+| `mdca/cli.py` | 621 |
+| `mdca/inverter.py` | 1765 |
 | `mdca/palette.py` | 894 |
-| `mdca/review.py` | 681 |
+| `mdca/review.py` | 724 |
 
 ```text
 顶层
@@ -588,7 +588,7 @@ U  来自用户工程文件，待提供原件
   .github/workflows/ci.yml      CI：Python 3.9 / 3.12 上跑全量
 
 包结构
-  mdca/                         22 个 mdca 模块（含 __init__.py 和 __main__.py），主命令 `python -m mdca`
+  mdca/                         25 个 mdca 模块（含 __init__.py 和 __main__.py），主命令 `python -m mdca`
   pilot_bundle.py               在 out/pilot 构建本地源码试用 ZIP，不上传
   pilot_check.py                解压后核对清单和文件内容
     csv_input.py                带单位的 CSV 预审表读取与行级校验

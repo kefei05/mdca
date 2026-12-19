@@ -268,6 +268,7 @@ def run(name: str, case: Any, opts: Optional[Mapping[str, Any]] = None) -> Dict[
         return {
             "name": name, "ok": False,
             "reason": f"{type(e).__name__}: {e}",
+            **({"failure_kind": "numeric_error"} if isinstance(e, ArithmeticError) else {}),
             "traceback": traceback.format_exc()[-1500:],
             "issues": [],
         }

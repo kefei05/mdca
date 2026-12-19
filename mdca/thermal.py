@@ -36,6 +36,7 @@ g >= 1 ⇒ 损耗随温度增长超过散热能力 ⇒ COUPLING_FAILED，不输�
 from __future__ import annotations
 
 import json
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -114,15 +115,26 @@ class BoxCas:
 # --------------------------------------------------------------------------
 
 
+def _require_finite(*values):
+    """迭代溢出属于数值错误，不能被当成物理失稳或迭代超限。"""
+    if not all(math.isfinite(value) for value in values):
+        raise OverflowError("non_finite_thermal_calculation")
+
+
 def solve_analytic(c: Cas) -> Optional[float]:
     """解析解，仅用于交叉验证与单元测试。"""
-    if c.g >= 1.0:
+    gain = c.g
+    _require_finite(gain)
+    if gain >= 1.0:
         return None
-    return c.Tref + c.N / (1.0 - c.g)
+    result = c.Tref + c.N / (1.0 - gain)
+    _require_finite(result)
+    return result
 
 
 def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, Any]:
     g = c.g
+    _require_finite(g)
     if g >= 1.0:
         return {
             "status": "COUPLING_FAILED",
@@ -142,8 +154,12 @@ def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, A
         Ts = c.Ta + c.Rsa * (Pcu + c.Pfe)
         Tw_new = Ts + c.Rws * Pcu
 
+        _require_finite(Pcu, Ts, Tw_new)
         err_bound = (g / (1.0 - g)) * abs(Tw_new - Tw)
         rel = abs(Pcu - Pcu_prev) / max(abs(Pcu), 1.0) if Pcu_prev is not None else float("inf")
+        _require_finite(err_bound)
+        if Pcu_prev is not None:
+            _require_finite(rel)
 
         Tw = Tw_new
         Pcu_prev = Pcu
@@ -214,6 +230,7 @@ def solve_box(b: BoxCas) -> Dict[str, Any]:
     hi = b.corner("hi")
     lo = b.corner("lo")
 
+    _require_finite(lo.g, hi.g, lo.N)
     # 前提检查（顺序重要：先判失稳，再判单调性前提）
     if lo.g >= 1.0:
         return {"status": "COUPLING_FAILED", "reason": "thermal_feedback_divergence",
@@ -313,8 +330,12 @@ def solve_three(c: Cas3, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, 
         Ts = c.Ta + c.Rsa * (Pcu + c.Pfe + c.Peddy)
         Tw_new = Ts + c.Rws * Pcu
 
+        _require_finite(Pcu, Ts, Tw_new)
         err_bound = (g / (1.0 - g)) * abs(Tw_new - Tw)
         rel = abs(Pcu - Pcu_prev) / max(abs(Pcu), 1.0) if Pcu_prev is not None else float("inf")
+        _require_finite(err_bound)
+        if Pcu_prev is not None:
+            _require_finite(rel)
 
         Tw = Tw_new
         Pcu_prev = Pcu
@@ -325,6 +346,7 @@ def solve_three(c: Cas3, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, 
                 "g": g, "iterations": iterations}
 
     Tr = Ts + c.Rrs * c.Peddy
+    _require_finite(Tr, Pcu + c.Pfe + c.Peddy)
     return {
         "status": "CONVERGED", "Tw": Tw, "Ts": Ts, "Tr": Tr, "Pcu": Pcu,
         "g": g, "iterations": iterations,
@@ -679,7 +701,7 @@ def main(argv: List[str]) -> int:
         {"model_version": "two-resistance-steady-v0.1",
          "calibration": results[0]["calibration"],
          "cases": results},
-        ensure_ascii=False, indent=2), encoding="utf-8")
+        ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     print(f"JSON 报告：{path}")
     print("提示：本报告为模型层审计；无外部校准点时，PASS 一律降级为 MODEL_REVIEW。")
     return 0

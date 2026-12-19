@@ -71,6 +71,13 @@ def input_fingerprints(original, effective, active, sources):
         "sources": [{"path": check.path, "expected": check.expected, "actual": check.actual,
                      "ok": check.ok} for check in sources],
     }
+    declared = getattr(original, "original_input", None) or {}
+    if "reported" in declared and "_ai_reported" in declared:
+        current["dual_reported_declarations"] = {key: declared[key] for key in ("reported", "_ai_reported")}
+    empty_models = {key: declared[key] for key in ("operating_points", "topology_spec")
+                    if key in declared and not declared[key]}
+    if empty_models:
+        current["empty_declared_models"] = empty_models
     if original is not effective:
         current["declared_params"] = {key: param.as_dict() for key, param in original.params.items()}
     payload = json.dumps(_canonical_numbers(current), sort_keys=True, ensure_ascii=False)
@@ -268,7 +275,7 @@ class Ledger:
             with self.transaction() as locked:
                 self.append(entry, stream=locked)
             return
-        data = (json.dumps(entry.as_dict(), ensure_ascii=False) + "\n").encode("utf-8")
+        data = (json.dumps(entry.as_dict(), ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
         if stream.seek(0, os.SEEK_END):
             stream.seek(-1, os.SEEK_END)
             if stream.read(1) != b"\n":

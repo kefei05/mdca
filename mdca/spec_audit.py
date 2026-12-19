@@ -34,7 +34,7 @@ def literal(node: ast.AST) -> str:
 def block_codes(calls: list[ast.Call]) -> set[str]:
     return {literal(call.args[0]) for call in calls
             if isinstance(call.func, ast.Name) and call.func.id in {"Issue", "AuditFinding"}
-            and len(call.args) >= 2 and literal(call.args[1]) == "BLOCK"}
+            and len(call.args) >= 2 and literal(call.args[0]) and literal(call.args[1]) == "BLOCK"}
 
 
 def coverage_codes(calls: list[ast.Call]) -> set[str]:
@@ -53,7 +53,7 @@ def coverage_codes(calls: list[ast.Call]) -> set[str]:
 
 def selftest() -> bool:
     calls = source_calls("inverter")
-    blocks = block_codes(calls + source_calls("cli") + source_calls("palette"))
+    blocks = block_codes(calls + source_calls("audit_core") + source_calls("cli") + source_calls("palette"))
     grading = read_json(ROOT / "grading.json")["block_kinds"]
     registered = set(grading["hard_violation"]) | set(grading["data_issue"])
     covered = coverage_codes(calls)

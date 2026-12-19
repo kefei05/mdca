@@ -6,7 +6,7 @@ import io
 
 
 COLUMNS = ("case_id", "source", "status", "kind", "code", "fields", "observation",
-           "action", "case_hash", "report_id", "owner", "response", "evidence", "reviewer")
+           "action", "case_hash", "report_id", "owner", "response", "evidence", "reviewer", "engineering_status")
 
 
 def _cell(value):
@@ -20,7 +20,8 @@ def _cell(value):
 def _items(rows, failures):
     for row in rows:
         common = {"case_id": row["case_id"], "source": row["source"], "status": row["status"],
-                  "case_hash": row["trace"]["case_hash"]}
+                  "case_hash": row["trace"]["case_hash"],
+                  "engineering_status": (row.get("engineering_audit") or {}).get("status", "UNKNOWN")}
         for task in row["tasks"]:
             yield {**common, **task}
         if row["thermal_notes"] and row["status"] in (
