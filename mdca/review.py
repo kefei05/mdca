@@ -48,6 +48,7 @@ from . import run_diagnostics as diag
 from .case_io import collect_candidates, publish_reports, split_batch_plugins, split_paths
 from .cli import audit, load_case, parse_case_doc  # noqa: E402
 from .grading import grade, load_config  # noqa: E402
+from .inverter import kcl_diagnostic_notes
 from .provenance import LEDGER_NAME, sha256_bytes
 from .review_compare import compare_reports, comparison_lines, read_reference, trace_entry
 from .review_tasks import render_tasks
@@ -94,11 +95,9 @@ def _kcl_evidence(detail):
         residual = detail.get(f"{node}_residual_K")
         if None in (reported, computed, residual):
             continue
-        text = f"{label}申报 {reported} °C，模型复算 {computed} °C，申报减复算 {residual} K"
-        if detail.get(f"{node}_fingerprint"):
-            text += f"，待核对 {detail[node + '_fingerprint']}"
-        parts.append(text)
+        parts.append(f"{label}申报 {reported} °C，模型复算 {computed} °C，申报减复算 {residual} K")
     if parts:
+        parts.extend(kcl_diagnostic_notes(detail))
         return "按给定稳态热路核对。" + "；".join(parts)
     return ""
 
@@ -145,10 +144,10 @@ def review_guidance(case, issues, coverage, default_action):
     notes.append(f"自洽性覆盖 {coverage['audited_count']}/{coverage['total']}，已审 "
                  + ("、".join(coverage["audited"]) or "无"))
     for item in coverage["skipped"]:
-        reason = "、".join(item["missing"]) or item.get("reason", "请核对适用条件")
+        reason = "；".join(filter(None, (item.get("reason"), "、".join(item["missing"])))) or "请核对适用条件"
         notes.append(f"未审 {item['check']} · {reason}")
     if coverage["skipped"]:
-        fields = sorted({key for item in coverage["skipped"] for key in item["missing"]})
+        fields = sorted({key for item in coverage["skipped"] for key in item["missing"] + item.get("invalid_units", [])})
         tasks.append({"kind": "SCOPE", "fields": "、".join(fields),
                       "observation": "未审 " + "、".join(item["check"] for item in coverage["skipped"]),
                       "action": "按用途确认适用判据，补齐所需字段或记录不适用理由"})
@@ -249,6 +248,10 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
                 item = f"{node}={v}"
                 if item not in got:
                     got.append(item)
+        # 多解按整个候选集汇总，避免重复计数或把任一线索当作已确认的错法。
+        candidates = det.get("Tw_fingerprint_candidates") or []
+        if len(candidates) > 1:
+            got.append("Tw候选={" + ", ".join(c["fingerprint"] for c in candidates) + "}")
         if got:
             fingerprints.append(f"{code}[{', '.join(got)}]")
 
@@ -403,7 +406,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
             print(f"  {c['check']:<28}{c['count']:>4}")
 
     if stats["top_fingerprints"]:
-        print("\n【错法指纹（具体到错在哪一步）】")
+        print("\n【候选指纹（待核对）】")
         for f in stats["top_fingerprints"]:
             mark = "  ← 重复出现，请核对共用来源" if f["count"] >= 3 else ""
             print(f"  {f['fingerprint']:<52}{f['count']:>4}{mark}")
@@ -504,7 +507,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         L.append("")
 
     if stats["top_fingerprints"]:
-        L.append("## 四、错法指纹")
+        L.append("## 四、候选指纹（待核对）")
         L.append("")
         L.append("同一指纹出现至少 3 次时标为重复出现。请检查重复提交和共用数据源，再核实成因。")
         L.append("")

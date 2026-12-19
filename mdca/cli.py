@@ -503,6 +503,10 @@ def check_domain(case: Case) -> List[Issue]:
                     (key,), {"params_temp_basis": prm_tb, "domain_temp_basis": dom_tb}))
                 continue  # 口径未对齐时不继续做超域判断，避免给出误导性结论
 
+        # 单位未对齐时，数值与校准区间不可比较。V1 负责记录错误。
+        expected = REQUIRED_A.get(key) or OPTIONAL.get(key)
+        if expected and _norm_unit(p.unit) != _norm_unit(expected):
+            continue
         # 用 value 与 interval 的并集：只看 interval 会漏掉「点值越界但区间没改」的情况，
         # 只看 value 会漏掉「区间端点越界」。两者都要覆盖。
         lo_t, hi_t = p.value, p.value
@@ -637,7 +641,8 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
             (), {"sources": [s.__dict__ for s in src_bad]}))
 
     # ---- A 路反推器与电磁-热自洽性判据集（路线图第 3、4 步）----
-    consistency = audit_case_consistency(case)
+    invalid_units = {key for issue in issues if issue.code == "V1_unit" for key in issue.params}
+    consistency = audit_case_consistency(case, invalid_units=invalid_units)
     if "thermal" not in active:
         # 只在 A 路并入 issues。B 路只把 consistency 挂在 result 上供查阅——
         # 否则会改变 v0.2 已冻结的 B 路 34 算例结论（cases_ai 的 V2_optimistic 拦截）。
@@ -662,6 +667,7 @@ def audit(case: Case, plugins: Any = None) -> Dict[str, Any]:
         },
         "params": {k: v.as_dict() for k, v in case.params.items()},
         "limits": case.limits,
+        "reported": deepcopy(case.reported),
         "calibration": {
             "delta_cal_K": delta_cal,
             "source_type": case.calibration.get("source_type"),
@@ -834,6 +840,8 @@ def print_report(o: Dict[str, Any]) -> None:
     cov = cons.get("coverage") or {}
     if cov:
         print(f"  审计覆盖率：{cov.get('note')}")
+        if not cov.get("audited_count"):
+            print("    覆盖不足：未执行任何单项自洽性检查，不能据此认定热平衡通过。")
         if cov.get("skipped_count"):
             names = "、".join(s["check"] for s in (cov.get("skipped") or [])[:4])
             more = "…" if cov["skipped_count"] > 4 else ""

@@ -76,7 +76,7 @@ python -m mdca check 300 --plugins thermal,scaling
 
 # 回测与自测
 python road_a_backtest.py             # 五大真实数据集，72 条断言
-python -m mdca.inverter selftest      # 反推器判据（18 条）
+python -m mdca.inverter selftest      # 反推器判据（19 条）
 python baseline_b_road.py --diff      # B 路 35 个算例与基线逐字段对比
 
 # 批量审查外部候选（把一堆审计结果变成可行动的分类）
@@ -88,6 +88,16 @@ powershell -File run_tests.ps1        # 全部 20 项
 ```
 
 ---
+
+### 离线查看审计结果
+
+在浏览器打开 [MDCA 可视化原型](docs/MDCA-graphite-review.html)。下载到本地后可直接使用，无需启动服务。总览默认显示 I1 同温反例。点开审计明细、未检查的判据、输入原值与证据，分别核对线索、缺项和来源。
+
+运行 `python -m mdca audit cases_ai/AI01.json --out-dir out/view01`，在总览点「打开 audit.json」选择生成的文件。支持单例和批量 schema 1.0 审计报告（最多 16 MiB）。仅在本页读取，不重算、不上传。预审、补件与公式链页是内置示例，不能替代这份报告。Motor-CAD 页仅供人工核对字段，尚不支持读取 .mot、调用求解器或验证实测。
+
+总览保留申报记录 `reported`。I1 在 `consistency.thermal_single.I1_kcl.comparison` 保存实际参与判定的数值、残差、门槛和超差状态。绕组超差时可展开候选闭区间，摘要的舍入值不用于判定。旧报告缺失的精度需重跑获得。
+
+出现 `V1_unit` 时保留输入原值，不推断或换算错误单位。受影响的单工况检查在 `coverage.skipped` 中列出 `invalid_units`，无关检查可继续。覆盖为零时不能据总体状态判断热平衡通过。I1 与 I2 可能共享温度和损耗证据，拦截数量不能用作独立故障数。
 
 ### 运行诊断
 
@@ -270,7 +280,7 @@ near_limit_band_K = 5 K ≈ 2× 热电偶不确定度（±2K）+ 1K
 
 ## 六、A 路的判据
 
-实现见 [mdca/inverter.py](mdca/inverter.py)（1435 非空行，18 条自测）。核心方法只有一句：
+实现见 [mdca/inverter.py](mdca/inverter.py)（1477 非空行，19 条自测）。核心方法只有一句：
 **不需要自己的热阻与实测，用对方给的数检验对方给的数。**
 
 ### 6.1 电磁与功率链闭合（C1~C3）
@@ -295,12 +305,16 @@ near_limit_band_K = 5 K ≈ 2× 热电偶不确定度（±2K）+ 1K
 
 | 判据 | 检验什么 |
 |---|---|
-| `I1` | 给定 `(R, P)` 与申报 `Tw/Tr`，检验稳态热流守恒（KCL）。能定位 6 种指纹：`kcl_missing_pcu_in_rsa` / `topo_rotor_on_winding` / `unconverged_cold` / `unconverged_1step` / `kcl_pfe_through_rws` / `kcl_missing_peddy` |
-
-**KCL 门槛随申报不确定度放宽**：基础容差 0.5 K。若 `reported` 里给了 `Tw_unc` / `Tr_unc`（K），门槛变成 `0.5 + unc`——真实台架 ±2 K 的热电偶误差不该被当成建模错误。但**指纹匹配不走这个放宽**（精确还原某种错法必须严格），且超出门槛的偏差照样 BLOCK。自测 ⑯~⑱ 守着这三条边界。
+| `I1` | 给定 `(R, P)` 与申报 `Tw/Tr`，检验稳态热流守恒（KCL）。可比对 6 种候选指纹：`kcl_missing_pcu_in_rsa` / `topo_rotor_on_winding` / `unconverged_cold` / `unconverged_1step` / `kcl_pfe_through_rws` / `kcl_missing_peddy` |
 | `I2` | 反推隐含热阻：有 `Ts` 时解耦求 `Rws/Rsa/Rrs`，没有时给**严格代数上下界**；检验 `R>0`、`g<1`；用 Boglietti 2008 `R₀ = 0.167/A` 反算隐含换热系数倍数 |
 | `I3` | 多工况有界误差反推，求可行区间交集 `∩ S_k`——**空集即严格证伪「热阻是常数」**；Spearman 判单调漂移，**检出漂移即升 REVIEW**（认可物理成因，但不许当常参数外推）；检出「计算通过、实测超限」的漏报点 |
 | `I4` | 串并联支路合成、Energies 2021 Eq.(4) 端部铜损占比 |
+
+**先判热平衡，再查原因。** 稳态模型下，绕组或转子温度残差超过各自的 `0.5 K + 申报不确定度`，仍报 `I1_kcl_violation / BLOCK`。指纹只提供排查线索，不改变判定。
+
+绕组超差时，`I1_kcl.Tw_fingerprint_candidates` 列出所有与申报值相差不超过 0.35 K 的候选，按标识排序。每条含指纹、候选温度、绝对差和核对建议（`fingerprint / value_C / diff_K / check`）。空列表表示未匹配；只有一个候选时保留旧的 `Tw_fingerprint`、`Tw_fingerprint_value_C`、`Tw_fingerprint_diff_K`。转子仅在自身残差超差时提示拓扑线索，匹配窗口仍为 0.15 K。绕组无匹配或有多个候选时，不据此标红某个部位。
+
+例如[回归算例](test_thermal_diagnosis.py)申报 50.000 ℃，完整模型复算 53.333 ℃。直接使用冷态铜损和漏计涡流损耗都能得到 50.000 ℃。要区分两者，需核对铜损温度修正记录和定子热流合计中的 Peddy。
 
 判据的文献依据：Boglietti 2008（`R₀=0.167/A`、接触间隙 0.01~0.10 mm、绕组等效导热拟合式）、
 Energies 2021（Eq.3~7 端部二阶模型）、Wallscheid & Böcker 2016（LPTN 全局辨识）、
@@ -314,8 +328,8 @@ Ragot & Maquin 2005 / Raïssi 2005（有界误差集合成员检验）。
 用它自己的 Rws、Rsa、Rrs、Pcu、Pfe、Peddy、Tw、Tr
 代入稳态热流守恒方程
 → 发现它的 Tw 与自己的损耗/热阻不自洽，残差 −7.4 ~ −44.1 K
-→ 进一步定位：铜损只乘了 Rws，漏掉了流经 Rsa 的那一段压降
-                且转子热阻挂在了绕组温度上，而不是定子铁芯上
+→ 核对两条线索：定子到环境的温升是否漏算 Rsa·Pcu；
+                转子热阻是否接到了绕组节点而非定子节点
 ```
 
 10/10 全部命中，指纹匹配残差 ≤ 0.005 K。判据定义见 §六。
@@ -454,9 +468,8 @@ Rrs ∝ g / (λ_air · A_gap)          A_gap = π · D_gap · L
 还会做两件 audit 本身不做的事：
 
 ```text
-① 错法指纹聚合：把 detail 里的 Tw_fingerprint / Tr_fingerprint 一并抽出，
-   按「code[Tw=..., Tr=...]」统计。出现 ≥3 次标为「系统性」——
-   同一批数据反复出现同一个指纹，是生成器的一致缺陷，不是个别笔误
+① 候选指纹聚合：单个匹配沿用「code[Tw=..., Tr=...]」；
+   多个绕组候选按「Tw候选={...}」合并统计一次。重复出现时核对共用来源。
 
 ② 盲区提示：case 带 scaling 段但缩放插件没启用时明确写在报告里。
    这类 case 的结论是「没审」，不是「没问题」——
@@ -472,7 +485,7 @@ Rrs ∝ g / (λ_air · A_gap)          A_gap = π · D_gap · L
 待人工确认  1  ( 3.7%)
 全干净      4  (14.8%)
 
-错法指纹：I1_kcl_violation[Tw=kcl_missing_pcu_in_rsa, Tr=topo_rotor_on_winding]  10  ← 系统性
+候选指纹：I1_kcl_violation[Tw=kcl_missing_pcu_in_rsa, Tr=topo_rotor_on_winding]  10  ← 重复出现
 盲区提示：3 条 case 有 scaling 段但缩放插件未启用
 ```
 
@@ -483,7 +496,7 @@ Rrs ∝ g / (λ_air · A_gap)          A_gap = π · D_gap · L
 ```text
 run_tests.ps1     20 项
   A 路  plugins 15 / provenance 9 / scaling 5 / schema 15 / grading 17 /
-        palette 5 / mdca A 路 7 / check A 路 18 / inverter 18 / backtest 5 集 /
+        palette 5 / mdca A 路 7 / check A 路 18 / inverter 19 / backtest 5 集 /
         review 10 / doc 一致 / anatomy 7 / spec_audit
   B 路  thermal 13 / thermal 插件 8 / scaling 插件 4 / mdca B 路 10 /
         check B 路 18+MC / B 路基线 35（差异必须为 0）
@@ -560,10 +573,10 @@ U  来自用户工程文件，待提供原件
 
 | 文件 | 非空行 |
 |---|---:|
-| `mdca/cli.py` | 1142 |
-| `mdca/inverter.py` | 1435 |
+| `mdca/cli.py` | 1150 |
+| `mdca/inverter.py` | 1477 |
 | `mdca/palette.py` | 894 |
-| `mdca/review.py` | 678 |
+| `mdca/review.py` | 681 |
 
 ```text
 顶层

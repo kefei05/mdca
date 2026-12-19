@@ -144,6 +144,9 @@ def parts_of(issue: Mapping[str, Any]) -> List[str]:
                 out.append(part)
     if out:
         return out
+    # 多种解释或未命中时不把默认定子位置画成已定位故障。
+    if issue.get("code") == "I1_kcl_violation" and "Tw_fingerprint_candidates" in (issue.get("detail") or {}):
+        return ["data"]
     code = str(issue.get("code") or "")
     # 未登记的判据码一律归数据层：宁可不上图，也不猜位置。
     return [CODE_TO_PART.get(code, "data")]

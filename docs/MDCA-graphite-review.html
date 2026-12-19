@@ -1,0 +1,3789 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#eef1f5"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>MDCA · 审计结果可视化</title>
+<style>
+:root{--bg:#eef1f5;--surface:#fafbf8;--ink:#172524;--mute:#52635f;--faint:#88958e;--line:#d0d9d1;--part:#687e76;--accent:#275f55;--red:#c12e3e;--orange:#ad5313;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--accent)}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}code,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}p{margin:0 0 10px}h1,h2,h3{margin:0;line-height:1.2}h2{font-size:19px}h3{font-size:16px}small{font-size:12px;color:var(--mute)}.shell{max-width:1430px;margin:auto;padding-inline:clamp(16px,4vw,62px)}.mast{background:#172a27;color:#f0f4ee}.brand{padding-block:13px;min-height:54px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.brand-name{display:flex;align-items:center;gap:11px}.mark{font:700 19px var(--mono);border-left:3px solid #9fc2ad;padding-left:10px;letter-spacing:.1em}.brand .subtle{color:#aec1b7;font-size:12px}.build{color:#c3d5cc;font:12px var(--mono)}.top{padding-top:23px}.hero{display:flex;flex-wrap:wrap;justify-content:space-between;gap:9px;align-items:end}.eyebrow{font:650 11px var(--mono);letter-spacing:.17em;color:var(--accent);margin-bottom:7px}.intro h1{font-size:clamp(28px,4.2vw,45px);letter-spacing:-.055em}.intro p:last-child{color:var(--mute);margin:8px 0 0}.flag{font-weight:680;color:var(--accent);font-size:13px;border:1px solid #9bb5a8;padding:4px 8px;border-radius:4px;align-self:start}.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid #adbeb4;margin-top:16px}.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:9px 12px;min-height:42px;color:var(--mute);font-size:14px;font-weight:560}.tabs button[aria-pressed=true]{border-bottom-color:var(--accent);background:#e6eee6;color:var(--accent)}.tabs button:hover{background:#e6eee6}.pane{padding-top:15px}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:12px}.bar button,.part-keys button{border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:6px 10px;min-height:34px}.bar button[aria-pressed=true],.part-keys button[aria-pressed=true]{border-color:#83a695;background:#e7eee7;color:var(--accent)}.bar-title{font-size:13px;color:var(--mute);font-weight:650;margin-right:4px}.panel{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:6px}.padding{padding:15px}.muted{color:var(--mute)}.case-note{color:var(--mute);font-size:13px}.metrics{display:grid;grid-template-columns:1.34fr 1fr 1fr;margin-bottom:13px;overflow:hidden}.metric{padding:11px 14px;min-width:0}.metric+.metric{border-left:1px solid var(--line)}.metric .value{display:block;margin-top:4px;font:650 clamp(17px,2.5vw,29px)/1.12 var(--mono);overflow-wrap:anywhere}.metric .status-text{font-size:clamp(12px,1.8vw,21px);letter-spacing:-.045em}.danger{color:var(--red)}.warn{color:var(--orange)}.ok{color:var(--accent)}.status{display:inline-block;font:650 11px var(--mono);max-width:100%;overflow-wrap:anywhere;border:1px solid #c6d3c9;padding:4px 6px;background:#ecf1eb;border-radius:3px}.status.danger{background:#f9e8e8;border-color:#ecc6c6}.status.warn{background:#fbefe1;border-color:#ebd5b3}.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:13px;align-items:start}.head{padding:13px 15px 10px;border-bottom:1px solid var(--line)}.head p{font-size:13px;color:var(--mute);margin:5px 0 0}.section-head{margin:0 0 13px}.section-head p{margin:7px 0 0}.graphic{padding:0 9px}#svg{width:100%;height:auto;max-height:373px;display:block}.p{fill-rule:evenodd;fill:var(--part);fill-opacity:.07;stroke:var(--part);stroke-opacity:.48;stroke-width:.85;cursor:pointer}.p.red{fill:#e5484d;fill-opacity:.28;stroke:#e5484d;stroke-opacity:1;stroke-width:1.2}.p.orange{fill:none;stroke:#e8862e;stroke-opacity:1;stroke-width:1.75}.p.sel{stroke-width:2.3;stroke-opacity:1}.p.sel:not(.red):not(.orange){stroke:var(--ink)}.p.dim{opacity:.54}.st-struct{cursor:default}.ld{fill:none;stroke:var(--faint);stroke-width:.75}.ld.on{stroke:var(--ink)}.ld-dot{fill:var(--faint)}.lb{font-size:14px;fill:var(--mute);cursor:pointer}.lb.on{fill:var(--ink);font-weight:700}.legend{display:flex;gap:5px 14px;flex-wrap:wrap;color:var(--mute);font-size:12px;padding:0 14px 8px}.sw{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:2px;border:1px solid #899c93}.sw.pr{background:#e5484d;border-color:#e5484d}.sw.sc{border-color:#e8862e}.part-keys{display:flex;gap:5px;flex-wrap:wrap;padding:0 14px 11px}.part-keys button{font-size:12px;min-height:32px;padding:3px 6px}.detail{padding:12px 14px}.detail-line{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center}.findings{display:grid;gap:7px;margin-bottom:10px}.finding{display:flex;flex-direction:column;text-align:left;gap:3px;width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:transparent}.finding[aria-pressed=true]{background:#eaf0e9;border-color:#98b3a4}.finding code{font-size:12px}.datas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:8px 0 0;font-size:13px}.datas dt{color:var(--mute)}.datas dd{margin:0;overflow-wrap:anywhere}.callout{background:#edf2ea;border-left:3px solid #83a695;padding:8px 10px;color:#364d44;font-size:13px;margin-top:10px}.callout.warn{background:#fff3e5;border-color:#d7a06c;color:#71411d}.stack{display:grid;gap:9px}.below{margin-top:12px}.entry{border-bottom:1px solid var(--line);padding:10px 13px;min-width:0}.entry:last-child{border-bottom:none}.entry p{margin:5px 0}.tagline{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center}.pill{display:inline-block;padding:3px 6px;border:1px solid var(--line);border-radius:3px;font-size:12px;margin:2px 3px 2px 0}details summary{cursor:pointer;padding:8px 0;font-size:14px;overflow-wrap:anywhere}details summary::marker{color:var(--accent)}.compact{margin:0;padding-left:19px}.compact li{margin:4px 0;overflow-wrap:anywhere}.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.summary-value{margin:8px 0;font:650 24px var(--mono);color:var(--accent)}.section-label{display:block;font-size:12px;font-weight:650;color:var(--mute);margin:10px 0 3px}.filters{margin-bottom:10px}.proof{font:12px var(--mono);overflow-wrap:anywhere;color:var(--mute)}.sources{display:flex;gap:6px 13px;flex-wrap:wrap}.foot{margin-top:17px;padding:12px 0 23px;border-top:1px solid var(--line);color:var(--mute);font-size:12px}.foot details{margin-top:4px}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}.metric{padding:10px}.cards{gap:8px}}
+@media(max-width:650px){.shell{padding-inline:12px}.top{padding-top:14px}.brand{padding-block:9px}.brand .subtle{display:none}.tabs{gap:1px;margin-top:11px}.tabs button{padding:7px 6px;font-size:12px}.grid,.cols3,.cards{grid-template-columns:1fr}.pane{padding-top:10px}.metric{padding:8px 5px}.metric .status-text{font-size:11px}.metric small{font-size:11px}.bar button{padding:5px 7px;font-size:13px}#svg{max-height:none}.head,.detail,.padding{padding:10px}.datas{font-size:12px}.lb{font-size:16px}}
+
+/* Product pass: keep the schematic and the verdict in the foreground. */
+:root{--bg:#f6f7f4;--surface:#fcfdfa;--ink:#1a2926;--line:#d4ded4}
+.shell{max-width:1360px}.top{padding-top:21px}.hero{align-items:center}.intro{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.intro h1{font-size:clamp(21px,3vw,30px);letter-spacing:-.035em}.mark{border-color:#548579;font-size:17px;color:var(--accent);padding-left:8px}.flag{align-self:auto;padding:3px 8px;font-size:13px}.tabs{margin-top:10px;gap:4px}.tabs button{padding:8px 11px;font-size:14px}.pane{padding-top:12px}.bar{margin-bottom:10px}.metrics{border-radius:0;border:0;border-block:1px solid var(--line);background:transparent;margin-bottom:12px}.metric{padding:10px 13px}.metric:first-child{padding-left:0}.metric .value{font-size:clamp(22px,2.7vw,30px)}.metric .status-text{font-size:clamp(12px,1.8vw,21px)}.metric small{font-size:13px;color:var(--mute)}.head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}.diagram-tag{color:var(--mute);font-size:13px}.finding{display:block;padding:10px}.finding strong{font-weight:620;font-size:15px;overflow-wrap:anywhere}.detail summary{font-size:15px}.graphic{padding:0 4px}.legend{font-size:13px}.foot{margin-top:8px;padding:7px 0 17px}.foot summary,.case-note summary{font-size:14px}.case-note{margin-top:7px}
+@media(max-width:650px){.top{padding-top:12px}.intro{gap:6px}.mark{font-size:14px;padding-left:5px}.hero{gap:4px}.flag{padding:2px 4px}.tabs{gap:0;margin-top:6px}.tabs button{font-size:12px;padding:6px}.metric{padding:7px 5px}.metric small{font-size:11px}.metric .status-text{font-size:clamp(10px,3.4vw,13px)}}
+
+/* Neutral surfaces, one interaction accent, independent audit colors. */
+:root{
+ --bg:#eef1f5;--surface:#fff;--ink:#161e2d;--mute:#4a5569;--faint:#77859a;--line:#d3dbe6;
+ --part:#7b879a;--accent:#274b8b;--selected-bg:#eaf0fb;--selected-line:#9aafd4;
+ --red:#a82937;--orange:#8e480e;--pass:#2b6251;
+ --block-bg:#fcf0f1;--block-border:#efc9cf;--review-bg:#fff5e8;--review-border:#eed4ae;--pass-bg:#edf6f1;--pass-border:#bfd7cc;
+}
+.mark{border-color:var(--accent);color:var(--accent)}
+.tabs{border-bottom-color:var(--line)}
+.tabs button:hover{background:#e7ecf4}
+.tabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent);background:transparent;font-weight:680}
+.bar button:hover,.part-keys button:hover,.finding:hover{background:#f1f4f9}
+.bar button[aria-pressed=true],.part-keys button[aria-pressed=true],.finding[aria-pressed=true]{background:var(--selected-bg);border-color:var(--selected-line);color:var(--accent)}
+.panel{border-radius:5px}.panel>.head{background:#f8fafd;border-radius:5px 5px 0 0}
+.metrics,.metrics:hover{background:transparent}.metric+.metric{border-color:var(--line)}
+.graphic{background:#fbfcfe;border-bottom:1px solid #e6ebf1;margin-bottom:8px}
+.legend,.part-keys{background:var(--surface)}.sw{border-color:var(--faint)}
+.sw.pr{background:#e5484d;border-color:#e5484d}.sw.sc{border-color:#e8862e}
+.lb{font-size:15px}.ld{stroke:#8997ab}
+.status.neutral{color:var(--mute);background:#f0f3f8;border-color:var(--line)}
+.ok{color:var(--pass)}.status.ok{background:var(--pass-bg);border-color:var(--pass-border)}
+.status.danger{background:var(--block-bg);border-color:var(--block-border)}
+.status.warn{background:var(--review-bg);border-color:var(--review-border)}
+.callout{background:#eef3fa;border-left-color:#8ca5cd;color:#31435c}
+.callout.warn{background:var(--review-bg);border-left-color:#c48b51;color:#70400f}
+@media(max-width:650px){.lb{font-size:16px}}
+
+/* Overview: plain-language verdict, report values and input evidence. */
+.metrics{grid-template-columns:minmax(0,1.15fr) minmax(0,1.22fr) minmax(0,.65fr)}
+.metric{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:12px 18px}
+.metric small{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.metric small code{font-size:11px;letter-spacing:.01em}
+.metric .value{margin:0;line-height:1.3}
+.metric .verdict{font:670 clamp(17px,1.6vw,22px)/1.4 system-ui,"Microsoft YaHei",sans-serif;letter-spacing:0}
+.metric .count{display:flex;gap:15px;align-items:center}
+.metric .breakdown{font-size:13px;line-height:1.5}
+.breakdown span{display:block}
+.metric .total{font-size:.7em;font-weight:500;color:var(--mute)}
+.evidence{display:grid;gap:7px;margin-bottom:6px}
+.finding{padding:11px 12px}
+.finding .detail-line{display:grid;grid-template-columns:1fr auto auto;gap:9px}
+.finding .detail-line::after{content:"";height:6px;width:6px;display:block;border-bottom:1.5px solid var(--mute);border-right:1.5px solid var(--mute);transform:translateY(-1px) rotate(45deg);margin-inline:2px}
+.finding[aria-expanded=true] .detail-line::after{transform:translateY(2px) rotate(225deg)}
+.finding[aria-expanded=true]{background:var(--selected-bg);border-color:var(--selected-line)}
+.readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:10px;margin-top:10px;border-top:1px solid var(--line);gap:5px}
+.readings small,.single small{display:block;color:var(--mute);font-size:13px}
+.readings b,.single b{display:block;font:620 clamp(14px,1.25vw,18px)/1.55 var(--mono);letter-spacing:-.04em;white-space:nowrap}
+.readings i,.single i{font:500 .78em system-ui,sans-serif;letter-spacing:0}
+.single{display:flex;gap:10px;align-items:baseline;padding-top:6px}
+.item-body{font-size:13px;overflow-wrap:anywhere;margin:0 0 3px;padding:11px 12px 6px;border-inline-start:2px solid var(--selected-line);background:#f8fafd}
+.item-body .readings{margin:6px 0 8px;padding:0;border:0}
+.item-body .readings b{font-size:14px}
+.item-body summary,.item-body p{font-size:13px}
+.item-body p{margin:0 0 6px}
+.detail .finding strong code{font-weight:500;color:var(--mute);margin-left:8px}
+.detail .next{border-left:3px solid var(--accent);background:#f2f6fc;padding:10px 13px;margin:0 0 8px;color:var(--ink);font-size:14px}
+.next strong{display:block;margin-bottom:3px;color:var(--accent)}
+.detail .compact small{display:block}
+@media(max-width:950px){
+ .metrics{grid-template-columns:1.18fr 1.32fr .63fr}.metric{padding-inline:10px}
+ .metric .count{gap:10px}.metric .breakdown{font-size:12px}
+ .metric .verdict{font-size:16px}.detail{padding:10px}
+ .readings b,.single b{font-size:14px}.readings small,.single small{font-size:12px}
+}
+@media(max-width:780px){
+ .metrics{grid-template-columns:minmax(0,1fr) auto}.metric{padding:8px 11px;gap:2px}
+ .metric:first-child{grid-column:1/-1;padding-top:9px;border-bottom:1px solid var(--line)}
+ .metric:nth-child(2){padding-left:0;border-left:0}.metric:last-child{padding-right:3px}
+ .metric .verdict{font-size:18px}.metric small{font-size:12px}
+ .metric .value:not(.verdict){font-size:23px}.metric .breakdown{font-size:12px}
+ .metric .count{gap:9px}
+ .grid{grid-template-columns:1fr}.readings b,.single b{font-size:16px}
+}
+@media(max-width:420px){
+ .metric .verdict{font-size:17px}.metric .count{gap:7px}.metric .breakdown{font-size:12px}
+ .metric{padding-inline:8px}.finding{padding:10px}
+ .readings b,.single b{font-size:14px}.detail summary{font-size:14px}
+ .finding .detail-line{gap:6px}.finding strong{font-size:14px}
+}
+@media(max-width:355px){
+ .readings b,.single b,.item-body .readings b{font-size:12px}.metric .count{gap:5px}.metric small{font-size:11px}
+ .metric .verdict{font-size:16px}.metric .breakdown{font-size:11px}.metric .value:not(.verdict){font-size:20px}
+}
+.thermal{border-top:1px solid #d8e1eb;padding:16px;line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+.thermal h3{margin:0 0 8px;font-size:16px}.thermal .readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.thermal details{padding:6px 0}.thermal p{margin:6px 0}.node{padding:8px 0}
+.caution{border-left:4px solid #b36e10;background:#fff5dd;color:#6c400b;margin:12px 0;padding:12px 16px;line-height:1.6;overflow-wrap:anywhere}
+.readings b{overflow-wrap:anywhere;white-space:normal!important}
+.mapnote{margin:0 16px 16px;padding:12px 14px;border-radius:6px;background:#edf3fa;color:#294c70;font-size:13px;line-height:1.6}
+.tools{flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+.tools select{max-width:100%;padding:7px;border-radius:7px;background:white;color:#26334a}
+#open{margin-left:auto;background:#213b50;color:white;border:1px solid #213b50}
+.hint{font-size:13px;color:#52657a;margin:-3px 0 14px}
+.hint.danger{color:#982c26}
+.clues{padding:14px 16px;background:#fff7e6;color:#62471b;border-left:3px solid #c58a2b;border-radius:5px;line-height:1.6}
+.clues article{margin:9px 0;padding-top:9px;border-top:1px solid #eadcc2}
+.clues code{color:#704b16;background:none;padding:0}
+.clues small{display:block;color:#715932}
+.proof,.item-body,pre,.tools{overflow-wrap:anywhere}
+pre{white-space:pre-wrap;background:#eef2f6;padding:12px}
+.tabs{flex-wrap:wrap}
+@media(max-width:760px){#open{margin-left:0}.tools{gap:6px}.tabs{flex-wrap:wrap!important}.intro{flex-wrap:wrap}}
+
+</style></head><body>
+<main class="shell">
+<header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div></div>
+<nav id="tabs" class="tabs" aria-label="审计视图"></nav></header>
+<section id="pane" class="pane" aria-label="当前视图"></section>
+<footer class="foot"><details><summary>数据来源与审计范围</summary><p>总览可载入本地 audit.json。其他页面为独立教学样例，来自 04dce81 与 I1 诊断修订。模型复算不代表实测。外部链接仅在点击时打开。</p><div class="sources" id="sources"></div></details></footer>
+</main>
+<script id="data" type="application/json">{
+ "cases": [
+  {
+   "schema": "1.0",
+   "case_id": "collision",
+   "source_file": "collision.json",
+   "description": "合成反例 · 冷态铜损与漏计涡流均可得到同一绕组温度。",
+   "params": {
+    "Ta": {
+     "value": 20.0,
+     "unit": "C",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Tref": {
+     "value": 20.0,
+     "unit": "C",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Pcu": {
+     "value": 10.0,
+     "unit": "W",
+     "palette": {
+      "method": "analytic",
+      "temp_basis": "20C"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Pfe": {
+     "value": 1.0,
+     "unit": "W",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Peddy": {
+     "value": 1.5,
+     "unit": "W",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Rws": {
+     "value": 0.5,
+     "unit": "K/W",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Rsa": {
+     "value": 2.0,
+     "unit": "K/W",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "alpha": {
+     "value": 0.004,
+     "unit": "1/K",
+     "palette": {
+      "method": "analytic"
+     },
+     "verified": true,
+     "source": ""
+    }
+   },
+   "limits": {
+    "Tw_max": 155,
+    "temperature_type": "mean"
+   },
+   "reported": {
+    "Tw": 50.0
+   },
+   "validation": {
+    "blocked": true,
+    "issues": [
+     {
+      "code": "I1_kcl_violation",
+      "severity": "BLOCK",
+      "message": "申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）：申报 Tw=50.000℃，模型复算 53.333℃（偏差 -3.333 K）；绕组有多种可能原因，仅凭温度无法区分：[kcl_missing_peddy] 核对定子热流合计是否漏掉涡流损耗 Peddy；[unconverged_cold] 核对铜损是否直接用了冷态值，未按温度修正",
+      "params": [
+       "Tw",
+       "Rws",
+       "Rsa",
+       "Pcu"
+      ],
+      "detail": {
+       "Tw_reported_C": 50.0,
+       "Tr_reported_C": null,
+       "g_true": 0.1,
+       "comparison": {
+        "gain": 0.1,
+        "Tw_reported_C": 50.0,
+        "Tw_limit_K": 0.5,
+        "Tw_window_K": 0.35,
+        "Tw_model_C": 53.333333333333336,
+        "Tw_residual_K": -3.3333333333333357,
+        "Tw_exceeded": true,
+        "Tw_windows": [
+         {
+          "fingerprint": "kcl_missing_pcu_in_rsa",
+          "low_C": 29.854081632653063,
+          "high_C": 30.554081632653066,
+          "matched": false
+         },
+         {
+          "fingerprint": "kcl_missing_peddy",
+          "low_C": 49.65,
+          "high_C": 50.35,
+          "matched": true
+         },
+         {
+          "fingerprint": "kcl_pfe_through_rws",
+          "low_C": 54.37222222222222,
+          "high_C": 55.07222222222222,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_1step",
+          "low_C": 52.65,
+          "high_C": 53.35,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_cold",
+          "low_C": 49.65,
+          "high_C": 50.35,
+          "matched": true
+         }
+        ]
+       },
+       "tolerance_K": {
+        "Tw": 0.5,
+        "Tr": 0.5
+       },
+       "declared_uncertainty_K": {
+        "Tw": 0.0,
+        "Tr": 0.0
+       },
+       "Tw_kcl_true_C": 53.333,
+       "Ts_kcl_true_C": 47.667,
+       "Tr_kcl_true_C": null,
+       "Tw_residual_K": -3.333,
+       "Tw_fingerprint_candidates": [
+        {
+         "fingerprint": "kcl_missing_peddy",
+         "value_C": 50.0,
+         "diff_K": 0.0,
+         "check": "核对定子热流合计是否漏掉涡流损耗 Peddy"
+        },
+        {
+         "fingerprint": "unconverged_cold",
+         "value_C": 50.0,
+         "diff_K": 0.0,
+         "check": "核对铜损是否直接用了冷态值，未按温度修正"
+        }
+       ]
+      }
+     }
+    ],
+    "block_count": 1,
+    "review_count": 0
+   },
+   "audit": {
+    "overall_status": "AUDIT_BLOCKED",
+    "reasons": [
+     "input_blocked: I1_kcl_violation"
+    ]
+   },
+   "consistency": {
+    "ran": true,
+    "checks_run": [
+     "I1_thermal_kcl",
+     "I2_implied_resistance"
+    ],
+    "coverage": {
+     "audited": [
+      "I1_thermal_kcl",
+      "I2_implied_resistance"
+     ],
+     "skipped": [
+      {
+       "check": "C1a_flux_linkage",
+       "desc": "磁链 λpm = N·kw·Φ 闭合",
+       "missing": [
+        "lambda_pm",
+        "kw",
+        "Phi_pole",
+        "N_series"
+       ]
+      },
+      {
+       "check": "C1b_kt_flux",
+       "desc": "转矩常数 Kt = 1.5·p·λpm",
+       "missing": [
+        "Kt",
+        "lambda_pm",
+        "p",
+        "Kt.palette.current_basis"
+       ]
+      },
+      {
+       "check": "C1c_back_emf",
+       "desc": "线反电势 = √3·ωe·λpm",
+       "missing": [
+        "E_line_pk",
+        "lambda_pm",
+        "n_rpm",
+        "p"
+       ]
+      },
+      {
+       "check": "C1d_bus_voltage_margin",
+       "desc": "反电势占母线余量",
+       "missing": [
+        "E_line_pk",
+        "U_bus"
+       ]
+      },
+      {
+       "check": "C2a_copper_loss_ohm",
+       "desc": "铜损 = 3·I²·R",
+       "missing": [
+        "R_phase",
+        "I_rms | I_peak"
+       ]
+      },
+      {
+       "check": "C2b_turn_scaling_R",
+       "desc": "按申报的线规或总净铜面积约束核对相电阻",
+       "missing": [
+        "R_phase",
+        "R_ref",
+        "N_ref",
+        "N_series | N_coil",
+        "R_phase.palette.winding_constraint"
+       ]
+      },
+      {
+       "check": "C2c_slot_fill_factor",
+       "desc": "核对槽满率的分子与分母",
+       "missing": [
+        "K_f",
+        "A_cu_net | A_cu_enamel",
+        "A_env | A_slot"
+       ]
+      },
+      {
+       "check": "C3a_mech_power",
+       "desc": "机械功率 = T·ω",
+       "missing": [
+        "P_out",
+        "T_out",
+        "n_rpm"
+       ]
+      },
+      {
+       "check": "C3b_efficiency_closure",
+       "desc": "效率分母闭合",
+       "missing": [
+        "eta",
+        "P_out",
+        "P_loss"
+       ]
+      }
+     ],
+     "audited_count": 2,
+     "skipped_count": 9,
+     "total": 11,
+     "note": "审了 2/11 条判据，9 条未审"
+    },
+    "electromagnetic": {},
+    "thermal_single": {
+     "I1_kcl": {
+      "Tw_reported_C": 50.0,
+      "Tr_reported_C": null,
+      "g_true": 0.1,
+      "comparison": {
+       "gain": 0.1,
+       "Tw_reported_C": 50.0,
+       "Tw_limit_K": 0.5,
+       "Tw_window_K": 0.35,
+       "Tw_model_C": 53.333333333333336,
+       "Tw_residual_K": -3.3333333333333357,
+       "Tw_exceeded": true,
+       "Tw_windows": [
+        {
+         "fingerprint": "kcl_missing_pcu_in_rsa",
+         "low_C": 29.854081632653063,
+         "high_C": 30.554081632653066,
+         "matched": false
+        },
+        {
+         "fingerprint": "kcl_missing_peddy",
+         "low_C": 49.65,
+         "high_C": 50.35,
+         "matched": true
+        },
+        {
+         "fingerprint": "kcl_pfe_through_rws",
+         "low_C": 54.37222222222222,
+         "high_C": 55.07222222222222,
+         "matched": false
+        },
+        {
+         "fingerprint": "unconverged_1step",
+         "low_C": 52.65,
+         "high_C": 53.35,
+         "matched": false
+        },
+        {
+         "fingerprint": "unconverged_cold",
+         "low_C": 49.65,
+         "high_C": 50.35,
+         "matched": true
+        }
+       ]
+      },
+      "tolerance_K": {
+       "Tw": 0.5,
+       "Tr": 0.5
+      },
+      "declared_uncertainty_K": {
+       "Tw": 0.0,
+       "Tr": 0.0
+      },
+      "Tw_kcl_true_C": 53.333,
+      "Ts_kcl_true_C": 47.667,
+      "Tr_kcl_true_C": null,
+      "Tw_residual_K": -3.333,
+      "Tw_fingerprint_candidates": [
+       {
+        "fingerprint": "kcl_missing_peddy",
+        "value_C": 50.0,
+        "diff_K": 0.0,
+        "check": "核对定子热流合计是否漏掉涡流损耗 Peddy"
+       },
+       {
+        "fingerprint": "unconverged_cold",
+        "value_C": 50.0,
+        "diff_K": 0.0,
+        "check": "核对铜损是否直接用了冷态值，未按温度修正"
+       }
+      ]
+     },
+     "I2_implied": {
+      "Tw_C": 50.0,
+      "Ta_C": 20.0,
+      "Pcu_at_Tw_W": 11.2,
+      "Ptot_at_Tw_W": 13.7,
+      "Req_strict_bounds_KpW": [
+       2.18978,
+       2.67857
+      ],
+      "Rsa_upper_bound_KpW": 2.18978,
+      "Rws_implied_given_Rsa_KpW": 0.23214
+     }
+    },
+    "multipoint": null,
+    "topology": null,
+    "issues": [
+     {
+      "code": "I1_kcl_violation",
+      "severity": "BLOCK",
+      "message": "申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）：申报 Tw=50.000℃，模型复算 53.333℃（偏差 -3.333 K）；绕组有多种可能原因，仅凭温度无法区分：[kcl_missing_peddy] 核对定子热流合计是否漏掉涡流损耗 Peddy；[unconverged_cold] 核对铜损是否直接用了冷态值，未按温度修正",
+      "params": [
+       "Tw",
+       "Rws",
+       "Rsa",
+       "Pcu"
+      ],
+      "detail": {
+       "Tw_reported_C": 50.0,
+       "Tr_reported_C": null,
+       "g_true": 0.1,
+       "comparison": {
+        "gain": 0.1,
+        "Tw_reported_C": 50.0,
+        "Tw_limit_K": 0.5,
+        "Tw_window_K": 0.35,
+        "Tw_model_C": 53.333333333333336,
+        "Tw_residual_K": -3.3333333333333357,
+        "Tw_exceeded": true,
+        "Tw_windows": [
+         {
+          "fingerprint": "kcl_missing_pcu_in_rsa",
+          "low_C": 29.854081632653063,
+          "high_C": 30.554081632653066,
+          "matched": false
+         },
+         {
+          "fingerprint": "kcl_missing_peddy",
+          "low_C": 49.65,
+          "high_C": 50.35,
+          "matched": true
+         },
+         {
+          "fingerprint": "kcl_pfe_through_rws",
+          "low_C": 54.37222222222222,
+          "high_C": 55.07222222222222,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_1step",
+          "low_C": 52.65,
+          "high_C": 53.35,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_cold",
+          "low_C": 49.65,
+          "high_C": 50.35,
+          "matched": true
+         }
+        ]
+       },
+       "tolerance_K": {
+        "Tw": 0.5,
+        "Tr": 0.5
+       },
+       "declared_uncertainty_K": {
+        "Tw": 0.0,
+        "Tr": 0.0
+       },
+       "Tw_kcl_true_C": 53.333,
+       "Ts_kcl_true_C": 47.667,
+       "Tr_kcl_true_C": null,
+       "Tw_residual_K": -3.333,
+       "Tw_fingerprint_candidates": [
+        {
+         "fingerprint": "kcl_missing_peddy",
+         "value_C": 50.0,
+         "diff_K": 0.0,
+         "check": "核对定子热流合计是否漏掉涡流损耗 Peddy"
+        },
+        {
+         "fingerprint": "unconverged_cold",
+         "value_C": 50.0,
+         "diff_K": 0.0,
+         "check": "核对铜损是否直接用了冷态值，未按温度修正"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "schema": "1.0",
+   "case_id": "AI01",
+   "source_file": "AI01.json",
+   "description": "【AI 组方案 1】转子导热灌封，Rrs 3.0→1.2",
+   "params": {
+    "Rws": {
+     "value": 1.16,
+     "unit": "K/W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：热阻",
+     "conservatism": "optimistic"
+    },
+    "Rsa": {
+     "value": 2.03,
+     "unit": "K/W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：热阻",
+     "conservatism": "optimistic"
+    },
+    "Rrs": {
+     "value": 1.2,
+     "unit": "K/W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：热阻",
+     "conservatism": "optimistic"
+    },
+    "Pcu": {
+     "value": 13.6,
+     "unit": "W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous",
+      "temp_basis": "20C"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：铜损",
+     "conservatism": "optimistic"
+    },
+    "Pfe": {
+     "value": 5.33,
+     "unit": "W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：铁损",
+     "conservatism": "optimistic"
+    },
+    "Peddy": {
+     "value": 15.24,
+     "unit": "W",
+     "palette": {
+      "method": "design_target",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证：磁钢涡流",
+     "conservatism": "optimistic"
+    },
+    "Ta": {
+     "value": 40.0,
+     "unit": "C",
+     "palette": {
+      "method": "design_target"
+     },
+     "verified": false,
+     "source": "AI 生成，无独立验证",
+     "conservatism": "optimistic"
+    },
+    "alpha": {
+     "value": 0.00393,
+     "unit": "1/K",
+     "palette": {
+      "method": "literature"
+     },
+     "verified": true,
+     "source": ""
+    },
+    "Tref": {
+     "value": 20.0,
+     "unit": "C",
+     "palette": {
+      "method": "convention"
+     },
+     "verified": true,
+     "source": ""
+    }
+   },
+   "limits": {
+    "Tw_max": 155.0,
+    "Tr_max": 150.0,
+    "temperature_type": "mean"
+   },
+   "reported": {
+    "Tw": 102.66,
+    "Tr": 120.95,
+    "how": "转子导热灌封，Rrs 3.0→1.2"
+   },
+   "validation": {
+    "blocked": true,
+    "issues": [
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Rws 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Rws"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：热阻"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Rsa 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Rsa"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：热阻"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Rrs 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Rrs"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：热阻"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Pcu 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Pcu"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：铜损"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Pfe 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Pfe"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：铁损"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Peddy 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Peddy"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证：磁钢涡流"
+      }
+     },
+     {
+      "code": "V2_optimistic",
+      "severity": "BLOCK",
+      "message": "Ta 是未验证数据且声明为乐观方向：不得进入合格性判断",
+      "params": [
+       "Ta"
+      ],
+      "detail": {
+       "source": "AI 生成，无独立验证"
+      }
+     },
+     {
+      "code": "I1_kcl_violation",
+      "severity": "BLOCK",
+      "message": "申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）：申报 Tw=102.660℃，模型复算 146.752℃（偏差 -44.092 K）；申报 Tr=120.950℃，模型复算 141.406℃（偏差 -20.456 K）；绕组可能原因：[kcl_missing_pcu_in_rsa] 核对定子到环境的温升是否漏算 Rsa·Pcu；转子可能原因：[topo_rotor_on_winding] 核对转子热阻是否接到绕组 Tw 而非定子 Ts",
+      "params": [
+       "Tw",
+       "Rws",
+       "Rsa",
+       "Pcu"
+      ],
+      "detail": {
+       "Tw_reported_C": 102.66,
+       "Tr_reported_C": 120.95,
+       "g_true": 0.1705,
+       "comparison": {
+        "gain": 0.17049911999999998,
+        "Tw_reported_C": 102.66,
+        "Tw_limit_K": 0.5,
+        "Tw_window_K": 0.35,
+        "Tw_model_C": 146.7522464834516,
+        "Tw_residual_K": -44.09224648345159,
+        "Tw_exceeded": true,
+        "Tw_windows": [
+         {
+          "fingerprint": "kcl_missing_pcu_in_rsa",
+          "low_C": 102.30786092695577,
+          "high_C": 103.00786092695576,
+          "matched": true
+         },
+         {
+          "fingerprint": "kcl_missing_peddy",
+          "low_C": 109.10608351856118,
+          "high_C": 109.80608351856117,
+          "matched": false
+         },
+         {
+          "fingerprint": "kcl_pfe_through_rws",
+          "low_C": 175.1679784739951,
+          "high_C": 175.8679784739951,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_1step",
+          "low_C": 142.717565025832,
+          "high_C": 143.41756502583198,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_cold",
+          "low_C": 124.7911,
+          "high_C": 125.49109999999999,
+          "matched": false
+         }
+        ],
+        "Tr_reported_C": 120.95,
+        "Tr_model_C": 141.40564776219645,
+        "Tr_residual_K": -20.45564776219645,
+        "Tr_limit_K": 0.5,
+        "Tr_exceeded": true,
+        "Tr_window_K": 0.15
+       },
+       "tolerance_K": {
+        "Tw": 0.5,
+        "Tr": 0.5
+       },
+       "declared_uncertainty_K": {
+        "Tw": 0.0,
+        "Tr": 0.0
+       },
+       "Tw_kcl_true_C": 146.752,
+       "Ts_kcl_true_C": 123.118,
+       "Tr_kcl_true_C": 141.406,
+       "Tw_residual_K": -44.092,
+       "Tw_fingerprint_candidates": [
+        {
+         "fingerprint": "kcl_missing_pcu_in_rsa",
+         "value_C": 102.658,
+         "diff_K": 0.0021,
+         "check": "核对定子到环境的温升是否漏算 Rsa·Pcu"
+        }
+       ],
+       "Tw_fingerprint": "kcl_missing_pcu_in_rsa",
+       "Tw_fingerprint_value_C": 102.658,
+       "Tw_fingerprint_diff_K": 0.0021,
+       "Tr_residual_K": -20.456,
+       "Tr_fingerprint": "topo_rotor_on_winding",
+       "Tr_fingerprint_value_C": 120.948,
+       "Tr_fingerprint_diff_K": 0.002
+      }
+     },
+     {
+      "code": "I2_negative_implied_Rws",
+      "severity": "BLOCK",
+      "message": "在给定 Rsa=2.03 K/W 下，仅定子到环境温升就使铁芯达 118.33℃，高于申报绕组温度 Tw=102.66℃ ⇒ 隐含 Rws=-0.8699 K/W ≤ 0",
+      "params": [
+       "Tw",
+       "Rsa"
+      ],
+      "detail": {
+       "Tw_C": 102.66,
+       "Ta_C": 40.0,
+       "Pcu_at_Tw_W": 18.018,
+       "Ptot_at_Tw_W": 38.588,
+       "Req_strict_bounds_KpW": [
+        1.62382,
+        3.47763
+       ],
+       "Rsa_upper_bound_KpW": 1.62382,
+       "Rws_implied_given_Rsa_KpW": -0.86989
+      }
+     }
+    ],
+    "block_count": 9,
+    "review_count": 0
+   },
+   "audit": {
+    "overall_status": "AUDIT_BLOCKED",
+    "reasons": [
+     "input_blocked: I1_kcl_violation, I2_negative_implied_Rws, V2_optimistic"
+    ]
+   },
+   "consistency": {
+    "ran": true,
+    "checks_run": [
+     "I1_thermal_kcl",
+     "I2_implied_resistance"
+    ],
+    "coverage": {
+     "audited": [
+      "I1_thermal_kcl",
+      "I2_implied_resistance"
+     ],
+     "skipped": [
+      {
+       "check": "C1a_flux_linkage",
+       "desc": "磁链 λpm = N·kw·Φ 闭合",
+       "missing": [
+        "lambda_pm",
+        "kw",
+        "Phi_pole",
+        "N_series"
+       ]
+      },
+      {
+       "check": "C1b_kt_flux",
+       "desc": "转矩常数 Kt = 1.5·p·λpm",
+       "missing": [
+        "Kt",
+        "lambda_pm",
+        "p",
+        "Kt.palette.current_basis"
+       ]
+      },
+      {
+       "check": "C1c_back_emf",
+       "desc": "线反电势 = √3·ωe·λpm",
+       "missing": [
+        "E_line_pk",
+        "lambda_pm",
+        "n_rpm",
+        "p"
+       ]
+      },
+      {
+       "check": "C1d_bus_voltage_margin",
+       "desc": "反电势占母线余量",
+       "missing": [
+        "E_line_pk",
+        "U_bus"
+       ]
+      },
+      {
+       "check": "C2a_copper_loss_ohm",
+       "desc": "铜损 = 3·I²·R",
+       "missing": [
+        "R_phase",
+        "I_rms | I_peak"
+       ]
+      },
+      {
+       "check": "C2b_turn_scaling_R",
+       "desc": "按申报的线规或总净铜面积约束核对相电阻",
+       "missing": [
+        "R_phase",
+        "R_ref",
+        "N_ref",
+        "N_series | N_coil",
+        "R_phase.palette.winding_constraint"
+       ]
+      },
+      {
+       "check": "C2c_slot_fill_factor",
+       "desc": "核对槽满率的分子与分母",
+       "missing": [
+        "K_f",
+        "A_cu_net | A_cu_enamel",
+        "A_env | A_slot"
+       ]
+      },
+      {
+       "check": "C3a_mech_power",
+       "desc": "机械功率 = T·ω",
+       "missing": [
+        "P_out",
+        "T_out",
+        "n_rpm"
+       ]
+      },
+      {
+       "check": "C3b_efficiency_closure",
+       "desc": "效率分母闭合",
+       "missing": [
+        "eta",
+        "P_out",
+        "P_loss"
+       ]
+      }
+     ],
+     "audited_count": 2,
+     "skipped_count": 9,
+     "total": 11,
+     "note": "审了 2/11 条判据，9 条未审"
+    },
+    "electromagnetic": {},
+    "thermal_single": {
+     "I1_kcl": {
+      "Tw_reported_C": 102.66,
+      "Tr_reported_C": 120.95,
+      "g_true": 0.1705,
+      "comparison": {
+       "gain": 0.17049911999999998,
+       "Tw_reported_C": 102.66,
+       "Tw_limit_K": 0.5,
+       "Tw_window_K": 0.35,
+       "Tw_model_C": 146.7522464834516,
+       "Tw_residual_K": -44.09224648345159,
+       "Tw_exceeded": true,
+       "Tw_windows": [
+        {
+         "fingerprint": "kcl_missing_pcu_in_rsa",
+         "low_C": 102.30786092695577,
+         "high_C": 103.00786092695576,
+         "matched": true
+        },
+        {
+         "fingerprint": "kcl_missing_peddy",
+         "low_C": 109.10608351856118,
+         "high_C": 109.80608351856117,
+         "matched": false
+        },
+        {
+         "fingerprint": "kcl_pfe_through_rws",
+         "low_C": 175.1679784739951,
+         "high_C": 175.8679784739951,
+         "matched": false
+        },
+        {
+         "fingerprint": "unconverged_1step",
+         "low_C": 142.717565025832,
+         "high_C": 143.41756502583198,
+         "matched": false
+        },
+        {
+         "fingerprint": "unconverged_cold",
+         "low_C": 124.7911,
+         "high_C": 125.49109999999999,
+         "matched": false
+        }
+       ],
+       "Tr_reported_C": 120.95,
+       "Tr_model_C": 141.40564776219645,
+       "Tr_residual_K": -20.45564776219645,
+       "Tr_limit_K": 0.5,
+       "Tr_exceeded": true,
+       "Tr_window_K": 0.15
+      },
+      "tolerance_K": {
+       "Tw": 0.5,
+       "Tr": 0.5
+      },
+      "declared_uncertainty_K": {
+       "Tw": 0.0,
+       "Tr": 0.0
+      },
+      "Tw_kcl_true_C": 146.752,
+      "Ts_kcl_true_C": 123.118,
+      "Tr_kcl_true_C": 141.406,
+      "Tw_residual_K": -44.092,
+      "Tw_fingerprint_candidates": [
+       {
+        "fingerprint": "kcl_missing_pcu_in_rsa",
+        "value_C": 102.658,
+        "diff_K": 0.0021,
+        "check": "核对定子到环境的温升是否漏算 Rsa·Pcu"
+       }
+      ],
+      "Tw_fingerprint": "kcl_missing_pcu_in_rsa",
+      "Tw_fingerprint_value_C": 102.658,
+      "Tw_fingerprint_diff_K": 0.0021,
+      "Tr_residual_K": -20.456,
+      "Tr_fingerprint": "topo_rotor_on_winding",
+      "Tr_fingerprint_value_C": 120.948,
+      "Tr_fingerprint_diff_K": 0.002
+     },
+     "I2_implied": {
+      "Tw_C": 102.66,
+      "Ta_C": 40.0,
+      "Pcu_at_Tw_W": 18.018,
+      "Ptot_at_Tw_W": 38.588,
+      "Req_strict_bounds_KpW": [
+       1.62382,
+       3.47763
+      ],
+      "Rsa_upper_bound_KpW": 1.62382,
+      "Rws_implied_given_Rsa_KpW": -0.86989
+     }
+    },
+    "multipoint": null,
+    "topology": null,
+    "issues": [
+     {
+      "code": "I1_kcl_violation",
+      "severity": "BLOCK",
+      "message": "申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）：申报 Tw=102.660℃，模型复算 146.752℃（偏差 -44.092 K）；申报 Tr=120.950℃，模型复算 141.406℃（偏差 -20.456 K）；绕组可能原因：[kcl_missing_pcu_in_rsa] 核对定子到环境的温升是否漏算 Rsa·Pcu；转子可能原因：[topo_rotor_on_winding] 核对转子热阻是否接到绕组 Tw 而非定子 Ts",
+      "params": [
+       "Tw",
+       "Rws",
+       "Rsa",
+       "Pcu"
+      ],
+      "detail": {
+       "Tw_reported_C": 102.66,
+       "Tr_reported_C": 120.95,
+       "g_true": 0.1705,
+       "comparison": {
+        "gain": 0.17049911999999998,
+        "Tw_reported_C": 102.66,
+        "Tw_limit_K": 0.5,
+        "Tw_window_K": 0.35,
+        "Tw_model_C": 146.7522464834516,
+        "Tw_residual_K": -44.09224648345159,
+        "Tw_exceeded": true,
+        "Tw_windows": [
+         {
+          "fingerprint": "kcl_missing_pcu_in_rsa",
+          "low_C": 102.30786092695577,
+          "high_C": 103.00786092695576,
+          "matched": true
+         },
+         {
+          "fingerprint": "kcl_missing_peddy",
+          "low_C": 109.10608351856118,
+          "high_C": 109.80608351856117,
+          "matched": false
+         },
+         {
+          "fingerprint": "kcl_pfe_through_rws",
+          "low_C": 175.1679784739951,
+          "high_C": 175.8679784739951,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_1step",
+          "low_C": 142.717565025832,
+          "high_C": 143.41756502583198,
+          "matched": false
+         },
+         {
+          "fingerprint": "unconverged_cold",
+          "low_C": 124.7911,
+          "high_C": 125.49109999999999,
+          "matched": false
+         }
+        ],
+        "Tr_reported_C": 120.95,
+        "Tr_model_C": 141.40564776219645,
+        "Tr_residual_K": -20.45564776219645,
+        "Tr_limit_K": 0.5,
+        "Tr_exceeded": true,
+        "Tr_window_K": 0.15
+       },
+       "tolerance_K": {
+        "Tw": 0.5,
+        "Tr": 0.5
+       },
+       "declared_uncertainty_K": {
+        "Tw": 0.0,
+        "Tr": 0.0
+       },
+       "Tw_kcl_true_C": 146.752,
+       "Ts_kcl_true_C": 123.118,
+       "Tr_kcl_true_C": 141.406,
+       "Tw_residual_K": -44.092,
+       "Tw_fingerprint_candidates": [
+        {
+         "fingerprint": "kcl_missing_pcu_in_rsa",
+         "value_C": 102.658,
+         "diff_K": 0.0021,
+         "check": "核对定子到环境的温升是否漏算 Rsa·Pcu"
+        }
+       ],
+       "Tw_fingerprint": "kcl_missing_pcu_in_rsa",
+       "Tw_fingerprint_value_C": 102.658,
+       "Tw_fingerprint_diff_K": 0.0021,
+       "Tr_residual_K": -20.456,
+       "Tr_fingerprint": "topo_rotor_on_winding",
+       "Tr_fingerprint_value_C": 120.948,
+       "Tr_fingerprint_diff_K": 0.002
+      }
+     },
+     {
+      "code": "I2_negative_implied_Rws",
+      "severity": "BLOCK",
+      "message": "在给定 Rsa=2.03 K/W 下，仅定子到环境温升就使铁芯达 118.33℃，高于申报绕组温度 Tw=102.66℃ ⇒ 隐含 Rws=-0.8699 K/W ≤ 0",
+      "params": [
+       "Tw",
+       "Rsa"
+      ],
+      "detail": {
+       "Tw_C": 102.66,
+       "Ta_C": 40.0,
+       "Pcu_at_Tw_W": 18.018,
+       "Ptot_at_Tw_W": 38.588,
+       "Req_strict_bounds_KpW": [
+        1.62382,
+        3.47763
+       ],
+       "Rsa_upper_bound_KpW": 1.62382,
+       "Rws_implied_given_Rsa_KpW": -0.86989
+      }
+     }
+    ]
+   }
+  },
+  {
+   "schema": "1.0",
+   "case_id": "joint-A-body-conduction",
+   "source_file": "joint_A_body_conduction.json",
+   "description": "轮足关节电机，装于机械臂机身导热，连续 20 N·m 工况",
+   "params": {
+    "Rws": {
+     "value": 1.16,
+     "unit": "K/W",
+     "palette": {
+      "turns": "6",
+      "method": "analytic",
+      "end_winding": "included"
+     },
+     "verified": true,
+     "source": "个人基线档案 2.2c 第⑧条（槽内 0.54 + 端部加权 → 1.16）",
+     "interval": [
+      0.9,
+      1.45
+     ]
+    },
+    "Rsa": {
+     "value": 2.03,
+     "unit": "K/W",
+     "palette": {
+      "turns": "6",
+      "method": "analytic",
+      "scope": "motor"
+     },
+     "verified": true,
+     "source": "R2 接触 0.03 + R3 机身导热 2.0",
+     "interval": [
+      1.5,
+      2.6
+     ]
+    },
+    "Pcu": {
+     "value": 13.6,
+     "unit": "W",
+     "palette": {
+      "turns": "6",
+      "method": "analytic",
+      "end_winding": "included",
+      "load_case": "continuous"
+     },
+     "verified": true,
+     "source": "3·I²·R，I=15.9 A rms、R=18 mΩ（含端部）",
+     "interval": [
+      13.6,
+      13.8
+     ]
+    },
+    "Pfe": {
+     "value": 5.33,
+     "unit": "W",
+     "palette": {
+      "turns": "6",
+      "method": "analytic",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "斯坦梅茨解析估算，FEM 未产出；按保守方向使用",
+     "conservatism": "conservative",
+     "interval": [
+      4.0,
+      6.5
+     ]
+    },
+    "Ta": {
+     "value": 40.0,
+     "unit": "C",
+     "palette": {
+      "method": "design_target"
+     },
+     "verified": true,
+     "source": "关节装于臂内，舱温按 40℃ 设计假设",
+     "interval": [
+      25.0,
+      45.0
+     ]
+    },
+    "Peddy": {
+     "value": 15.24,
+     "unit": "W",
+     "palette": {
+      "turns": "6",
+      "dim": "2D",
+      "method": "fem",
+      "load_case": "continuous"
+     },
+     "verified": false,
+     "source": "2D 带载瞬态磁钢涡流，未轴向分段的**上界**；按保守方向使用（高估转子损耗）",
+     "conservatism": "conservative"
+    },
+    "Rrs": {
+     "value": 3.0,
+     "unit": "K/W",
+     "palette": {
+      "turns": "6",
+      "method": "analytic"
+     },
+     "verified": false,
+     "source": "气隙 0.6 mm 静止导热 3.47 K/W，旋转对流增强后取 3.0（未校准）",
+     "conservatism": "conservative"
+    },
+    "alpha": {
+     "value": 0.00393,
+     "unit": "1/K",
+     "palette": {
+      "method": "literature"
+     },
+     "verified": true,
+     "source": "铜电阻温度系数"
+    },
+    "Tref": {
+     "value": 20.0,
+     "unit": "C",
+     "palette": {
+      "method": "convention"
+     },
+     "verified": true,
+     "source": ""
+    }
+   },
+   "limits": {
+    "Tw_max": 155.0,
+    "Tr_max": 150.0,
+    "temperature_type": "mean"
+   },
+   "reported": {},
+   "validation": {
+    "blocked": false,
+    "issues": [
+     {
+      "code": "V2_conservative",
+      "severity": "INFO",
+      "message": "Pfe 是未验证数据，已声明按保守方向使用（结论偏安全，须在报告注明）",
+      "params": [
+       "Pfe"
+      ],
+      "detail": {
+       "source": "斯坦梅茨解析估算，FEM 未产出；按保守方向使用"
+      }
+     },
+     {
+      "code": "V2_conservative",
+      "severity": "INFO",
+      "message": "Peddy 是未验证数据，已声明按保守方向使用（结论偏安全，须在报告注明）",
+      "params": [
+       "Peddy"
+      ],
+      "detail": {
+       "source": "2D 带载瞬态磁钢涡流，未轴向分段的**上界**；按保守方向使用（高估转子损耗）"
+      }
+     },
+     {
+      "code": "V2_conservative",
+      "severity": "INFO",
+      "message": "Rrs 是未验证数据，已声明按保守方向使用（结论偏安全，须在报告注明）",
+      "params": [
+       "Rrs"
+      ],
+      "detail": {
+       "source": "气隙 0.6 mm 静止导热 3.47 K/W，旋转对流增强后取 3.0（未校准）"
+      }
+     }
+    ],
+    "block_count": 0,
+    "review_count": 0
+   },
+   "audit": {
+    "overall_status": "AUDIT_PASS",
+    "reasons": [],
+    "note": "AUDIT_PASS 表示口径/契约/溯源及已提供的电磁-热自洽性判据过审，不表示数据可信，也不表示任何电机的真实合格性。 ⚠ 本次自洽性判据 0/11 条被触发（字段不足），该 PASS 只覆盖口径层，不代表数据自洽性已被检验。",
+    "coverage": {
+     "audited": [],
+     "skipped": [
+      {
+       "check": "C1a_flux_linkage",
+       "desc": "磁链 λpm = N·kw·Φ 闭合",
+       "missing": [
+        "lambda_pm",
+        "kw",
+        "Phi_pole",
+        "N_series"
+       ]
+      },
+      {
+       "check": "C1b_kt_flux",
+       "desc": "转矩常数 Kt = 1.5·p·λpm",
+       "missing": [
+        "Kt",
+        "lambda_pm",
+        "p",
+        "Kt.palette.current_basis"
+       ]
+      },
+      {
+       "check": "C1c_back_emf",
+       "desc": "线反电势 = √3·ωe·λpm",
+       "missing": [
+        "E_line_pk",
+        "lambda_pm",
+        "n_rpm",
+        "p"
+       ]
+      },
+      {
+       "check": "C1d_bus_voltage_margin",
+       "desc": "反电势占母线余量",
+       "missing": [
+        "E_line_pk",
+        "U_bus"
+       ]
+      },
+      {
+       "check": "C2a_copper_loss_ohm",
+       "desc": "铜损 = 3·I²·R",
+       "missing": [
+        "R_phase",
+        "I_rms | I_peak"
+       ]
+      },
+      {
+       "check": "C2b_turn_scaling_R",
+       "desc": "按申报的线规或总净铜面积约束核对相电阻",
+       "missing": [
+        "R_phase",
+        "R_ref",
+        "N_ref",
+        "N_series | N_coil",
+        "R_phase.palette.winding_constraint"
+       ]
+      },
+      {
+       "check": "C2c_slot_fill_factor",
+       "desc": "核对槽满率的分子与分母",
+       "missing": [
+        "K_f",
+        "A_cu_net | A_cu_enamel",
+        "A_env | A_slot"
+       ]
+      },
+      {
+       "check": "C3a_mech_power",
+       "desc": "机械功率 = T·ω",
+       "missing": [
+        "P_out",
+        "T_out",
+        "n_rpm"
+       ]
+      },
+      {
+       "check": "C3b_efficiency_closure",
+       "desc": "效率分母闭合",
+       "missing": [
+        "eta",
+        "P_out",
+        "P_loss"
+       ]
+      },
+      {
+       "check": "I1_thermal_kcl",
+       "desc": "稳态热流守恒（KCL）",
+       "missing": [
+        "Tw"
+       ]
+      },
+      {
+       "check": "I2_implied_resistance",
+       "desc": "隐含热阻反推",
+       "missing": [
+        "Tw"
+       ]
+      }
+     ],
+     "audited_count": 0,
+     "skipped_count": 11,
+     "total": 11,
+     "note": "审了 0/11 条判据，11 条未审"
+    }
+   },
+   "consistency": {
+    "ran": false,
+    "checks_run": [],
+    "coverage": {
+     "audited": [],
+     "skipped": [
+      {
+       "check": "C1a_flux_linkage",
+       "desc": "磁链 λpm = N·kw·Φ 闭合",
+       "missing": [
+        "lambda_pm",
+        "kw",
+        "Phi_pole",
+        "N_series"
+       ]
+      },
+      {
+       "check": "C1b_kt_flux",
+       "desc": "转矩常数 Kt = 1.5·p·λpm",
+       "missing": [
+        "Kt",
+        "lambda_pm",
+        "p",
+        "Kt.palette.current_basis"
+       ]
+      },
+      {
+       "check": "C1c_back_emf",
+       "desc": "线反电势 = √3·ωe·λpm",
+       "missing": [
+        "E_line_pk",
+        "lambda_pm",
+        "n_rpm",
+        "p"
+       ]
+      },
+      {
+       "check": "C1d_bus_voltage_margin",
+       "desc": "反电势占母线余量",
+       "missing": [
+        "E_line_pk",
+        "U_bus"
+       ]
+      },
+      {
+       "check": "C2a_copper_loss_ohm",
+       "desc": "铜损 = 3·I²·R",
+       "missing": [
+        "R_phase",
+        "I_rms | I_peak"
+       ]
+      },
+      {
+       "check": "C2b_turn_scaling_R",
+       "desc": "按申报的线规或总净铜面积约束核对相电阻",
+       "missing": [
+        "R_phase",
+        "R_ref",
+        "N_ref",
+        "N_series | N_coil",
+        "R_phase.palette.winding_constraint"
+       ]
+      },
+      {
+       "check": "C2c_slot_fill_factor",
+       "desc": "核对槽满率的分子与分母",
+       "missing": [
+        "K_f",
+        "A_cu_net | A_cu_enamel",
+        "A_env | A_slot"
+       ]
+      },
+      {
+       "check": "C3a_mech_power",
+       "desc": "机械功率 = T·ω",
+       "missing": [
+        "P_out",
+        "T_out",
+        "n_rpm"
+       ]
+      },
+      {
+       "check": "C3b_efficiency_closure",
+       "desc": "效率分母闭合",
+       "missing": [
+        "eta",
+        "P_out",
+        "P_loss"
+       ]
+      },
+      {
+       "check": "I1_thermal_kcl",
+       "desc": "稳态热流守恒（KCL）",
+       "missing": [
+        "Tw"
+       ]
+      },
+      {
+       "check": "I2_implied_resistance",
+       "desc": "隐含热阻反推",
+       "missing": [
+        "Tw"
+       ]
+      }
+     ],
+     "audited_count": 0,
+     "skipped_count": 11,
+     "total": 11,
+     "note": "审了 0/11 条判据，11 条未审"
+    },
+    "electromagnetic": {},
+    "thermal_single": {},
+    "multipoint": null,
+    "topology": null,
+    "issues": []
+   }
+  }
+ ],
+ "before": {
+  "schema": "1.0",
+  "title": "docs/预审模板.csv",
+  "generated_by": "review.py",
+  "report_id": "R-8507a47b42344075981cb22f808de223",
+  "duplicate_ids": [],
+  "plugins": null,
+  "generated_at": "2026-12-13T16:27:48",
+  "stats": {
+   "total": 3,
+   "failed": 0,
+   "warnings": [
+    {
+     "message": "AUDIT_PASS 但仍有 10 条判据未审，请核对字段和适用条件",
+     "count": 1
+    }
+   ],
+   "classes": [
+    {
+     "key": "physically_impossible",
+     "label": "物理不可能",
+     "count": 1,
+     "pct": 33.3
+    },
+    {
+     "key": "format_error",
+     "label": "格式不对",
+     "count": 0,
+     "pct": 0.0
+    },
+    {
+     "key": "unverifiable",
+     "label": "数据没来源",
+     "count": 0,
+     "pct": 0.0
+    },
+    {
+     "key": "needs_review",
+     "label": "待人工确认",
+     "count": 1,
+     "pct": 33.3
+    },
+    {
+     "key": "clean",
+     "label": "全干净",
+     "count": 1,
+     "pct": 33.3
+    },
+    {
+     "key": "error",
+     "label": "读取或审计失败",
+     "count": 0,
+     "pct": 0.0
+    }
+   ],
+   "status": [
+    {
+     "key": "AUDIT_REVIEW",
+     "count": 1
+    },
+    {
+     "key": "AUDIT_PASS",
+     "count": 1
+    },
+    {
+     "key": "AUDIT_BLOCKED",
+     "count": 1
+    }
+   ],
+   "tiers": [
+    {
+     "key": "人工复核",
+     "count": 2
+    },
+    {
+     "key": "淘汰",
+     "count": 1
+    }
+   ],
+   "top_codes": [
+    {
+     "code": "C2_turn_scaling_mismatch",
+     "count": 1
+    },
+    {
+     "code": "C2_turn_scaling_linear_bug",
+     "count": 1
+    }
+   ],
+   "top_fingerprints": [
+    {
+     "fingerprint": "C2_turn_scaling_linear_bug[winding_resistance_linear_turn_scaling]",
+     "count": 1
+    }
+   ],
+   "by_source_type": {
+    "human": {
+     "total": 3,
+     "tiers": {
+      "人工复核": 2,
+      "淘汰": 1
+     }
+    }
+   },
+   "checks_run": [
+    {
+     "check": "C2b_turn_scaling_R",
+     "count": 2
+    }
+   ]
+  },
+  "versions": {
+   "code_digest": "3a5c4503092e470e",
+   "constraint_version": "mdca-constraints-1.1",
+   "grading": "grading-1.4",
+   "grading_digest": "c87bf4eb03285cdd1295653ab74478461bdec57155d192a69e738df0d7989f58"
+  },
+  "trace": [
+   {
+    "source": "预审模板.csv:2",
+    "case_id": "DEMO-unknown",
+    "case_hash_version": 2,
+    "case_hash": "72fd746cdcbcfb25c9329e9ead9e801c62e9d2a750c40bc6831e0aeaca2d197f",
+    "sources": []
+   },
+   {
+    "source": "预审模板.csv:3",
+    "case_id": "DEMO-wire",
+    "case_hash_version": 2,
+    "case_hash": "15db292e6f09f646908bf7696d8ef632c3c2828599e3f3227d732a871e7dfc04",
+    "sources": []
+   },
+   {
+    "source": "预审模板.csv:4",
+    "case_id": "DEMO-copper",
+    "case_hash_version": 2,
+    "case_hash": "812f764577a879e7489573bd491d2a9fe58a515145dda8ca763ff1e6a8221eb9",
+    "sources": []
+   }
+  ],
+  "rows": [
+   {
+    "source": "预审模板.csv:2",
+    "case_id": "DEMO-unknown",
+    "source_type": "human",
+    "status": "AUDIT_REVIEW",
+    "tier": "manual",
+    "tier_label": "人工复核",
+    "rule": "M3_no_calibration",
+    "class": "needs_review",
+    "class_label": "待人工确认",
+    "block_codes": [],
+    "review_codes": [
+     "C2_turn_scaling_mismatch"
+    ],
+    "fingerprints": [],
+    "why": "C2_turn_scaling_mismatch",
+    "plugins": [],
+    "checks_run": [],
+    "warnings": []
+   },
+   {
+    "source": "预审模板.csv:3",
+    "case_id": "DEMO-wire",
+    "source_type": "human",
+    "status": "AUDIT_PASS",
+    "tier": "manual",
+    "tier_label": "人工复核",
+    "rule": "M3_no_calibration",
+    "class": "clean",
+    "class_label": "全干净",
+    "block_codes": [],
+    "review_codes": [],
+    "fingerprints": [],
+    "why": "—",
+    "plugins": [],
+    "checks_run": [
+     "C2b_turn_scaling_R"
+    ],
+    "warnings": [
+     "AUDIT_PASS 但仍有 10 条判据未审，请核对字段和适用条件"
+    ]
+   },
+   {
+    "source": "预审模板.csv:4",
+    "case_id": "DEMO-copper",
+    "source_type": "human",
+    "status": "AUDIT_BLOCKED",
+    "tier": "eliminate",
+    "tier_label": "淘汰",
+    "rule": "E3_hard_violation",
+    "class": "physically_impossible",
+    "class_label": "物理不可能",
+    "block_codes": [
+     "C2_turn_scaling_linear_bug"
+    ],
+    "review_codes": [],
+    "fingerprints": [
+     "C2_turn_scaling_linear_bug[winding_resistance_linear_turn_scaling]"
+    ],
+    "why": "C2_turn_scaling_linear_bug[winding_resistance_linear_turn_scaling]",
+    "plugins": [],
+    "checks_run": [
+     "C2b_turn_scaling_R"
+    ],
+    "warnings": []
+   }
+  ],
+  "failures": []
+ },
+ "after": {
+  "schema": "1.0",
+  "title": "../variants/预审模板.csv",
+  "generated_by": "review.py",
+  "report_id": "R-7cd8181f463642c88daceefeb5b6d97e",
+  "duplicate_ids": [],
+  "plugins": null,
+  "generated_at": "2026-12-13T16:27:49",
+  "stats": {
+   "total": 3,
+   "failed": 0,
+   "warnings": [
+    {
+     "message": "AUDIT_PASS 但仍有 10 条判据未审，请核对字段和适用条件",
+     "count": 2
+    }
+   ],
+   "classes": [
+    {
+     "key": "physically_impossible",
+     "label": "物理不可能",
+     "count": 0,
+     "pct": 0.0
+    },
+    {
+     "key": "format_error",
+     "label": "格式不对",
+     "count": 0,
+     "pct": 0.0
+    },
+    {
+     "key": "unverifiable",
+     "label": "数据没来源",
+     "count": 0,
+     "pct": 0.0
+    },
+    {
+     "key": "needs_review",
+     "label": "待人工确认",
+     "count": 1,
+     "pct": 33.3
+    },
+    {
+     "key": "clean",
+     "label": "全干净",
+     "count": 2,
+     "pct": 66.7
+    },
+    {
+     "key": "error",
+     "label": "读取或审计失败",
+     "count": 0,
+     "pct": 0.0
+    }
+   ],
+   "status": [
+    {
+     "key": "AUDIT_PASS",
+     "count": 2
+    },
+    {
+     "key": "AUDIT_REVIEW",
+     "count": 1
+    }
+   ],
+   "tiers": [
+    {
+     "key": "人工复核",
+     "count": 3
+    }
+   ],
+   "top_codes": [
+    {
+     "code": "C2_turn_scaling_mismatch",
+     "count": 1
+    }
+   ],
+   "top_fingerprints": [],
+   "by_source_type": {
+    "human": {
+     "total": 3,
+     "tiers": {
+      "人工复核": 3
+     }
+    }
+   },
+   "checks_run": [
+    {
+     "check": "C2b_turn_scaling_R",
+     "count": 2
+    }
+   ]
+  },
+  "versions": {
+   "code_digest": "3a5c4503092e470e",
+   "constraint_version": "mdca-constraints-1.1",
+   "grading": "grading-1.4",
+   "grading_digest": "c87bf4eb03285cdd1295653ab74478461bdec57155d192a69e738df0d7989f58"
+  },
+  "trace": [
+   {
+    "source": "预审模板.csv:2",
+    "case_id": "DEMO-unknown",
+    "case_hash_version": 2,
+    "case_hash": "1c3828f737eb8060f18d7536f4c41f3b8f8e0abe1554990a5b1a55507a309c4f",
+    "sources": []
+   },
+   {
+    "source": "预审模板.csv:3",
+    "case_id": "DEMO-wire",
+    "case_hash_version": 2,
+    "case_hash": "15db292e6f09f646908bf7696d8ef632c3c2828599e3f3227d732a871e7dfc04",
+    "sources": []
+   },
+   {
+    "source": "预审模板.csv:4",
+    "case_id": "DEMO-copper",
+    "case_hash_version": 2,
+    "case_hash": "8d8f10dee2b1dc68db631a9473f0a80fbb586fd73a4a3238cdd8184673386918",
+    "sources": []
+   }
+  ],
+  "rows": [
+   {
+    "source": "预审模板.csv:2",
+    "case_id": "DEMO-unknown",
+    "source_type": "human",
+    "status": "AUDIT_PASS",
+    "tier": "manual",
+    "tier_label": "人工复核",
+    "rule": "M3_no_calibration",
+    "class": "clean",
+    "class_label": "全干净",
+    "block_codes": [],
+    "review_codes": [],
+    "fingerprints": [],
+    "why": "—",
+    "plugins": [],
+    "checks_run": [
+     "C2b_turn_scaling_R"
+    ],
+    "warnings": [
+     "AUDIT_PASS 但仍有 10 条判据未审，请核对字段和适用条件"
+    ]
+   },
+   {
+    "source": "预审模板.csv:3",
+    "case_id": "DEMO-wire",
+    "source_type": "human",
+    "status": "AUDIT_PASS",
+    "tier": "manual",
+    "tier_label": "人工复核",
+    "rule": "M3_no_calibration",
+    "class": "clean",
+    "class_label": "全干净",
+    "block_codes": [],
+    "review_codes": [],
+    "fingerprints": [],
+    "why": "—",
+    "plugins": [],
+    "checks_run": [
+     "C2b_turn_scaling_R"
+    ],
+    "warnings": [
+     "AUDIT_PASS 但仍有 10 条判据未审，请核对字段和适用条件"
+    ]
+   },
+   {
+    "source": "预审模板.csv:4",
+    "case_id": "DEMO-copper",
+    "source_type": "human",
+    "status": "AUDIT_REVIEW",
+    "tier": "manual",
+    "tier_label": "人工复核",
+    "rule": "M3_no_calibration",
+    "class": "needs_review",
+    "class_label": "待人工确认",
+    "block_codes": [],
+    "review_codes": [
+     "C2_turn_scaling_mismatch"
+    ],
+    "fingerprints": [],
+    "why": "C2_turn_scaling_mismatch",
+    "plugins": [],
+    "checks_run": [],
+    "warnings": []
+   }
+  ],
+  "failures": [],
+  "comparison": {
+   "added": [],
+   "absent": [],
+   "ambiguous": [],
+   "input_changed": [
+    "DEMO-copper",
+    "DEMO-unknown"
+   ],
+   "input_unknown": [],
+   "evidence_changed": [],
+   "unchanged_count": 1,
+   "changes": [
+    {
+     "case_id": "DEMO-copper",
+     "before": "AUDIT_BLOCKED",
+     "after": "AUDIT_REVIEW",
+     "fields": {
+      "status": [
+       "AUDIT_BLOCKED",
+       "AUDIT_REVIEW"
+      ],
+      "tier": [
+       "eliminate",
+       "manual"
+      ],
+      "class": [
+       "physically_impossible",
+       "needs_review"
+      ],
+      "fingerprints": [
+       [
+        "C2_turn_scaling_linear_bug[winding_resistance_linear_turn_scaling]"
+       ],
+       []
+      ]
+     },
+     "findings_removed": [
+      "BLOCK:C2_turn_scaling_linear_bug"
+     ],
+     "findings_added": [
+      "REVIEW:C2_turn_scaling_mismatch"
+     ],
+     "checks_added": [],
+     "checks_lost": [
+      "C2b_turn_scaling_R"
+     ]
+    },
+    {
+     "case_id": "DEMO-unknown",
+     "before": "AUDIT_REVIEW",
+     "after": "AUDIT_PASS",
+     "fields": {
+      "status": [
+       "AUDIT_REVIEW",
+       "AUDIT_PASS"
+      ],
+      "class": [
+       "needs_review",
+       "clean"
+      ]
+     },
+     "findings_removed": [
+      "REVIEW:C2_turn_scaling_mismatch"
+     ],
+     "findings_added": [],
+     "checks_added": [
+      "C2b_turn_scaling_R"
+     ],
+     "checks_lost": []
+    }
+   ],
+   "partial": false,
+   "reference_report_id": "R-8507a47b42344075981cb22f808de223",
+   "reference_version": {
+    "code_digest": "3a5c4503092e470e",
+    "constraint_version": "mdca-constraints-1.1",
+    "grading": "grading-1.4",
+    "grading_digest": "c87bf4eb03285cdd1295653ab74478461bdec57155d192a69e738df0d7989f58"
+   },
+   "current_version": {
+    "code_digest": "3a5c4503092e470e",
+    "constraint_version": "mdca-constraints-1.1",
+    "grading": "grading-1.4",
+    "grading_digest": "c87bf4eb03285cdd1295653ab74478461bdec57155d192a69e738df0d7989f58"
+   }
+  }
+ },
+ "tasks": [
+  {
+   "case_id": "DEMO-unknown",
+   "source": "预审模板.csv:2",
+   "status": "AUDIT_REVIEW",
+   "kind": "REVIEW",
+   "code": "C2_turn_scaling_mismatch",
+   "fields": "R_phase、R_ref",
+   "observation": "请声明 R_phase.palette.winding_constraint 为 fixed_wire 或 fixed_total_copper；同温且平均匝长、材料及并联方式相同的参照为固定线规 0.024 Ω、固定总净铜面积 0.018 Ω",
+   "action": "提供线规、平均匝长、并联支路和同温电阻记录，核实总净铜面积",
+   "case_hash": "72fd746cdcbcfb25c9329e9ead9e801c62e9d2a750c40bc6831e0aeaca2d197f",
+   "report_id": "R-8507a47b42344075981cb22f808de223",
+   "owner": "",
+   "response": "",
+   "evidence": "",
+   "reviewer": ""
+  },
+  {
+   "case_id": "DEMO-unknown",
+   "source": "预审模板.csv:2",
+   "status": "AUDIT_REVIEW",
+   "kind": "SCOPE",
+   "code": "",
+   "fields": "A_cu_net | A_cu_enamel、A_env | A_slot、E_line_pk、I_rms | I_peak、K_f、Kt、Kt.palette.current_basis、N_series、P_loss、P_out、Phi_pole、R_phase.palette.winding_constraint、Rsa、Rws、T_out、Tw、U_bus、eta、kw、lambda_pm、n_rpm、p",
+   "observation": "未审 C1a_flux_linkage、C1b_kt_flux、C1c_back_emf、C1d_bus_voltage_margin、C2a_copper_loss_ohm、C2b_turn_scaling_R、C2c_slot_fill_factor、C3a_mech_power、C3b_efficiency_closure、I1_thermal_kcl、I2_implied_resistance",
+   "action": "按用途确认适用判据，补齐所需字段或记录不适用理由",
+   "case_hash": "72fd746cdcbcfb25c9329e9ead9e801c62e9d2a750c40bc6831e0aeaca2d197f",
+   "report_id": "R-8507a47b42344075981cb22f808de223",
+   "owner": "",
+   "response": "",
+   "evidence": "",
+   "reviewer": ""
+  },
+  {
+   "case_id": "DEMO-wire",
+   "source": "预审模板.csv:3",
+   "status": "AUDIT_PASS",
+   "kind": "SCOPE",
+   "code": "",
+   "fields": "A_cu_net | A_cu_enamel、A_env | A_slot、E_line_pk、I_rms | I_peak、K_f、Kt、Kt.palette.current_basis、N_series、P_loss、P_out、Phi_pole、Rsa、Rws、T_out、Tw、U_bus、eta、kw、lambda_pm、n_rpm、p",
+   "observation": "未审 C1a_flux_linkage、C1b_kt_flux、C1c_back_emf、C1d_bus_voltage_margin、C2a_copper_loss_ohm、C2c_slot_fill_factor、C3a_mech_power、C3b_efficiency_closure、I1_thermal_kcl、I2_implied_resistance",
+   "action": "按用途确认适用判据，补齐所需字段或记录不适用理由",
+   "case_hash": "15db292e6f09f646908bf7696d8ef632c3c2828599e3f3227d732a871e7dfc04",
+   "report_id": "R-8507a47b42344075981cb22f808de223",
+   "owner": "",
+   "response": "",
+   "evidence": "",
+   "reviewer": ""
+  },
+  {
+   "case_id": "DEMO-copper",
+   "source": "预审模板.csv:4",
+   "status": "AUDIT_BLOCKED",
+   "kind": "BLOCK",
+   "code": "C2_turn_scaling_linear_bug",
+   "fields": "R_phase",
+   "observation": "已声明固定总净铜面积，应为 0.018 Ω；申报值 0.024 Ω 与固定线规的一次缩放 0.024 Ω 一致",
+   "action": "提供线规、平均匝长、并联支路和同温电阻记录，核实总净铜面积",
+   "case_hash": "812f764577a879e7489573bd491d2a9fe58a515145dda8ca763ff1e6a8221eb9",
+   "report_id": "R-8507a47b42344075981cb22f808de223",
+   "owner": "",
+   "response": "",
+   "evidence": "",
+   "reviewer": ""
+  },
+  {
+   "case_id": "DEMO-copper",
+   "source": "预审模板.csv:4",
+   "status": "AUDIT_BLOCKED",
+   "kind": "SCOPE",
+   "code": "",
+   "fields": "A_cu_net | A_cu_enamel、A_env | A_slot、E_line_pk、I_rms | I_peak、K_f、Kt、Kt.palette.current_basis、N_series、P_loss、P_out、Phi_pole、Rsa、Rws、T_out、Tw、U_bus、eta、kw、lambda_pm、n_rpm、p",
+   "observation": "未审 C1a_flux_linkage、C1b_kt_flux、C1c_back_emf、C1d_bus_voltage_margin、C2a_copper_loss_ohm、C2c_slot_fill_factor、C3a_mech_power、C3b_efficiency_closure、I1_thermal_kcl、I2_implied_resistance",
+   "action": "按用途确认适用判据，补齐所需字段或记录不适用理由",
+   "case_hash": "812f764577a879e7489573bd491d2a9fe58a515145dda8ca763ff1e6a8221eb9",
+   "report_id": "R-8507a47b42344075981cb22f808de223",
+   "owner": "",
+   "response": "",
+   "evidence": "",
+   "reviewer": ""
+  }
+ ],
+ "inputs": [
+  {
+   "case_id": "DEMO-unknown",
+   "source_type": "human",
+   "Tw_max[C]": "155",
+   "temperature_type": "mean",
+   "Pcu[W]": "13.6",
+   "Pcu.verified": "true",
+   "Pfe[W]": "5.33",
+   "Pfe.verified": "true",
+   "Ta[C]": "25",
+   "Ta.verified": "true",
+   "N_ref[turns]": "8",
+   "N_ref.verified": "true",
+   "N_coil[turns]": "6",
+   "N_coil.verified": "true",
+   "R_ref[Ohm]": "0.032",
+   "R_ref.verified": "true",
+   "R_phase[Ohm]": "0.024",
+   "R_phase.verified": "true",
+   "R_phase.winding_constraint": ""
+  },
+  {
+   "case_id": "DEMO-wire",
+   "source_type": "human",
+   "Tw_max[C]": "155",
+   "temperature_type": "mean",
+   "Pcu[W]": "13.6",
+   "Pcu.verified": "true",
+   "Pfe[W]": "5.33",
+   "Pfe.verified": "true",
+   "Ta[C]": "25",
+   "Ta.verified": "true",
+   "N_ref[turns]": "8",
+   "N_ref.verified": "true",
+   "N_coil[turns]": "6",
+   "N_coil.verified": "true",
+   "R_ref[Ohm]": "0.032",
+   "R_ref.verified": "true",
+   "R_phase[Ohm]": "0.024",
+   "R_phase.verified": "true",
+   "R_phase.winding_constraint": "fixed_wire"
+  },
+  {
+   "case_id": "DEMO-copper",
+   "source_type": "human",
+   "Tw_max[C]": "155",
+   "temperature_type": "mean",
+   "Pcu[W]": "13.6",
+   "Pcu.verified": "true",
+   "Pfe[W]": "5.33",
+   "Pfe.verified": "true",
+   "Ta[C]": "25",
+   "Ta.verified": "true",
+   "N_ref[turns]": "8",
+   "N_ref.verified": "true",
+   "N_coil[turns]": "6",
+   "N_coil.verified": "true",
+   "R_ref[Ohm]": "0.032",
+   "R_ref.verified": "true",
+   "R_phase[Ohm]": "0.024",
+   "R_phase.verified": "true",
+   "R_phase.winding_constraint": "fixed_total_copper"
+  }
+ ],
+ "formula": [
+  {
+   "title": "磁链及覆盖",
+   "key": "C1a_flux_linkage",
+   "rows": [
+    {
+     "name": "只给线圈匝数",
+     "basis": "相串联应为24匝，6匝为单线圈。λ=10.52424 mWb",
+     "expected": "证据不足，跳过",
+     "did": false,
+     "missing": [
+      "N_series"
+     ],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "kw 未声明任何口径字段",
+       "params": [
+        "kw"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Phi_pole 未声明任何口径字段",
+       "params": [
+        "Phi_pole"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_coil 未声明任何口径字段",
+       "params": [
+        "N_coil"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "给相串联匝数",
+     "basis": "24×0.933×0.47=10.52424 mWb",
+     "expected": "闭合",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "kw 未声明任何口径字段",
+       "params": [
+        "kw"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Phi_pole 未声明任何口径字段",
+       "params": [
+        "Phi_pole"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_series 未声明任何口径字段",
+       "params": [
+        "N_series"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "两种匝数都缺",
+     "basis": "λ、kw、Φ齐全，N_series缺失",
+     "expected": "证据不足，跳过",
+     "did": false,
+     "missing": [
+      "N_series"
+     ],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "kw 未声明任何口径字段",
+       "params": [
+        "kw"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Phi_pole 未声明任何口径字段",
+       "params": [
+        "Phi_pole"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    }
+   ]
+  },
+  {
+   "title": "转矩常数",
+   "key": "C1b_kt_flux",
+   "rows": [
+    {
+     "name": "未声明电流基准",
+     "basis": "106.066 mN·m/A 来自 RMS 计算，但申报未注明基准",
+     "expected": "证据不足，跳过",
+     "did": false,
+     "missing": [
+      "Kt.palette.current_basis"
+     ],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "p 未声明任何口径字段",
+       "params": [
+        "p"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Kt 未声明任何口径字段",
+       "params": [
+        "Kt"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "声明 rms",
+     "basis": "峰值 75.000，RMS 106.066 mN·m/A",
+     "expected": "闭合",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "p 未声明任何口径字段",
+       "params": [
+        "p"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "误声明 peak",
+     "basis": "申报为每峰值安培，应为 75.000 mN·m/A",
+     "expected": "明确矛盾",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_BLOCKED",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "p 未声明任何口径字段",
+       "params": [
+        "p"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "C1_kt_basis_mismatch",
+       "severity": "BLOCK",
+       "message": "Kt 电流基准错配（差 √2 倍）：申报 Kt=106.07 mN·m/A 声明为 peak 口径（理论 75.00），实际与 rms 口径（106.07）吻合",
+       "params": [
+        "Kt",
+        "lambda_pm"
+       ],
+       "detail": {
+        "Kt_reported_mNm_per_A": 106.066,
+        "declared_current_basis": "peak",
+        "Kt_peak_theory_mNm_per_A": 75.0,
+        "Kt_rms_theory_mNm_per_A": 106.066,
+        "rel_error": 0.41421,
+        "fingerprint": "em_kt_rms_peak_sqrt2_mismatch"
+       }
+      }
+     ],
+     "agree": true
+    }
+   ]
+  },
+  {
+   "title": "改匝",
+   "key": "C2b_turn_scaling_R",
+   "rows": [
+    {
+     "name": "固定线规",
+     "basis": "测试前提为固定线规，R₂=24 mΩ，输入未申报约束",
+     "expected": "缺约束，列出两项参照并复核",
+     "did": false,
+     "missing": [
+      "R_phase.palette.winding_constraint"
+     ],
+     "status": "AUDIT_REVIEW",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_coil 未声明任何口径字段",
+       "params": [
+        "N_coil"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_ref 未声明任何口径字段",
+       "params": [
+        "N_ref"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "R_ref 未声明任何口径字段",
+       "params": [
+        "R_ref"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "R_phase 未声明任何口径字段",
+       "params": [
+        "R_phase"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "C2_turn_scaling_mismatch",
+       "severity": "REVIEW",
+       "message": "请声明 R_phase.palette.winding_constraint 为 fixed_wire 或 fixed_total_copper；同温且平均匝长、材料及并联方式相同的参照为固定线规 0.024 Ω、固定总净铜面积 0.018 Ω",
+       "params": [
+        "R_phase",
+        "R_ref"
+       ],
+       "detail": {
+        "declared_model": null,
+        "selected_model": null,
+        "R_reported_Ohm": 0.024,
+        "R_fixed_wire_Ohm": 0.024,
+        "R_fixed_total_copper_Ohm": 0.018,
+        "R_quadratic_theory_Ohm": 0.018,
+        "turns_ratio": 0.75,
+        "rel_error_linear": 0.0,
+        "rel_error_quadratic": 0.33333
+       }
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "固定总净铜面积",
+     "basis": "净铜面积相同且单根截面随匝数反比，R₂=18 mΩ",
+     "expected": "闭合",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_coil 未声明任何口径字段",
+       "params": [
+        "N_coil"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "N_ref 未声明任何口径字段",
+       "params": [
+        "N_ref"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "R_ref 未声明任何口径字段",
+       "params": [
+        "R_ref"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    }
+   ]
+  },
+  {
+   "title": "效率",
+   "key": "C3b_efficiency_closure",
+   "rows": [
+    {
+     "name": "省略总损耗",
+     "basis": "Pcu+Pfe=18.93 W，只列分项，η=90.909% 可与总损耗30 W共存",
+     "expected": "证据不足，跳过",
+     "did": false,
+     "missing": [
+      "P_loss"
+     ],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "P_out 未声明任何口径字段",
+       "params": [
+        "P_out"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "eta 未声明任何口径字段",
+       "params": [
+        "eta"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "声明总损耗",
+     "basis": "同一边界，300/(300+30)=90.909%",
+     "expected": "闭合",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "P_out 未声明任何口径字段",
+       "params": [
+        "P_out"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "eta 未声明任何口径字段",
+       "params": [
+        "eta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "P_loss 未声明任何口径字段",
+       "params": [
+        "P_loss"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    }
+   ]
+  },
+  {
+   "title": "母线",
+   "key": "C1d_bus_voltage_margin",
+   "rows": [
+    {
+     "name": "允许弱磁",
+     "basis": "Ld=Lq=64.65 µH，id=-18 A、iq=15.9 A（峰值），|i|=24.017 A；若允许该电流，理想SVPWM下空载线峰值=24.160 V、带载线峰值=23.296 V、母线24 V",
+     "expected": "给定假设下带载点可行，空载比值触发复核",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_REVIEW",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "p 未声明任何口径字段",
+       "params": [
+        "p"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "n_rpm 未声明任何口径字段",
+       "params": [
+        "n_rpm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "lambda_pm 未声明任何口径字段",
+       "params": [
+        "lambda_pm"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "E_line_pk 未声明任何口径字段",
+       "params": [
+        "E_line_pk"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "R_phase 未声明任何口径字段",
+       "params": [
+        "R_phase"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "U_bus 未声明任何口径字段",
+       "params": [
+        "U_bus"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "C1_bus_voltage_tight",
+       "severity": "REVIEW",
+       "message": "空载线反电势峰值 24.16 V 占母线电压 24.00 V 的 100.7%（≥88%）。带载可行性需结合调制方式、弱磁电流和电压电流限值复核。",
+       "params": [
+        "E_line_pk",
+        "U_bus"
+       ],
+       "detail": {
+        "E_line_pk_V": 24.16,
+        "U_bus_V": 24.0,
+        "voltage_utilization": 1.0067,
+        "voltage_basis": "open_circuit_line_peak_over_dc_bus",
+        "loaded_feasibility_checked": false
+       }
+      }
+     ],
+     "agree": true
+    }
+   ]
+  },
+  {
+   "title": "槽满率",
+   "key": "C2c_slot_fill_factor",
+   "rows": [
+    {
+     "name": "两个分母",
+     "basis": "净铜/包络=0.40404，净铜/槽=0.40000，按现有容差两者均符合",
+     "expected": "数值兼容，分母歧义",
+     "did": true,
+     "missing": [],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "K_f 未声明任何口径字段",
+       "params": [
+        "K_f"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "A_cu_net 未声明任何口径字段",
+       "params": [
+        "A_cu_net"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "A_env 未声明任何口径字段",
+       "params": [
+        "A_env"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "A_slot 未声明任何口径字段",
+       "params": [
+        "A_slot"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "C2_slot_fill_basis_note",
+       "severity": "INFO",
+       "message": "申报槽满率 0.400 与以下口径相容：net_cu_over_envelope, net_cu_over_slot",
+       "params": [
+        "K_f"
+       ],
+       "detail": {
+        "K_f_reported": 0.4,
+        "declared_definition": null,
+        "computed_definitions": {
+         "net_cu_over_envelope": 0.404,
+         "net_cu_over_slot": 0.4
+        },
+        "matched_definitions": [
+         "net_cu_over_envelope",
+         "net_cu_over_slot"
+        ],
+        "matched_definition": null
+       }
+      }
+     ],
+     "agree": true
+    },
+    {
+     "name": "没有分母",
+     "basis": "仅给净铜面积40 mm²和槽满率0.400",
+     "expected": "证据不足，跳过",
+     "did": false,
+     "missing": [
+      "A_env | A_slot"
+     ],
+     "status": "AUDIT_PASS",
+     "issues": [
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pcu 未声明任何口径字段",
+       "params": [
+        "Pcu"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Pfe 未声明任何口径字段",
+       "params": [
+        "Pfe"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "Ta 未声明任何口径字段",
+       "params": [
+        "Ta"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "K_f 未声明任何口径字段",
+       "params": [
+        "K_f"
+       ],
+       "detail": {}
+      },
+      {
+       "code": "V4_untagged",
+       "severity": "WARN",
+       "message": "A_cu_net 未声明任何口径字段",
+       "params": [
+        "A_cu_net"
+       ],
+       "detail": {}
+      }
+     ],
+     "agree": true
+    }
+   ]
+  }
+ ],
+ "formula_count": 13,
+ "conditions": [
+  [
+   "C1a · inverter.py",
+   "相基波磁链 λₘ[Wb] = Nₛ·k_w·Φₚ[Wb]。对每匝磁通按线圈相位和极性相加，k_w 为基波相量合成与同相相加的比。几何近似 Φₚ≈αₚ Bδ τₚ L，Bδ[T]，τₚ、L 换算为 m。",
+   "Nₛ 为每相有效串联匝数；并联支路和端接一致。几何式要求 Bδ 是对应极弧有效面积的平均磁密，Φₚ 与基波模型的定义应一致。",
+   "仅正数 N_series 执行，偏差超过 2.5% BLOCK。几何磁通比偏离 1 超过 25% 且假设闭合偏差低于 3% 时可提示复核。",
+   "单线圈 6 匝不能证明每相有效串联 24 匝。后者得到 10.52424 mWb。单线圈假设只用于几何疑点。",
+   "根据绕组图核串并联和极性；用已知转速的独立空载线电压基波反算相磁链；两种同源公式互算只计一次证据。"
+  ],
+  [
+   "C1b · inverter.py",
+   "峰值型 dq 中 Tₑ=1.5p[λₘ+(L_d−L_q)i_d]i_q；磁阻转矩项为零时，Kₜ,pk=1.5pλₘ，Kₜ,rms=√2 Kₜ,pk，单位 N·m/A。见 MathWorks *Alternative Flux Linkage Parameterization* 与 *Constant Torque Curve*。",
+   "相电流正弦基波，dq 按相峰值，i_d=0 或 L_d=L_q；电磁转矩和轴端转矩需区分。",
+   "要求 Kt.palette.current_basis 明确为 peak 或 rms。偏差超过 2.5% 时 BLOCK，另一口径吻合可定位基准错配。",
+   "5 极对、10 mWb 对应每峰值安培 75、每有效值安培 106.066 mN·m。若分母取总电流，弱磁下须区分 iq 与电流幅值。",
+   "核原数据定义和相/线接法，在已知 i_d/i_q、温度与转速下记录电流和轴端转矩，以损耗估算电磁转矩，并注明误差。"
+  ],
+  [
+   "C1c · inverter.py:311",
+   "法拉第定律给出 e_ph,pk=ωₑλₘ，ωₑ=2πpn/60[rad/s]；平衡星形相量两相作差得 E_LL,pk=√3 e_ph,pk[V]。见 MathWorks PMSM *Alternative Flux Linkage Parameterization*。",
+   "永磁空载正弦基波；使用星形等效相量。三角接法需先换口径；线电压基波峰值与含谐波的波形峰值分别处理。",
+   "申报 E_line_pk、λ、转速、极对数即执行；偏差超过 5% BLOCK。接近相峰值（5% 内）时附相/线指纹。容差为约定。",
+   "课设 §4.2 空载波形来自 FEM，可比解析模型；目标样机实测待确认。",
+   "多转速记录开路线间电压，提取基波幅值并与轴速同步；核接法与测量点，单独记录波形畸变。"
+  ],
+  [
+   "C1d · inverter.py",
+   "稳态 dq 电压 V_d=R_s i_d−ωₑL_q i_q，V_q=R_s i_q+ωₑ(L_d i_d+λₘ)。理想线性 SVPWM 下相峰值极限 V_dc/√3，正弦 PWM 为 V_dc/2。见 MathWorks *Voltage Limit Curve*。",
+   "真实可行域还取决于电流限幅、调制、母线压降、饱和及弱磁。空载比值用于检查无弱磁时的余量。",
+   "仅筛查空载比值，≥0.88 REVIEW，loaded_feasibility_checked=false。0.88 为项目约定。",
+   "同速同矩，开路 24.160 V，id=0 与 −18 A 两个带载点线峰分别为 25.097 和 23.296 V。后者需 24.017 A，24 V 理想 SVPWM 且限流 25 A 时可行，限流 24 A 或使用线性 SPWM 时该点超限。",
+   "在同速同矩下分别验算可行与超限点。台架记录最低带载母线、i_d/i_q、电流上限、PWM 方式、调制饱和及保护动作。"
+  ],
+  [
+   "C2a · inverter.py:362",
+   "焦耳损耗取一个周期平均，单相为 R⟨i²⟩=R I_rms²，平衡三相为 3 I_rms² R_phase[W]。正弦波 I_pk/√2 给相 RMS。Boglietti 等 §2.1–2.2 的直流试验记录电压、电流及绕组电阻，支持损耗与绕组热辨识的测量方法。",
+   "相电流和相电阻须统一接法与温度；平均匝长含端部；另计集肤、邻近等 AC 增量损耗。",
+   "缺 RMS 时用峰值换算；Pcu、R_phase 与电流存在即执行。相对偏差超过 3% BLOCK；约 2×、1/3× 和低于 0.75× 是错法指纹，不能唯一证明原因。",
+   "课设含解析和 FEM 损耗；同温度相电阻与同步电流原始记录待确认。",
+   "用四线法测冷态与热态相电阻，明确接法、温度及端部，记录相电流有效值并单列高频增量。"
+  ],
+  [
+   "C2b · inverter.py",
+   "R=ρℓ/A[Ω]。固定材料、温度、平均匝长与并联方式时 ℓ∝N；固定线规 A 恒定得到 R∝N，固定净铜总面积且线截面随匝数反比得到 R∝N²。",
+   "前后绕组比较须使用同一匝数口径、同一温度和并联方式，以及明确的线规/铜面积约束。",
+   "R_phase.palette.winding_constraint 选 fixed_wire 或 fixed_total_copper。偏差超过 4% 复核，其中声明固定总净铜面积、偏离平方律且符合一次律（≤3%）时 BLOCK。缺声明展示两参照并 REVIEW。",
+   "8→6 匝、32 mΩ 对应 24 或 18 mΩ。两项参照为 R_fixed_wire_Ohm 与 R_fixed_total_copper_Ohm，selected_model 记录采用的模型。",
+   "核线径、端部长度、支路和截面图，在同温度测两绕组电阻；按实际约束选模型。"
+  ],
+  [
+   "C2c · inverter.py",
+   "净铜或含漆导线面积除以整槽或包络面积，均为同一槽截面的面积比。",
+   "面积分界、裸线/含漆线和槽内绝缘定义一致。",
+   "按 0.015 绝对容差列出所有匹配，多解时 matched_definition 为空。K_f.palette.slot_fill_basis 明确且数据齐备才按声明判冲突。",
+   "40/99 与 40/100 同时符合 0.400。净铜、含漆面积分别与整槽、包络组合；包络须由图纸界定。",
+   "由截面图独立量取净铜和边界，记录所有在容差内的定义；留存明确的工艺口径。"
+  ],
+  [
+   "C3a · inverter.py:478",
+   "由 dW=T dθ 得 P_out=T_out·2πn/60[W]。T_out[N·m]，n[rpm]。",
+   "同轴端同工况，同一功率方向。脉动显著时取同步瞬时乘积的平均。",
+   "三个输入齐全时检查相对偏差；超过 1.5% BLOCK。默认按正向输出工况判，阈值为约定。",
+   "恒等式可手算。轴端转矩、转速及传动边界的同步记录待确认。",
+   "用测功机与独立转速计采样；注明轴端位置、稳态窗口和测量分辨率。"
+  ],
+  [
+   "C3b · inverter.py",
+   "稳态能量守恒 P_in=P_out+P_loss，η[%]=100 P_out/P_in；P_out 为分子，输入功率为分母。",
+   "输入、输出和损耗同边界、同工况，损耗齐全并避免双计；区分电机与整驱。",
+   "要求同边界显式 P_loss。偏差超过 0.08 个百分点时，若匹配错误输出分母则 REVIEW，其余 BLOCK。",
+   "300 W 输出，计入 18.93 W 分项估算 94.065%，总损耗 30 W 则为 90.909%。分项未必含风摩、杂散等，且参考温度铜损可能需要折算。",
+   "同步量输入电功率与轴功率；用二者差独立核总损耗，逐项确认损耗的统计边界，并计算相应不确定度。"
+  ],
+  [
+   "I1 · inverter.py:647",
+   "稳态节点热流平衡。Pcu(Tw)=P₀[1+α(Tw−Tref)]，Tw−Ts=Rws·Pcu，Ts−Ta=Rsa·(Pcu+Pfe+Peddy)，Tr−Ts=Rrs·Peddy。α[K⁻¹]，R[K/W]。移项得 g=α(Rws+Rsa)P₀ 与 Tw=Tref+[(Ta−Tref)+Rsa(Pfe+Peddy)+(Rws+Rsa)P₀]/(1−g)。",
+   "网络拓扑给定，材料系数与热阻近似恒定，P₀ 与 Tref 匹配，冷却边界明确。均温、热点和瞬态不能混用。",
+   "Rws/Rsa/Tw 和基础输入齐备才执行。g≥1 BLOCK；稳定分支用 Tw/Tr 残差，阈值为 0.5 K 加各自申报不确定度。Ts 用于解算/诊断，未作为等价硬判；绕组超差列出 ±0.35 K 内全部候选，转子超差按 ±0.15 K 核对。候选仅作线索，不改变拦截。α 默认 0.00393 K⁻¹，Tref 默认 20 °C。",
+   "节点守恒和代数可独立检查；已有回测体现诊断能力。阈值与申报误差的合成方式、目标样机材质和测量链待确认。",
+   "手算另一拓扑的已知热流，台架对齐绕组与转子测点、损耗分配、冷却入口和稳态窗口；用独立工况核残差。"
+  ],
+  [
+   "I2 · inverter.py:766",
+   "Rws=(Tw−Ts)/Pcu，Rsa=(Ts−Ta)/Ptotal，Rrs=(Tr−Ts)/Peddy。若 Ptotal≥Pcu>0 且支路热阻为正，ΔT/Ptotal≤Rws+Rsa≤ΔT/Pcu。h_eff=1/(Rsa A_case)[W/(m²·K)]。",
+   "反推的分母必须是该支路热流；若有旁路、外部热源或其他冷源，温度排序与等效关系须重新分析。",
+   "有 Tw 启动，非正温升、功率或反推热阻触发 BLOCK；没有 Ts 但有 Rsa 时反推 Rws。按代码与交接归档，机壳参照取 R₀=0.167/A、h₀=5.95，倍数表用于 INFO/REVIEW。系数原文与量纲及适用机壳待复核。",
+   "回测与局部参考提供量级比较；有效换热面积、接触热阻与安装边界不明时不可把等效 h 当局部对流系数。",
+   "记录各热源与边界，以至少一个留出工况复用所反推热阻。复核 Boglietti 2008 原文式号和经验系数后才用于定量比对。"
+  ],
+  [
+   "I3 · inverter.py:923",
+   "以 ΔT/P 反推单点 R；对每个温度量施加 ±δ_T、对功率施加相对界 ε，正值区间端点由分子和分母的单调性确定。逐点区间相交要求 max(下界)≤min(上界)。同边界对照残差 e=Tw_exp−Tw_calc。",
+   "热阻常值、正功率、各点边界与温标一致。排序指标只描述单调性。含反馈/边界联动时，不能拿固定热源下的温度斜率去解释全部响应。",
+   "多点分支默认 δ_T=1 K、ε=2%，单支路辨识序列至少 ±5%；Rsa 交集为空 REVIEW，Spearman 0.85/0.90 用于漂移描述或序列分支。计算通过而对照超限为 BLOCK；最大正残差超过 2δ_T 为 REVIEW，另报 2 倍正残差。",
+   "Energies 2021 Table 3 为机型特定热阻数据；AIP 2023 的论文对照与 EV_5 Motor-CAD 扫描按来源分列。误差界、采样顺序及目标样机对照数据待确认。",
+   "用有界噪声合成已知恒阻样例，再用实测或高保真工况，各自标明来源和误差界；区分测量误差、冷却变化和模型结构错误。"
+  ],
+  [
+   "I4 · inverter.py:1161",
+   "同温差的并联导纳相加，Rsa=Req,sr·Rfc/(Req,sr+Rfc)，主路与串联绕组电阻相加，静止时移去强迫对流支路。端部损耗比例 α_ew≈[π/(Np·Ks)]/[1+π/(Np·Ks)]。Boglietti 等 §2.1、§4，图 3、16 及式 (3)–(7)。",
+   "同端点的支路才可并联；Np 是极数，Ks=L/D。端部分流式假设槽内和端部损耗按导体长度分配，适用绕组几何需核准。",
+   "三主支路存在并检查正值；申报并联阻值差超过 0.005 K/W BLOCK，端部比例差超过 0.05 REVIEW。Rew,a、Ks、Np 的前提检查不等同于这三主支路。",
+   "论文支持相应网络与模型近似；完整二阶瞬态模型、目标外转子端部几何及项目容差待确认。",
+   "画节点和热源，施加独立热流校验静止/旋转等效网络。实际端部尺寸对比公式假设，再比较不同转速下热流分配。"
+  ],
+  [
+   "B 路几何缩放 · scaling.py:102、plugin_scaling.py:63",
+   "一维导热 R=L/(kA) 给出 Rws 比例 L_ins/A_slot，等效表面散热 R=1/(hA) 给出 Rsa 比例 1/A_case，间隙等效导热取 Rrs 比例 g_gap/A_gap。",
+   "参考与候选同材料、换热工况及热路，近似保持 k、h。接触、气隙流动及绕组浸漆变化会破坏缩放。",
+   "几何倍率乘参考热阻。默认 ±25% 区间、偏离超过 30% 发 S2 REVIEW，两个默认值可由缩放输入覆写。工程约定。",
+   "基准只提供局部量级先验，区间的覆盖概率和可迁移性待确认。",
+   "几何单变量极限手算，再用独立样机或独立 FEA 工况验证，逐个核绝缘路径、壳体边界和气隙换热。"
+  ],
+  [
+   "B 路热反馈与区间 · thermal.py:117、thermal.py:213、plugin_thermal.py:161",
+   "两/三节点复用 I1 的热流式。正反馈线性迭代 g\u003c1 时收缩，后验边界为 g/(1−g)×两次迭代温差。单调箱用上下角点界定 Tw，Δcal 只加绕组。",
+   "g 非负、损耗与热阻取物理正域、同一拓扑；角点依赖有效单调性，区间不是概率区间。",
+   "点值 g≥1 失败；迭代温差界 ≤0.001 K 且相对铜损残差 ≤10⁻⁶。箱下角 g≥1 失败，上角 g≥1 或下角分子 N\u003c0 复核。三节点点判转子上限，区间只判绕组。",
+   "随机回代检验求解器和解析解。论文与额外试验为方法证据；不能据此把本项目三节点网络或转子区间视为已校准。见 Wöckinger 等图 2、§V.D 及其额外测量。",
+   "先用解析解和角点穷举确认实现，再用预留温度点验证模型残差；同一数据先反推热阻再回代只能作数值自检。"
+  ],
+  [
+   "B 路校准与温升分级 · thermal.py:173、grading.py:54、grading.json",
+   "校准辅助函数用 Δcal=γ max(0,max(T_ref_data−T_model))，默认 γ=2。插件读取申报 Δ_cal_K。分级裕度 M=Tw_max−Tw_corrected，校正区间存在时取其上端。",
+   "校准/验证温度类型、冷却工况与材料额定口径一致，保留独立工况。℃ 上限的倍数是工程规则，换温标时无物理不变性。",
+   "热插件按点和区间的较重状态综合；点或上界超过 1.5×绕组限值触发模型失效提示。分级配置记录 10/25/5 K，并按状态和特征取首个匹配档。压力测试逐项加 10%/20%、设 α=0.004 或加倍校准量。",
+   "10 K 取自 EV_5 模型对照偏差 4.34+3.36=7.70 K 的上取整；25 K 再加约 15 K 的工况估算；5 K 由读数假设及同量级残差给出。台架误差与限值待确认。",
+   "分开记录仪器与 Motor-CAD，统一均温/热点和制造商限值。留出独立速度、转矩及冷却工况，报告四档命中、误拦、漏报、未审原因和测量不确定度。"
+  ]
+ ],
+ "codes": {
+  "P0_contract": "data",
+  "P1_source_hash": "data",
+  "P2_temp_basis": "data",
+  "V1_missing": "data",
+  "V1_unit": "data",
+  "V2_unverified": "data",
+  "V2_optimistic": "data",
+  "V3_palette_mix": "data",
+  "V5_interval": "data",
+  "V6_positive": "data",
+  "S0_scaling_input": "data",
+  "V1_plugin_missing": "data",
+  "B0_plugin_failed": "data",
+  "B0_plugin_name": "data",
+  "B0_plugin_bad_param": "data",
+  "C3_efficiency_mismatch": "data",
+  "C3_efficiency_denom_bug": "data",
+  "C1_flux_mismatch": "magnet",
+  "C1_kt_basis_mismatch": "magnet",
+  "C1_kt_mismatch": "magnet",
+  "C1_flux_turns_trap": "magnet",
+  "C1_emf_mismatch": "bus",
+  "C1_bus_voltage_exceeded": "bus",
+  "C1_bus_voltage_tight": "bus",
+  "C2_copper_loss_mismatch": "winding",
+  "C2_turn_scaling_linear_bug": "winding",
+  "C2_slot_fill_unmatched": "winding",
+  "C3_mech_power_mismatch": "rotor",
+  "I2_negative_implied_Rrs": "rotor",
+  "I1_feedback_unstable": "stator_thermal",
+  "I1_kcl_violation": "stator_thermal",
+  "I2_non_positive_temp_rise": "stator_thermal",
+  "I2_negative_implied_R": "stator_thermal",
+  "I2_negative_implied_Rws": "stator_thermal",
+  "I3_missed_violation_detected": "stator_thermal",
+  "I3_speed_dependent_resistance": "stator_thermal",
+  "I3_rsa_non_constant": "stator_thermal",
+  "I3_non_monotonic_response": "stator_thermal",
+  "I3_systematic_underestimation": "stator_thermal",
+  "I4_non_positive_branch": "stator_thermal",
+  "I4_topology_reduction_mismatch": "stator_thermal"
+ },
+ "fps": {
+  "kcl_missing_pcu_in_rsa": [
+   "winding",
+   "stator_thermal"
+  ],
+  "kcl_pfe_through_rws": [
+   "stator_thermal"
+  ],
+  "topo_rotor_on_winding": [
+   "rotor"
+  ],
+  "kcl_missing_peddy": [
+   "rotor"
+  ],
+  "unconverged_cold": [
+   "data"
+  ],
+  "unconverged_1step": [
+   "data"
+  ]
+ }
+}</script>
+<script>
+"use strict";
+const D=JSON.parse(document.querySelector('#data').textContent),$=s=>document.querySelector(s),NS='http://www.w3.org/2000/svg';
+const names={slot:'绕组槽',magnet:'磁钢 / 气隙',path:'定子→机壳热路',rotor:'转子支路',bus:'母线 / 反电势'},keys={slot:'winding',magnet:'magnet',path:'stator_thermal',rotor:'rotor',bus:'bus'};
+const github='https://github.com/kefei05/mdca/blob/master/';
+const sources=['README.md','DESIGN.md','cases_ai/AI01.json','cases/joint_A_body_conduction.json','docs/预审模板.csv','docs/预审试用.md','docs/公式依据.md','mdca/anatomy.py','formula_chain_review.py'];
+const isRecordSafe=v=>v!==null&&typeof v==="object";
+const esc=s=>String(isRecordSafe(s)?JSON.stringify(s):s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const code=s=>'<code>'+esc(s)+'</code>';
+const link=p=>'<a href="'+github+p.split('/').map(encodeURIComponent).join('/')+'" target="_blank" rel="noopener">'+esc(p)+'</a>';
+const status=s=>'<span class="status '+(s.includes('BLOCK')?'danger':s.includes('REVIEW')?'warn':s.includes('PASS')?'ok':'neutral')+'">'+esc(s)+'</span>';
+const pills=x=>x.length?x.map(v=>'<span class="pill mono">'+esc(v)+'</span>').join(''):'<span class="muted">无</span>';
+const btn=(group,v,active,label)=>'<button type="button" data-action="'+group+'" data-v="'+v+'" aria-pressed="'+active+'">'+esc(label)+'</button>';
+const kv=rr=>'<dl class="datas">'+rr.map(([l,r])=>'<dt>'+esc(l)+'</dt><dd>'+r+'</dd>').join('')+'</dl>';
+const head=(h,p)=>'<header class="section-head"><h2>'+esc(h)+'</h2>'+(p?'<p class="muted">'+p+'</p>':'')+'</header>';
+const tabLabels=['总览','预审示例','公式条件','补件示例','公式链','Motor-CAD'];
+let view=0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
+const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
+function normalize(r){
+ const v=r?.validation,cv=r?.consistency?.coverage;
+ if(r?.schema!=='1.0'||typeof r.case_id!=='string'||!isRecord(r.params)||typeof (r.description??'')!=='string'||
+    !['AUDIT_PASS','AUDIT_REVIEW','AUDIT_BLOCKED'].includes(r.audit?.overall_status)||
+    !Array.isArray(v?.issues)||!Array.isArray(cv?.skipped)||
+    ![cv.total,cv.audited_count,cv.skipped_count,v.block_count].every(x=>Number.isSafeInteger(x)&&x>=0)||
+    cv.skipped_count!==cv.skipped.length||cv.total!==cv.audited_count+cv.skipped_count||
+    !cv.skipped.every(x=>strings(x?.missing)&&typeof x.check==='string')||
+    !Object.values(r.params).every(p=>isRecord(p)&&Object.values(p.palette??{}).every(x=>x===null||typeof x!=='object')))throw Error('报告结构不完整');
+ const parts=new Map();
+ const issues=v.issues.map(x=>{
+  if(typeof x?.code!=='string'||typeof x.severity!=='string'||!strings(x.params??[]))throw Error('异常条目不完整');
+  const d=x.detail??{},cs=d.Tw_fingerprint_candidates;
+  if(cs!==undefined&&(!Array.isArray(cs)||!cs.every(c=>typeof c?.fingerprint==='string'&&
+      Number.isFinite(c.value_C)&&Number.isFinite(c.diff_K)&&typeof c.check==='string')))throw Error('候选数据不完整');
+  const ids=[cs===undefined?d.Tw_fingerprint:cs.length===1?cs[0].fingerprint:null,d.Tr_fingerprint];
+  let tags=[...new Set(ids.flatMap(id=>typeof id==='string'&&Object.hasOwn(D.fps,id)?D.fps[id]:[]))];
+  if(!tags.length)tags=[cs!==undefined?'data':Object.hasOwn(D.codes,x.code)?D.codes[x.code]:'data'];
+  if(tags.length>1)tags=tags.filter(k=>k!=='data');
+  for(const k of tags)if(k!=='data'){
+   const p=parts.get(k)??{count:0,severity:'INFO'};
+   p.count++;
+   if(x.severity==='BLOCK'||(x.severity==='REVIEW'&&p.severity!=='BLOCK'))p.severity=x.severity;
+   parts.set(k,p);
+  }
+  return {...x,parts:tags};
+ });
+ const rank={BLOCK:2,REVIEW:1,INFO:0};
+ const ordered=[...parts.keys()].filter(k=>rank[parts.get(k).severity]).sort((a,b)=>
+   rank[parts.get(b).severity]-rank[parts.get(a).severity]||parts.get(b).count-parts.get(a).count);
+ return {...r,coverage:cv,v,issues,map:{parts:Object.fromEntries(parts),primary:ordered[0],secondary:ordered.slice(1)}};
+}
+const demos=D.cases.map(normalize);
+D.cases=demos;
+let localName='',notice='',loadId=0;
+const firstIssue=()=>D.cases[caseIndex].issues.findIndex(x=>x.code==='I1_kcl_violation');
+function toolbar(){
+ const controls=localName?'<select id="choose" aria-label="报告中的案例">'+D.cases.map((c,i)=>
+  '<option value="'+i+'" '+(i===caseIndex?'selected':'')+'>'+(i+1)+' · '+esc(c.case_id)+'</option>').join('')+'</select><button id="reset">返回示例</button>':
+  ['同温反例 · I1','AI01 · 外部模型','joint-A · 机身导热'].map((t,i)=>btn('case',i,i===caseIndex,t)).join('');
+ return '<div class="bar tools"><span class="bar-title">'+(localName?'本地 · '+esc(localName):'内置示例')+'</span>'+controls+
+ '<button id="open">打开 audit.json</button><input hidden type="file" accept=".json" id="file"></div>'+
+ '<div role="status" class="hint '+(notice?'danger':'')+'">'+esc(notice||(localName?'仅在本页读取，其他页签仍为示例。':'可打开 MDCA 单例或批量审计结果，数据仅在本页读取。'))+'</div>';
+}
+function selectReport(list,name,i=0){
+ D.cases=list;localName=name;caseIndex=i;part=null;issueSel=firstIssue();notice='';render();
+}
+function bindImport(){
+ const input=$('#file');
+ $('#open').onclick=()=>input.click();
+ if($('#reset'))$('#reset').onclick=()=>{loadId++;selectReport(demos,'')};
+ if($('#choose'))$('#choose').onchange=e=>selectReport(D.cases,localName,Number(e.target.value));
+ input.onchange=async()=>{
+  const f=input.files[0];if(!f)return;
+  const id=++loadId;
+  try{
+   if(f.size>16*1024*1024)throw Error('文件超过 16 MiB，请拆分批次。');
+   const obj=JSON.parse(await f.text());
+   const list=obj?.reports??[obj];
+   if(!Array.isArray(list)||!list.length)throw Error();
+   const checked=list.map(normalize);
+   if(id===loadId)selectReport(checked,f.name);
+  }catch(e){
+   if(id!==loadId)return;
+   notice='读取失败，保留原报告。'+(f.size>16*1024*1024?e.message:'请选择 schema 1.0 的 audit.json，不能直接打开 review.json、CSV 或 .mot。');
+   render();
+  }
+ };
+}
+function clues(d){
+ const cs=d.Tw_fingerprint_candidates;
+ if(cs===undefined)return d.Tw_fingerprint?'<p>旧版绕组线索 '+code(d.Tw_fingerprint)+'，建议重跑以核对其他可能。</p>':'';
+ const title=cs.length>1?cs.length+' 条候选 · 仅凭温度无法区分':cs.length?'1 条候选 · 仍需核实':'未匹配已知候选 · 仍然拦截';
+ return '<section class="clues"><strong>'+title+'</strong>'+cs.map(c=>'<article>'+code(c.fingerprint)+
+ '<div>候选 '+c.value_C.toFixed(3)+' °C　绝对差 '+c.diff_K.toFixed(4)+' K</div>'+esc(c.check)+'</article>').join('')+
+ '<small>绕组匹配窗口 ±0.35 K，候选顺序不代表可能性。</small></section>';
+}
+function thermalEvidence(c){
+ const name='I1_thermal_kcl',cv=c.coverage;
+ const skipped=cv.skipped.find(x=>x.check===name);
+ const box=(label,body)=>'<section class="thermal"><h3>I1 · '+label+'</h3>'+body+'</section>';
+ if(skipped)return box('未执行',esc(skipped.reason||'')+(skipped.missing.length?' 缺少 '+esc(skipped.missing.join('、')):''));
+ const d=c.consistency.thermal_single?.I1_kcl;
+ if(!d)return box('证据缺失','该报告未包含 I1 计算明细，请用新版重新审计。');
+ const q=d.comparison;
+ if(!q)return box('旧版摘要','报告未记录完整比较精度，建议重跑。'+temperatures(d,'Tw'));
+ if(d.status==='feedback_divergent_g_ge_1')return box('热反馈失稳','反馈增益 g = '+esc(q.gain)+' ≥ 1。当前线性热路不满足稳定解条件。请核对损耗、铜温度系数和热阻，不能据此推断实机温度。');
+ const rows=['Tw','Tr'].filter(n=>Number.isFinite(q[n+'_residual_K'])).map(n=>{
+  const label=n==='Tw'?'绕组':'转子',u=d.declared_uncertainty_K?.[n];
+  return '<div class="node"><b>'+label+' · '+(q[n+'_exceeded']?'超差':'阈内')+'</b>'+temperatures(d,n)+
+   '<p>绝对残差 &gt; 门槛才超差。门槛 0.5 K + 申报不确定度 '+esc(u)+' K = <b>'+esc(q[n+'_limit_K'])+' K</b></p>'+
+   '<details><summary>查看未舍入比较值</summary>'+kv([['申报 °C',esc(q[n+'_reported_C'])],['模型 °C',esc(q[n+'_model_C'])],['残差 K',esc(q[n+'_residual_K'])]])+'</details></div>';
+ }).join('');
+ const windows=Array.isArray(q.Tw_windows)?'<details><summary>绕组匹配窗口 · 含两端，±'+esc(q.Tw_window_K)+' K</summary><p>申报 '+esc(q.Tw_reported_C)+' °C，依次核对下列闭区间。</p>'+
+  q.Tw_windows.map(w=>'<div>'+code(w?.fingerprint)+' · '+(w?.matched?'命中':'未命中')+'<br>['+esc(w?.low_C)+', '+esc(w?.high_C)+'] °C</div>').join('')+'</details>':'';
+ return box('已执行',rows+windows);
+}
+function warnings(c){
+ const alerts=[];
+ const units=c.issues.filter(x=>x.code==='V1_unit');
+ for(const x of units)alerts.push('单位错误 · '+esc(x.message));
+ if(units.length)alerts.push(c.coverage.skipped.some(x=>x.invalid_units?.length)?
+   '单位不符的字段保留原值，依赖检查停审。请核实原始单位后重跑。':'请核对依赖关系。旧报告可能用错误单位复算，修正后重跑。');
+ if(!c.coverage.audited_count)alerts.push('覆盖不足 · 0/'+c.coverage.total+' 项自洽性检查执行，不能据此认定热平衡通过。');
+ if(c.issues.some(x=>x.code.startsWith('I1_'))&&c.issues.some(x=>x.code.startsWith('I2_')))
+  alerts.push('I1 和 I2 共用申报温度与损耗。两项拦截不等于两个独立故障，剖面仅表示关联部位。');
+ return alerts.length?'<aside class="caution">'+alerts.join('<br>')+'</aside>':'';
+}
+
+function evidence(c){
+ const rows=Object.entries(c.params).map(([k,p])=>[k,esc(p.value)+' '+esc(p.unit)+' · '+(p.verified===true?'声明已核实':'未核实')+
+  '<br>'+esc(p.source||'未提供来源')+' '+esc(Object.entries(p.palette??{}).map(([k,v])=>k+'='+v).join(' · '))]);
+ return '<details class="proof below"><summary>输入原值与证据 · '+esc(c.case_id)+'</summary><p>'+esc(c.description)+'</p>'+
+ kv([['来源文件',esc(String(typeof c.source_file==='string'?c.source_file:'').split(/[\\/]/).pop())],['输入摘要',code(c.provenance?.case_hash??'示例快照')],
+ ['设计限值',esc(c.limits??'未提供')],
+ ['申报记录 reported',esc(c.reported??'旧版报告未保存，请重跑')],...rows])+'</details>';
+}
+function motor(){
+ const rows=[
+ ['铜耗 / 铁耗','Pcu、Pfe [W]','记录温度、端部、AC/DC 和定转子范围，不能用总损耗替代。'],
+ ['环境边界','Ta [C]','冷却液入口温度单列。历史 EV5 扫描的 Ta 列不能直接当作环境温度。'],
+ ['绕组和定子','Tw、Ts [C]','标明节点、均值或热点、稳态或时间点。磁钢测点能否代表 Tr 需确认。'],
+ ['设计限值','Tw_max[C]','由设计方给出，不能把计算温度当上限。'],
+ ['匝数和相电阻','N_coil、N_series、R_phase','区分单线圈和每相串联匝数，记录并联支路、接法与相电阻温度。'],
+ ['电流 / 电压','I_rms、I_peak、U_bus','核对相与线、峰值与有效值。仅直流母线电压可填 U_bus。'],
+ ['轴端工况','n_rpm、T_out、P_out、eta','同一工况，记录 rpm、N·m、W、% 及系统边界。']];
+ return head('Motor-CAD 数据核对','手动转录指南 · 未连接求解器，不读取 .mot')+
+ '<article class="panel padding"><h3>先确认模型版本与结果所属工况</h3><p>记录界面路径、原字段、原单位、输入或保存结果、负载和冷却条件。具体软件字段名需实机确认。未核实项保持 verified=false。</p>'+
+ rows.map(([name,k,t])=>'<div class="entry"><strong>'+name+'</strong>　'+code(k)+'<p>'+t+'</p></div>').join('')+
+ '<h3>从设计表到审计报告</h3><p>按 docs/预审模板.csv 的列名另填副本，删除示例行。必填 case_id、Tw_max[C]、Pcu[W]、Pfe[W]、Ta[C]。进行 I1 检查还需 Rws[K/W]、Rsa[K/W]、Tw[C]，热阻须有独立依据。</p>'+
+ '<pre>python -m mdca audit design.csv --out-dir out/trial01</pre><p>使用新目录，回到总览打开生成的 audit.json。仿真输出不能充当台架实测。</p>'+btn('view',0,false,'返回总览')+'</article>';
+}
+
+const CX=260, CY=260, rad=d=>d*Math.PI/180;
+const pol=(r,a)=>[CX+r*Math.cos(rad(a)),CY+r*Math.sin(rad(a))];
+function sector(r1,r2,a1,a2){
+  const [x1,y1]=pol(r2,a1),[x2,y2]=pol(r2,a2),[x3,y3]=pol(r1,a2),[x4,y4]=pol(r1,a1);
+  return `M${x1},${y1}A${r2},${r2} 0 0 1 ${x2},${y2}L${x3},${y3}A${r1},${r1} 0 0 0 ${x4},${y4}Z`;
+}
+function ring(r1,r2){
+  const c=r=>`M${CX-r},${CY}A${r},${r} 0 1 1 ${CX+r},${CY}A${r},${r} 0 1 1 ${CX-r},${CY}Z`;
+  return c(r2)+c(r1);
+}
+function el(tag,at,parent,txt){
+  const e=document.createElementNS(NS,tag);
+  for(const k in at)e.setAttribute(k,at[k]);
+  if(txt)e.textContent=txt;
+  (parent||$('#svg')).appendChild(e);return e;
+}
+
+/* 部位标注：锚点在剖面上，文字在右侧列，y 单调递增，引线不交叉 */
+const CALL=[
+  {part:'housing',  label:'机壳',          r:179, a:-50, ly:110},
+  {part:'path',     label:'热路段',        r:166, a:-32, ly:165},
+  {part:'slot',     label:'绕组槽',        r:119, a:-15, ly:220},
+  {part:'magnet',   label:'磁钢 / 气隙',   r:83,  a:22.5,ly:278},
+  {part:'rotor',    label:'转子',          r:55,  a:60,  ly:336}
+];
+
+function build(){
+  const svg=$('#svg'); svg.innerHTML='';
+  el('path',{d:ring(172,186),class:'p st-struct'});                 // 机壳
+  el('path',{d:ring(160,172),class:'p','data-part':'path'});        // 热路段
+  el('path',{d:ring(132,160),class:'p st-struct'});                 // 定子轭
+  for(let i=0;i<12;i++)                                              // 绕组槽
+    el('path',{d:sector(106,132,i*30+4,(i+1)*30-4),class:'p','data-part':'slot'});
+  el('path',{d:ring(90,106),class:'p','data-part':'magnet'});       // 气隙
+  for(let i=0;i<8;i++)                                               // 磁钢
+    el('path',{d:sector(76,90,i*45+4,(i+1)*45-4),class:'p','data-part':'magnet'});
+  el('circle',{cx:CX,cy:CY,r:76,class:'p','data-part':'rotor'});    // 转子
+  el('circle',{cx:CX,cy:CY,r:18,class:'p st-struct'});              // 轴
+  // 母线 / 反电势：独立方块，位于标注列下方
+  el('rect',{x:520,y:410,width:150,height:56,rx:2,class:'p','data-part':'bus'});
+  el('text',{x:595,y:443,'text-anchor':'middle',class:'lb','data-lb':'bus'},null,'母线 / 反电势');
+  // 引线
+  CALL.forEach(c=>{
+    const [px,py]=pol(c.r,c.a);
+    const g=el('g',{'data-ld':c.part});
+    el('path',{d:`M${px},${py}H470L490,${c.ly}H506`,class:'ld'},g);
+    el('circle',{cx:px,cy:py,r:2,class:'ld-dot'},g);
+    el('text',{x:514,y:c.ly+4,class:'lb','data-lb':c.part},g,c.label);
+  });
+  svg.querySelectorAll('[data-part]').forEach(n=>n.addEventListener('click',()=>pickPart(n.dataset.part)));
+  svg.querySelectorAll('[data-lb]').forEach(n=>n.addEventListener('click',()=>{if(n.dataset.lb!=='housing')pickPart(n.dataset.lb)}));
+}
+
+
+function paint(){
+ const c=D.cases[caseIndex], map=c.map;
+ document.querySelectorAll('#svg [data-part]').forEach(n=>{
+  const p=n.dataset.part,k=keys[p],m=map.parts[k];
+  const color=k===map.primary&&m?.severity==='BLOCK'?' red':map.secondary.includes(k)?' orange':'';
+  n.setAttribute('class','p'+color+(part===p?' sel':part?' dim':''));
+ });
+ document.querySelectorAll('#svg [data-ld] .ld, #svg [data-ld] .ld-dot').forEach(n=>n.classList.toggle('on',n.parentNode.dataset.ld===part));
+ document.querySelectorAll('#svg [data-lb]').forEach(n=>n.classList.toggle('on',n.dataset.lb===part));
+}
+function pickPart(p){part=part===p?null:p;issueSel=null;overviewContent();paint()}
+const checkNames={
+ I1_kcl_violation:'稳态热平衡偏差',
+ I1_feedback_unstable:'热反馈增益达到或超过 1',
+ I2_negative_implied_Rws:'反推的绕组热阻为负'
+};
+const fieldNames={Rws:'绕组到定子的热阻',Rsa:'定子到环境的热阻',Rrs:'转子到定子的热阻',Pcu:'铜损',Pfe:'铁损',Peddy:'磁钢涡流损耗',Ta:'环境温度'};
+const hasNoChecks=c=>c.audit.overall_status==='AUDIT_PASS'&&c.coverage.audited_count===0;
+function summary(c){
+ const {coverage:cv,audit,v}=c;
+ const blocks=c.issues.filter(it=>it.severity==='BLOCK');
+ const heat=blocks.filter(it=>Object.hasOwn(checkNames,it.code)).length;
+ const inputs=blocks.filter(it=>it.code==='V2_optimistic').length;
+ const breakdown=heat+inputs===v.block_count&&v.block_count>0?
+  '<span class="breakdown">'+(heat?'<span>'+heat+' 项热模型矛盾</span>':'')+
+  (inputs?'<span>'+inputs+' 项输入未经验证，取值偏乐观</span>':'')+'</span>':'';
+ const verdict=hasNoChecks(c)?'口径通过，未做自洽性检查':
+  ({AUDIT_BLOCKED:'数据未通过审计',AUDIT_REVIEW:'需要人工复核',AUDIT_PASS:'已检查的项目通过'}[audit.overall_status]??audit.overall_status);
+ return '<div class="panel metrics">'+
+  '<div class="metric"><small>审计结论 '+code(audit.overall_status)+'</small><span class="value verdict'+(v.block_count?' danger':'')+'">'+esc(verdict)+'</span></div>'+
+  '<div class="metric"><small>拦截项合计</small><span class="count"><span class="value'+(v.block_count?' danger':'')+'">'+v.block_count+'</span>'+breakdown+'</span></div>'+
+  '<div class="metric"><small>自洽性检查</small><span class="value">'+cv.audited_count+'<span class="total"> / '+cv.total+' 项</span></span></div></div>';
+}
+// Keep the audit's own reference, residual and precision. No thermal calculation here.
+function quantity(value,unit){
+ return '<b>'+esc(String(value).replace(/^-/,'−'))+' <i>'+unit+'</i></b>';
+}
+function temperatures(d,node){
+ const q=d.comparison??{};
+ const cells=[['申报温度',q[node+'_reported_C']??d[node+'_reported_C'],'°C'],
+  ['热平衡参照',q[node+'_model_C']??d[node+'_kcl_true_C'],'°C'],
+  ['偏差',q[node+'_residual_K']??d[node+'_residual_K'],'K']];
+ if(!cells.every(([,v])=>Number.isFinite(v)))return '';
+ return '<span class="readings">'+cells.map(([label,n,u],i)=>'<span'+(i===2&&q[node+'_exceeded']===true?' class="danger"':'')+'><small>'+label+'</small>'+quantity(i===0?n:Number(n.toPrecision(9)),u)+'</span>').join('')+'</span>';
+}
+function issueDetail(it){
+ const d=it.detail??{},rows=[];
+ let note='';
+ if(it.code==='I1_kcl_violation'){
+  note='<p>按同一组损耗和热阻核对稳态热平衡（KCL）。偏差为申报温度减去热平衡参照。</p>'+
+   (d.Tr_reported_C!=null?'<strong>转子温度</strong>'+temperatures(d,'Tr'):'');
+  note+=clues(d);
+
+  if(d.tolerance_K)rows.push(['残差门槛','绕组 '+esc(d.tolerance_K.Tw)+' K'+(d.Tr_residual_K!=null?' · 转子 '+esc(d.tolerance_K.Tr)+' K':'')]);
+  if(d.Tr_fingerprint)rows.push(['转子线索',code(d.Tr_fingerprint)+' · 核对热阻是否误接绕组节点']);
+ }
+ if(it.code==='I2_negative_implied_Rws')note='<p>按给定的损耗和散热条件反推，绕组到定子的热阻为负。请核对申报温度和热阻。</p>';
+ if(d.source)rows.push(['来源',esc(d.source)]);
+ return note+kv([['原因码',code(it.code)],['关联字段',pills(it.params??[])],...rows])+
+  '<details><summary>报告原文</summary><p>'+esc(it.message)+'</p></details>';
+}
+function issueRow([it,i]){
+ const d=it.detail??{},open=i===issueSel,p=it.params?.[0];
+ const title=it.parts.includes('data')&&fieldNames[p]?esc(fieldNames[p])+code(p):esc(checkNames[it.code]??it.code);
+ const brief=it.code==='I1_kcl_violation'?temperatures(d,'Tw'):
+  it.code==='I2_negative_implied_Rws'&&Number.isFinite(d.Rws_implied_given_Rsa_KpW)?
+   '<span class="single"><small>绕组到定子</small>'+quantity(d.Rws_implied_given_Rsa_KpW,'K/W')+'</span>':'';
+ return '<div><button type="button" class="finding" data-action="issue" data-v="'+i+'" aria-expanded="'+open+'" aria-controls="evidence-'+i+'">'+
+  '<span class="detail-line"><strong>'+title+'</strong>'+status(it.severity)+'</span>'+brief+'</button>'+
+  '<div class="item-body" id="evidence-'+i+'"'+(open?'':' hidden')+'>'+(open?issueDetail(it):'')+'</div></div>';
+}
+function overviewContent(){
+ const c=D.cases[caseIndex],cv=c.coverage;
+ $('#partKeys').innerHTML=Object.entries(names).map(([p,n])=>btn('part',p,part===p,n)).join('');
+ const drawn=c.issues.map((x,i)=>[x,i]).filter(([x])=>(x.code==='I1_kcl_violation'||!x.parts.includes('data'))&&(!part||x.parts.includes(keys[part])));
+ const data=c.issues.map((x,i)=>[x,i]).filter(([x])=>x.code!=='I1_kcl_violation'&&x.parts.includes('data'));
+ const needsTw=cv.skipped.filter(x=>x.missing.length===1&&x.missing[0]==='Tw').map(x=>x.check);
+ const next=hasNoChecks(c)&&needsTw.includes('I1_thermal_kcl')&&needsTw.includes('I2_implied_resistance')?
+  '<p class="next"><strong>下一步</strong>补充同一工况下的绕组温度（Tw），就能核对稳态热平衡，并反推绕组热阻。</p>':'';
+ const group=data.every(([x])=>x.code==='V2_optimistic')?'偏乐观的输入':data.every(([x])=>x.code==='V2_conservative')?'按保守值申报的输入':'输入记录';
+ const opened=data.some(([,i])=>i===issueSel);
+ const empty=part?'<p class="muted">'+esc(names[part])+'暂无对应的检查结果。</p>':'';
+ $('#report').innerHTML=next+(drawn.length?'<div class="evidence">'+drawn.map(issueRow).join('')+'</div>':empty)+
+  (data.length?'<details '+(opened?'open':'')+'><summary>'+group+' · '+data.length+' 项</summary><div class="evidence">'+data.map(issueRow).join('')+'</div></details>':'')+
+  '<details><summary>未检查的判据 · '+cv.skipped_count+' 项</summary><ul class="compact">'+cv.skipped.map(x=>'<li>'+esc(x.desc)+'<small>'+code(x.check)+' · '+esc(x.reason??'')+(x.missing.length?' 缺少 '+esc(x.missing.join('、')):'')+'</small></li>').join('')+'</ul></details>';
+}
+function overview(){
+ const c=D.cases[caseIndex];
+ const unresolved=c.issues.some(x=>x.code==='I1_kcl_violation'&&x.parts.includes('data'));
+ const note=unresolved?'<p class="mapnote">本例的 I1 线索不足以定位单一部位。请核对明细中的温度与损耗记录。</p>':'';
+ return toolbar()+
+ summary(c)+warnings(c)+
+ '<div class="grid"><section class="panel"><header class="head"><h2>电机横剖面</h2><span class="diagram-tag">示意图</span></header><div class="graphic"><svg id="svg" viewBox="25 55 677 434" role="img" aria-label="电机横剖面"></svg></div><div class="legend"><span><i class="sw pr"></i>主要关联部位</span><span><i class="sw sc"></i>其他关联部位</span><span><i class="sw"></i>其余部位</span></div><div class="part-keys" id="partKeys"></div>'+note+thermalEvidence(c)+'</section>'+
+ '<section class="panel"><header class="head"><h2>审计明细</h2></header><div class="detail" id="report"></div></section></div>'+
+ evidence(c);
+}
+const humanClass={clean:'已审项通过',physically_impossible:'模型内矛盾',needs_review:'待人工确认'};
+function pre(){
+ return head('设计预审',link('docs/预审模板.csv')+' · 合成示例')+
+ '<div class="bar"><span class="bar-title">报告轮次</span>'+btn('round',0,round===0,'首轮 · 原模板')+btn('round',1,round===1,'第二轮 · 文档演练')+'</div>'+
+ '<div class="cols3">'+(round?D.after:D.before).rows.map((r,i)=>{
+ const a=D.inputs[i],orig=a['R_phase.winding_constraint'],model=round?(i===0?'fixed_wire':i===2?'':orig):orig;
+ return '<article class="panel padding"><div class="tagline">'+status(r.status)+'<small>'+esc(r.source)+'</small></div><h3 class="below">'+esc(r.case_id)+'</h3>'+kv([['分类',esc(humanClass[r.class]??r.class_label)],['原始档位',esc(r.tier_label)+' · '+code(r.rule)],['匝数',code(a['N_ref[turns]']+' → '+a['N_coil[turns]'])],['相电阻',code(a['R_ref[Ohm]']+' → '+a['R_phase[Ohm]']+' Ω')],['约束',model?code(model):'未声明'],['已审',pills(r.checks_run)],['原因码',pills([...r.block_codes,...r.review_codes])]])+(r.warnings.length?'<div class="callout">'+esc(r.warnings.join('；'))+'</div>':'')+'</article>';
+ }).join('')+'</div><details class="proof below"><summary>报告编号</summary>'+esc((round?D.after:D.before).report_id)+'</details>';
+}
+function cond(){
+ const c=D.conditions[condition];
+ return head('公式适用条件',link('docs/公式依据.md'))+
+ '<div class="bar">'+D.conditions.map((a,i)=>btn('cond',i,i===condition,a[0].split(' · ')[0])).join('')+'</div>'+
+ '<article class="panel padding"><h3>'+esc(c[0])+'</h3><div class="cards below">'+['公式、量纲及来源','物理适用前提','程序实际分支与阈值','当前证据与缺项','确认路线'].map((label,i)=>'<section><span class="section-label">'+label+'</span><p>'+esc(c[i+1])+'</p></section>').join('')+'</div></article>';
+}
+function tasks(){
+ const list=D.tasks.filter(x=>tKind==='all'||x.kind===tKind), cmp=D.after.comparison;
+ return head('补件追踪','')+
+ '<div class="bar filters"><span class="bar-title">补件类型</span>'+['all',...new Set(D.tasks.map(x=>x.kind))].map(k=>btn('kind',k,k===tKind,k==='all'?'全部':k)).join('')+'</div>'+
+ '<div class="grid"><section class="panel"><header class="head"><h3>首轮补件清单</h3><p>来自 tasks.csv · '+list.length+' 条</p></header>'+list.map(t=>'<article class="entry"><div class="tagline">'+status(t.kind)+'<strong>'+esc(t.case_id)+'</strong><small>'+esc(t.source)+'</small></div>'+(t.kind==='SCOPE'?'<details><summary>展开未审范围</summary><p>'+esc(t.observation)+'</p><p><strong>行动：</strong>'+esc(t.action)+'</p></details>':'<p>'+code(t.code)+'</p><p>'+esc(t.observation)+'</p><p><strong>行动：</strong>'+esc(t.action)+'</p>')+'<details><summary>字段与追踪标识</summary>'+kv([['字段',esc(t.fields)],['case_hash',code(t.case_hash)],['report_id',code(t.report_id)],['回填列','owner / response / evidence / reviewer（原表为空）']])+'</details></article>').join('')+'</section>'+
+ '<section class="panel"><header class="head"><h3>两轮对比</h3></header>'+cmp.changes.map(x=>'<article class="entry"><h3>'+esc(x.case_id)+'</h3><div class="tagline below">'+status(x.before)+'<span>→</span>'+status(x.after)+'</div>'+kv([['新增判据',pills(x.checks_added)],['停审判据',pills(x.checks_lost)],['新增发现',pills(x.findings_added)],['移除发现',pills(x.findings_removed)]])+(x.checks_lost.length?'<div class="callout warn">该项已停审，原问题是否解决仍需核对。</div>':'')+'</article>').join('')+
+ '<article class="entry"><p class="muted">未变化：'+cmp.unchanged_count+' 条</p><details><summary>两轮报告编号</summary>'+kv([['首轮',code(cmp.reference_report_id)],['次轮',code(D.after.report_id)]])+'</details></article></section></div>';
+}
+function chain(){
+ const g=D.formula[groupIndex];
+ return head('公式链审查',link('formula_chain_review.py')+' 的合成对照情景：<strong>'+D.formula.length+' 组 / '+D.formula_count+' 情景 / 0 差异 / 0 执行错误（示例快照）</strong>。')+
+ '<div class="bar">'+D.formula.map((a,i)=>btn('group',i,i===groupIndex,a.title)).join('')+'</div>'+
+ '<section class="panel"><header class="head"><h3>'+esc(g.title)+'</h3><p>'+code(g.key)+'</p></header>'+g.rows.map(x=>'<article class="entry"><div class="tagline"><h3>'+esc(x.name)+'</h3>'+status(x.status)+'</div>'+kv([['输入口径',esc(x.basis)],['独立预期',esc(x.expected)],['实际覆盖',x.did?'已执行':'未执行 · '+pills(x.missing)],['实际原因码',pills(x.issues.map(i=>i.severity+':'+i.code))],['预期对照',x.agree?'一致':'不一致']])+'</article>').join('')+'</section>';
+}
+function render(){
+ $('#tabs').innerHTML=tabLabels.map((name,i)=>btn('view',i,i===view,name)).join('');
+ $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor][view]();
+ if(view===0){build();overviewContent();paint();bindImport()}
+}
+function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-action]');if(!b)return;const k=b.dataset.action,v=b.dataset.v;
+ if(k==='part'){pickPart(v);return refocus(k,v)}
+ if(k==='issue'){issueSel=issueSel===+v?null:+v;overviewContent();return refocus(k,v)}
+ if(k==='view')view=+v;
+ if(k==='case'){caseIndex=+v;part=null;issueSel=firstIssue()}
+ if(k==='round')round=+v;
+ if(k==='cond')condition=+v;
+ if(k==='kind')tKind=v;
+ if(k==='group')groupIndex=+v;
+ render();refocus(k,v);
+});
+$('#sources').innerHTML=sources.map(link).join(' · ');render();
+</script></body></html>

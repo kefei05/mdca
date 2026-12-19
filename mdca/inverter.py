@@ -22,7 +22,7 @@ MDCA A 路核心引擎：反推器 + 电磁-热全链路自洽性判据集 + 矛
 
     引擎 B · 热网络反推与多工况有界误差自洽性审计（Thermal Inversion & Set-Membership）
       I1_thermal_kcl         当同时给出 (R, P, T) 时，检验节点 KCL 与热反馈方程残差；
-                             自动诊断 6 种典型错法指纹：
+                             匹配 6 种典型错法的候选指纹，不能单凭温度确定原因：
                                · kcl_missing_pcu_in_rsa   铜损漏乘 Rsa（违反节点 KCL）
                                · topo_rotor_on_winding    转子热阻 Rrs 误挂在绕组 Tw 上
                                · unconverged_cold         冷态铜损直代，未做温度修正
@@ -76,8 +76,9 @@ ALPHA_CU_DEFAULT = 0.00393          # 铜电阻温度系数 1/K (@20℃)
 TREF_DEFAULT = 20.0                 # 默认参考温度 ℃
 # KCL 残差的判定门槛（K）。真实台架的申报温度常带 ±1~2 K 读数误差，
 # 所以门槛 = 这个基础值 + reported 里申报的 Tw_unc / Tr_unc。
-# 指纹匹配（精确还原某种错法）不走这个放宽，始终保持严格。
+# 指纹窗口独立于 KCL 超差门槛，不随读数不确定度放宽。
 KCL_TOL_K = 0.5
+TW_FINGERPRINT_TOL_K = 0.35
 
 # Boglietti 2008 Eq.(2): R0 = 0.167 / A_housing (m²), 等效 h0 = 5.95 W/(m²·K)
 BOGLIETTI_R0_COEFF = 0.167          # K·m²/W
@@ -583,10 +584,28 @@ def audit_electromagnetic_chain(
 # ==========================================================================
 
 
+def kcl_diagnostic_notes(detail: Mapping[str, Any]) -> List[str]:
+    """审计与预审共用的排查线索。候选只解释偏差，不参与拦截判定。"""
+    notes = []
+    candidates = detail.get("Tw_fingerprint_candidates")
+    if candidates:
+        prefix = "绕组可能原因" if len(candidates) == 1 else "绕组有多种可能原因，仅凭温度无法区分"
+        notes.append(prefix + "：" + "；".join(
+            f"[{c['fingerprint']}] {c['check']}" for c in candidates))
+    elif candidates == []:
+        notes.append("绕组未匹配已知指纹，请核对损耗分配和测温位置")
+    elif detail.get("Tw_fingerprint"):  # 兼容仅含单值指纹的旧报告
+        notes.append(f"绕组可能原因：待核对 {detail['Tw_fingerprint']}")
+    if detail.get("Tr_fingerprint"):
+        notes.append(f"转子可能原因：[{detail['Tr_fingerprint']}] 核对转子热阻是否接到绕组 Tw 而非定子 Ts")
+    return notes
+
+
 def audit_thermal_kcl_and_inversion(
     params: Mapping[str, Any],
     reported: Optional[Mapping[str, Any]] = None,
     meta: Optional[Mapping[str, Any]] = None,
+    *, skip_i1: bool = False, skip_i2: bool = False,
 ) -> Tuple[Dict[str, Any], List[AuditFinding]]:
     """单工况热网络反推与 KCL 守恒残差审计（I1 & I2）。
 
@@ -627,7 +646,7 @@ def audit_thermal_kcl_and_inversion(
     # ------------------------------------------------------------------
     # I1: 当同时给出了 (Rws, Rsa) 和申报温度 Tw_rep 时，检验 KCL 与热反馈方程自洽性
     # ------------------------------------------------------------------
-    if rws is not None and rsa is not None and tw_rep is not None:
+    if not skip_i1 and rws is not None and rsa is not None and tw_rep is not None:
         out["checks_run"].append("I1_thermal_kcl")
         req = rws + rsa
         g_true = alpha * req * pcu0
@@ -640,6 +659,9 @@ def audit_thermal_kcl_and_inversion(
             "Tw_reported_C": round(float(tw_rep), 3),
             "Tr_reported_C": round(float(tr_rep), 3) if tr_rep is not None else None,
             "g_true": round(g_true, 5),
+            # 保留旧摘要，同时记录实际比较量，不能用三位小数回推边界判定。
+            "comparison": {"gain": g_true, "Tw_reported_C": float(tw_rep),
+                           "Tw_limit_K": tol_tw, "Tw_window_K": TW_FINGERPRINT_TOL_K},
             "tolerance_K": {"Tw": round(tol_tw, 3), "Tr": round(tol_tr, 3)},
             "declared_uncertainty_K": {"Tw": tw_unc, "Tr": tr_unc},
         }
@@ -661,6 +683,8 @@ def audit_thermal_kcl_and_inversion(
             tr_true = (ts_true + rrs * peddy) if (rrs is not None and peddy > 0) else None
 
             err_tw = float(tw_rep) - tw_true
+            i1_detail["comparison"].update(Tw_model_C=tw_true, Tw_residual_K=err_tw,
+                                           Tw_exceeded=abs(err_tw) > tol_tw)
             i1_detail["Tw_kcl_true_C"] = round(tw_true, 3)
             i1_detail["Ts_kcl_true_C"] = round(ts_true, 3)
             i1_detail["Tr_kcl_true_C"] = round(tr_true, 3) if tr_true is not None else None
@@ -679,70 +703,58 @@ def audit_thermal_kcl_and_inversion(
             tw_pfe_thru_rws = tref + ((ta - tref) + req * (pfe + peddy) + req * pcu0) / (1.0 - g_true)
             tw_no_peddy = tref + ((ta - tref) + rsa * pfe + req * pcu0) / (1.0 - g_true)
 
-            candidates_tw = {
-                "kcl_missing_pcu_in_rsa": (
-                    tw_no_rsa_pcu,
-                    "违反节点 KCL：铜损 Pcu 只乘了 Rws，漏掉了流经定子到环境 Rsa 的压降 Rsa·Pcu",
-                ),
-                "unconverged_cold": (
-                    tw_cold,
-                    "未做铜损温度修正：直接用参考温度 Tref 下的冷态铜损 P0 算温升",
-                ),
-                "unconverged_1step": (
-                    tw_1step,
-                    "热反馈未迭代收敛：只用冷态温度代了一次 Pcu(Tw_cold) 即停止",
-                ),
-                "kcl_pfe_through_rws": (
-                    tw_pfe_thru_rws,
-                    "节点注入位置错误：把定子铁损 Pfe 也乘了绕组热阻 Rws（多算了 Rws·Pfe）",
-                ),
-                "kcl_missing_peddy": (
-                    tw_no_peddy,
-                    "漏计转子损耗：定子到环境热路漏掉了转子涡流损耗 Peddy",
-                ),
-            }
-
-            matched_tw_fp: Optional[str] = None
-            matched_tw_desc: str = ""
             if abs(err_tw) > tol_tw:
-                best_fp, best_diff = None, 999.0
-                for fp_name, (val, desc) in candidates_tw.items():
-                    if math.isnan(val):
+                hypotheses = {
+                    "kcl_missing_pcu_in_rsa": (tw_no_rsa_pcu, "核对定子到环境的温升是否漏算 Rsa·Pcu"),
+                    "unconverged_cold": (tw_cold, "核对铜损是否直接用了冷态值，未按温度修正"),
+                    "unconverged_1step": (tw_1step, "查看迭代记录，核对铜损是否只更新了一次"),
+                    "kcl_pfe_through_rws": (tw_pfe_thru_rws, "核对绕组热阻 Rws 支路是否误计铁损"),
+                    "kcl_missing_peddy": (tw_no_peddy, "核对定子热流合计是否漏掉涡流损耗 Peddy"),
+                }
+                # 用未舍入值检查闭区间；按标识排序只为输出稳定，不表示可能性。
+                matches = []
+                windows = []
+                for fp, (value, hint) in sorted(hypotheses.items()):
+                    if not math.isfinite(value):
                         continue
-                    d = abs(float(tw_rep) - val)
-                    if d < best_diff:
-                        best_fp, best_diff, matched_tw_desc = fp_name, d, desc
-                if best_fp is not None and best_diff <= 0.35:
-                    matched_tw_fp = best_fp
-                    i1_detail["Tw_fingerprint"] = best_fp
-                    i1_detail["Tw_fingerprint_value_C"] = round(candidates_tw[best_fp][0], 3)
-                    i1_detail["Tw_fingerprint_diff_K"] = round(best_diff, 4)
+                    low, high = value - TW_FINGERPRINT_TOL_K, value + TW_FINGERPRINT_TOL_K
+                    hit = low <= float(tw_rep) <= high
+                    windows.append({"fingerprint": fp, "low_C": low, "high_C": high, "matched": hit})
+                    if hit:
+                        matches.append({"fingerprint": fp, "value_C": round(value, 3),
+                                        "diff_K": round(abs(float(tw_rep) - value), 4), "check": hint})
+                i1_detail["comparison"]["Tw_windows"] = windows
+                i1_detail["Tw_fingerprint_candidates"] = matches
+                if len(matches) == 1:  # 保留旧单值接口；多解时不向汇总和部位图虚报单一指纹
+                    match = matches[0]
+                    i1_detail["Tw_fingerprint"] = match["fingerprint"]
+                    i1_detail["Tw_fingerprint_value_C"] = match["value_C"]
+                    i1_detail["Tw_fingerprint_diff_K"] = match["diff_K"]
 
             # 3) 转子温度 Tr 残差与拓扑挂错指纹
-            matched_tr_fp: Optional[str] = None
             if tr_rep is not None and tr_true is not None and rrs is not None:
                 err_tr = float(tr_rep) - tr_true
                 i1_detail["Tr_residual_K"] = round(err_tr, 3)
+                i1_detail["comparison"].update(Tr_reported_C=float(tr_rep), Tr_model_C=tr_true,
+                                               Tr_residual_K=err_tr, Tr_limit_K=tol_tr,
+                                               Tr_exceeded=abs(err_tr) > tol_tr, Tr_window_K=0.15)
                 # 指纹：Tr = Tw_rep + Rrs * Peddy（把转子热阻挂在绕组 Tw 上而非定子 Ts 上）
                 tr_on_winding = float(tw_rep) + rrs * peddy
-                if abs(float(tr_rep) - tr_on_winding) <= 0.15 and abs(float(tw_rep) - ts_true) > tol_tw:
-                    matched_tr_fp = "topo_rotor_on_winding"
-                    i1_detail["Tr_fingerprint"] = matched_tr_fp
+                if (abs(err_tr) > tol_tr and abs(float(tw_rep) - ts_true) > tol_tw
+                        and tr_on_winding - 0.15 <= float(tr_rep) <= tr_on_winding + 0.15):
+                    i1_detail["Tr_fingerprint"] = "topo_rotor_on_winding"
                     i1_detail["Tr_fingerprint_value_C"] = round(tr_on_winding, 3)
                     i1_detail["Tr_fingerprint_diff_K"] = round(abs(float(tr_rep) - tr_on_winding), 4)
 
             if abs(err_tw) > tol_tw or (tr_rep is not None and tr_true is not None and abs(float(tr_rep) - tr_true) > tol_tr):
                 msg_parts = [
                     f"申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）："
-                    f"申报 Tw={float(tw_rep):.2f}℃ vs 收敛真解 {tw_true:.2f}℃（偏差 {err_tw:+.2f} K）"
+                    f"申报 Tw={float(tw_rep):.3f}℃，模型复算 {tw_true:.3f}℃（偏差 {err_tw:+.3f} K）"
                 ]
-                if matched_tw_fp:
-                    msg_parts.append(f"定位根因[{matched_tw_fp}]：{matched_tw_desc}")
-                if matched_tr_fp:
+                if tr_rep is not None and tr_true is not None:
                     msg_parts.append(
-                        f"转子拓扑错误[{matched_tr_fp}]：申报 Tr={float(tr_rep):.2f}℃ 等于 "
-                        f"Tw + Rrs·Peddy（把转子挂在绕组 Tw 上而非定子 Ts 上，真实 Tr={tr_true:.2f}℃）"
-                    )
+                        f"申报 Tr={float(tr_rep):.3f}℃，模型复算 {tr_true:.3f}℃（偏差 {err_tr:+.3f} K）")
+                msg_parts.extend(kcl_diagnostic_notes(i1_detail))
                 findings.append(AuditFinding(
                     "I1_kcl_violation", "BLOCK",
                     "；".join(msg_parts),
@@ -753,7 +765,7 @@ def audit_thermal_kcl_and_inversion(
     # ------------------------------------------------------------------
     # I2: 从申报温度 + 损耗反推隐含热阻（Implied Thermal Resistances）
     # ------------------------------------------------------------------
-    if tw_rep is not None:
+    if not skip_i2 and tw_rep is not None:
         out["checks_run"].append("I2_implied_resistance")
         tw_v = float(tw_rep)
         pcu_at_tw = pcu0 * (1.0 + alpha * (tw_v - tref))
@@ -1334,7 +1346,8 @@ def build_coverage(params: Mapping[str, Any], reported: Mapping[str, Any],
 # ==========================================================================
 
 
-def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = None, *,
+                           invalid_units=()) -> Dict[str, Any]:
     """对一个 Case 运行 A 路全部适用的自洽性判据（引擎 A + 引擎 B）。
 
     返回：
@@ -1359,8 +1372,20 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
         or {}
     )
 
-    em_rep, em_findings = audit_electromagnetic_chain(case.params, meta=meta)
-    th_rep, th_findings = audit_thermal_kcl_and_inversion(case.params, reported=reported, meta=meta)
+    # 保留原始输入作证据。失配值不能参与计算，也不能被缺省热参数悄悄替代。
+    invalid = set(invalid_units)
+    usable = {k: v for k, v in case.params.items() if k not in invalid}
+    meta = {k: v for k, v in meta.items() if k not in invalid}
+    common = {"Pcu", "Pfe", "Peddy", "Ta", "alpha", "Tref", "Tw", "Tr", "Rsa"}
+    dependencies = {
+        "I1_thermal_kcl": common | {"Rws", "Rrs"},
+        "I2_implied_resistance": common | {"Ts", "A_case"},
+    }
+    em_rep, em_findings = audit_electromagnetic_chain(usable, meta=meta)
+    th_rep, th_findings = audit_thermal_kcl_and_inversion(
+        usable, reported=reported, meta=meta,
+        skip_i1=bool(invalid & dependencies["I1_thermal_kcl"]),
+        skip_i2=bool(invalid & dependencies["I2_implied_resistance"]))
 
     all_findings: List[AuditFinding] = list(em_findings) + list(th_findings)
     checks_run: List[str] = list(em_rep.get("checks_run", [])) + list(th_rep.get("checks_run", []))
@@ -1381,6 +1406,14 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
         checks_run.append("I4_topology_reduction")
 
     coverage = build_coverage(case.params, reported, checks_run, meta)
+    for row in coverage["skipped"]:
+        name = row["check"]
+        fields = dependencies.get(name) or {
+            key.split(".")[0] for item in CHECK_REQUIREMENTS[name] for key in item.split(" | ")}
+        bad = sorted(invalid & fields)
+        if bad:
+            row["invalid_units"] = bad
+            row["reason"] = "单位不符，停审：" + "、".join(bad)
 
     return {
         "ran": bool(checks_run),
@@ -1590,6 +1623,17 @@ def selftest() -> bool:
     check("⑱ KCL 门槛：放宽后残差 3.5K 超门槛 3.0K → 仍 BLOCK",
           any(f.code == "I1_kcl_violation" for f in _f18),
           f"residual={(_c18.get('I1_kcl') or {}).get('Tw_residual_K')}")
+
+    # 19) 完整模型 20 + 30 / 0.9；冷态直代 20 + 30 与漏计 Peddy 的 20 + 27 / 0.9 同为 50℃。
+    collision = {"Ta": 20, "Tref": 20, "Pcu": 10, "Pfe": 1, "Peddy": 1.5,
+                 "Rws": 0.5, "Rsa": 2, "alpha": 0.004}
+    report, findings = audit_thermal_kcl_and_inversion(collision, reported={"Tw": 50})
+    detail = report["I1_kcl"]
+    check("⑲ KCL 超差但两种错法同温 → 仍拦截，保留两条线索",
+          any(f.code == "I1_kcl_violation" and f.severity == "BLOCK" for f in findings)
+          and detail["Tw_residual_K"] == -3.333 and "Tw_fingerprint" not in detail
+          and sorted(c["fingerprint"] for c in detail.get("Tw_fingerprint_candidates", []))
+          == ["kcl_missing_peddy", "unconverged_cold"], str(detail))
 
     print(f"自测结果：{'全部通过' if ok else '有失败项'}")
     return ok
