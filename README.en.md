@@ -28,6 +28,8 @@ python -m mdca plugins
 python -m mdca audit cases/ --plugins thermal,scaling
 ```
 
+When installed from a wheel built from this repository, use either `mdca audit` or `python -m mdca audit`. Run `python -m mdca.local_server` to open the local UI and read an existing Motor-CAD `.mot` file. The UI shows source values, proposed field mappings, and conflicts for review and confirmation. It does not modify the source file, launch Motor-CAD, or run a solver.
+
 ## Audit modes
 
 | Mode | Scope |
@@ -42,7 +44,7 @@ A-road checks cover quantities such as flux linkage, torque constant, back EMF, 
 - Use a candidate JSON object, a JSONL file with one candidate per line, or a directory of candidate files. The `review` command also accepts a JSON array or an object with a `cases` array.
 - Start from the [candidate schema](mdca_schema.json) and the [sample cases](cases/). Each parameter records a value and a unit. Depending on the parameter, a candidate can also record bounds, verification status, and conventions such as RMS versus peak or reference temperature.
 - By default, `audit` writes `out/audit.json` and appends history to `out/ledger.jsonl`. `review` writes `out/review.json`. Use `--md` to request a Markdown report.
-- Audit outcomes have stable codes. `AUDIT_PASS` means the candidate passed the checks that ran. `AUDIT_REVIEW` flags a finding for review. `AUDIT_BLOCKED` identifies a blocking finding. Batch review prioritizes findings across candidates.
+- Read `engineering_audit.status` first. `PASS` means the required checks were fully executed and found no blocker. `BLOCK` means a blocking finding was found, even if some required checks are incomplete. `INCOMPLETE` means the required scope is unspecified or some required checks, points, or evidence are still missing. Legacy `AUDIT_*` values remain available for compatibility.
 
 Save separate review rounds with `python -m mdca review cases_edge/ --out-dir out/before --md out/before.md`. After checking the evidence, repeat with `--compare out/before/review.json --out-dir out/after --md out/after.md`. Compare candidate IDs, findings and checks skipped. JSON retains the legacy classification keys. The console and Markdown show what to verify before simulation.
 

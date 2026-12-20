@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from . import run_diagnostics as diag
+from .resources import resource_path
 from .audit_core import (
     AUDIT_BLOCKED, AUDIT_PASS, AUDIT_REVIEW, CONSTRAINT_VERSION, INTERVAL_CAPABLE,
     OPTIONAL, OUT_DIR, REQUIRED_A, ROOT, SCHEMA_VERSION, STATUS_RANK, Case, Issue, Param,
@@ -181,7 +182,7 @@ def cmd_audit(paths: List[str], plugins: Any = None) -> int:
     output_dir = options.get("--out-dir", OUT_DIR)
     if not paths:
         paths = ["cases"]
-    protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
+    protected = {resource_path("grading.json"), resource_path("mdca_schema.json")}
     found, failures = collect_candidates(paths, parse_case_doc, protected=protected)
     for failure in failures:
         print(f"[跳过] {failure['source']}：{failure['reason']}")

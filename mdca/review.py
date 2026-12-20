@@ -49,6 +49,7 @@ from .case_io import collect_candidates, publish_reports, run_cases_serial, spli
 from .audit_core import audit, load_case, parse_case_doc
 from .audit_result import PURPOSES  # noqa: E402
 from .grading import grade, load_config  # noqa: E402
+from .resources import resource_path
 from .inverter import kcl_diagnostic_notes
 from .provenance import LEDGER_NAME, sha256_bytes
 from .review_compare import compare_reports, comparison_lines, read_reference, trace_entry
@@ -721,7 +722,7 @@ def _run_review(argv: List[str]) -> int:
         except (ValueError, OSError) as exc:
             print(f"参照报告读取失败 {reference_path.name} · {exc}")
             return 2
-    protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
+    protected = {resource_path("grading.json"), resource_path("mdca_schema.json")}
     found, failures = collect_candidates(targets, parse_case_doc, arrays=True, protected=protected)
     rows: List[Dict[str, Any]] = []
     def invoke(candidate):

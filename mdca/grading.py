@@ -27,13 +27,14 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+from .resources import resource_path
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
 
-ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = ROOT / "grading.json"
+CONFIG_PATH = resource_path("grading.json")
 
 TIER_ORDER = {"eliminate": 0, "manual": 1, "refine": 2, "external": 3}
 # 冲突时取更保守（序号小）的一方

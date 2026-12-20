@@ -11,7 +11,7 @@ MODULES = (
     "__init__", "__main__", "anatomy", "audit_core", "audit_result", "case_io", "checks", "cli", "csv_input",
     "grading", "inverter", "palette", "plugin_scaling", "plugin_thermal", "plugins",
     "provenance", "review", "review_compare", "review_tasks", "run_diagnostics",
-    "scaling", "schema", "spec_audit", "thermal",
+    "resources", "scaling", "schema", "spec_audit", "thermal",
 )
 FILES = (
     "LICENSE", "grading.json", "mdca_schema.json", "pilot_check.py",

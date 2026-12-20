@@ -12,6 +12,7 @@ from .cli import REQUIRED_A
 from .inverter import CHECK_DESC, CHECK_REQUIREMENTS
 from .palette import PALETTE_FIELDS
 from .schema import REQUIRED_PARAMS, REQUIRED_TOP
+from .resources import resource_path
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,10 +55,10 @@ def coverage_codes(calls: list[ast.Call]) -> set[str]:
 def selftest() -> bool:
     calls = source_calls("inverter")
     blocks = block_codes(calls + source_calls("audit_core") + source_calls("cli") + source_calls("palette"))
-    grading = read_json(ROOT / "grading.json")["block_kinds"]
+    grading = read_json(resource_path("grading.json"))["block_kinds"]
     registered = set(grading["hard_violation"]) | set(grading["data_issue"])
     covered = coverage_codes(calls)
-    schema = read_json(ROOT / "mdca_schema.json")
+    schema = read_json(resource_path("mdca_schema.json"))
     params = set(schema["properties"]["params"]["required"])
     palette = schema["definitions"]["param"]["properties"]["palette"]["properties"]
     missing = []

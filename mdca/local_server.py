@@ -17,6 +17,7 @@ import webbrowser
 from .model_sessions import ModelSession, SessionError, SessionStore
 from .motorcad import MotReadError, parse_mot
 from .motorcad_mapping import MappingConfirmation, preview_mapping
+from .resources import resource_path
 
 
 PAGE_ROUTE = "/mdca/"
@@ -30,7 +31,7 @@ IDLE_TIMEOUT = 15 * 60
 MAX_CONNECTIONS = 4
 _CLOSE_DRAIN_BYTES = 64 * 1024
 _CLOSE_DRAIN_SECONDS = 0.2
-PAGE = Path(__file__).resolve().parents[1] / "docs" / "MDCA-graphite-review.html"
+PAGE = resource_path("docs/MDCA-graphite-review.html")
 _OFFLINE_CSP = b"connect-src 'none';"
 _LOCAL_CSP = b"connect-src 'self';"
 _SESSION_TOKEN = re.compile(r"[0-9a-f]{64}")

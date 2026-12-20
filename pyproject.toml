@@ -19,12 +19,13 @@ classifiers = [
 ]
 dependencies = []
 
+[project.scripts]
+mdca = "mdca.__main__:entrypoint"
+
 [project.urls]
 Homepage = "https://github.com/kefei05/mdca"
 Source = "https://github.com/kefei05/mdca"
 
 [tool.setuptools]
 packages = ["mdca"]
-
-[tool.setuptools.package-data]
-mdca = ["../grading.json", "../mdca_schema.json"]
+include-package-data = false

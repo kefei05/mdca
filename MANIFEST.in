@@ -1,0 +1,2 @@
+include grading.json mdca_schema.json
+include docs/MDCA-graphite-review.html
