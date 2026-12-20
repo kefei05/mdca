@@ -115,12 +115,136 @@ pre{white-space:pre-wrap;background:#eef2f6;padding:12px}
 .tabs{flex-wrap:wrap}
 @media(max-width:760px){#open{margin-left:0}.tools{gap:6px}.tabs{flex-wrap:wrap!important}.intro{flex-wrap:wrap}}
 
+section.verdict{display:grid;grid-template-columns:2fr repeat(4,1fr);background:white;border:1px solid var(--line);border-left:5px solid var(--tone);--tone:var(--accent);padding:17px 0;margin:12px 0 0;align-items:center;border-radius:6px}
+section.verdict[data-state=BLOCK]{--tone:var(--red)}section.verdict[data-state=PASS]{--tone:var(--pass)}section.verdict[data-state=INCOMPLETE]{--tone:var(--orange)}
+section.verdict>div{padding:0 20px;min-width:0;overflow-wrap:anywhere}section.verdict>div+div{border-left:1px solid var(--line)}section.verdict strong{display:block;font:650 21px/1.45 system-ui;font-variant-numeric:tabular-nums}section.verdict>div:first-child strong{color:var(--tone);font-size:18px}section.verdict small,.jump{font-size:13px;color:var(--mute)}
+.jump{display:flex;gap:20px;flex-wrap:wrap;margin:10px 0 15px}.jump a{color:var(--accent)}.jump a:last-child{margin-left:auto}
+.auditlist{padding:18px 22px;overflow-wrap:anywhere;margin-top:14px;scroll-margin-top:12px}.auditlist h2{margin:0 0 12px;font-size:17px}.trace{border-top:1px solid var(--line);padding:9px 0}.trace summary{color:var(--accent);cursor:pointer;font-weight:600}.auditrow{display:grid;grid-template-columns:32% minmax(0,1fr);padding:11px 0;gap:12px;border-top:1px solid var(--line)}.auditrow p{margin:5px 0}.rawgrid{overflow:auto}.rawgrid table{width:100%;text-align:left;border-collapse:collapse}.rawgrid td,.rawgrid th{padding:9px 12px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.rawgrid th,.lead{background:#f4f7fc}.rawgrid td:nth-child(2){font-weight:600}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}.lead{padding:15px;border:1px solid var(--line);border-radius:6px}.query pre,.trace pre{max-height:330px;overflow:auto;overflow-wrap:anywhere}.tools{flex-wrap:wrap}.tools select{max-width:100%}.tools #open{background:#244782;color:white}.tools #open:hover{background:#183465}
+@media(max-width:820px){section.verdict{grid-template-columns:1fr 1fr;gap:10px}section.verdict>div:first-child{grid-column:1/-1}section.verdict>div{padding:0 12px}.auditrow{grid-template-columns:1fr}.auditlist{padding:12px}.jump{gap:8px}.jump a:last-child{margin-left:0}.rawgrid table{min-width:520px}}
+
+.thermalstrip{display:flex;align-items:center;gap:10px 24px;flex-wrap:wrap;padding:12px 18px;background:#f7fafe;border:1px solid var(--line);border-top:0;font-variant-numeric:tabular-nums;color:#42536c;font-size:13px}
+.thermalstrip b{color:var(--ink);font-size:14px;overflow-wrap:anywhere}.thermalstrip span:first-child{color:var(--accent);font-weight:650}.thermalstrip .excess{color:var(--red)}
+@media(max-width:760px){.thermalstrip{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}.thermalstrip span:first-child{grid-column:1/-1}.thermalstrip b{display:block}}
+/* 离线审计工作区 */
+:root{--ink:#162337;--accent:#16559b;--bg:#f1f4f8;--line:#d5dfeb;--mono:"Cascadia Mono","Consolas",monospace}
+body{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.top{padding-top:18px}
+.intro .mark{padding:6px 10px;background:#12335e;color:white;border-radius:5px;letter-spacing:.06em;border:none;font:700 18px/1.3 var(--mono)}
+.intro h1{font-size:24px;letter-spacing:.01em}
+.localmark{font-size:13px;color:#486076;display:flex;align-items:center;gap:8px}
+.localmark:before{content:'';width:8px;height:8px;border-radius:50%;background:#198569;box-shadow:0 0 0 4px #d8eee7}
+.tabs{margin-top:8px}.tabs button{font-size:14px;letter-spacing:.01em}
+.tools .bar-title{max-width:100%}.tools button,.tools select{border-radius:6px;font-size:14px;border-color:#cfdae8}
+.tools #open{border:none;background:#174e91;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;min-height:38px}
+#open svg{width:18px;height:18px;flex:none}
+.tools select{min-width:0;max-width:min(100%,460px);font-size:14px}
+.batchnav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin:0 0 13px}
+.batchnav button{padding:5px 11px;color:var(--mute);background:white;border:1px solid var(--line);border-radius:5px;line-height:1.4}
+.batchnav button[aria-pressed=true]{background:#143f72;color:white;border-color:#143f72}
+.batchnav button:disabled{color:#72849b;background:transparent;cursor:default}
+.batchnav .position{margin-left:auto;font-variant-numeric:tabular-nums}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #4081cc;outline-offset:2px}
+.verdict[data-state]{margin-top:8px;padding-block:14px}.verdict[data-state] strong{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+.verdict[data-state] small{font-weight:500}.jump{align-items:center;gap:14px;margin:10px 0 13px}
+.jump a{font-weight:550;text-decoration:none}.jump a:hover{text-decoration:underline}
+.grid>.panel,.auditlist,.verdict[data-state]{border-radius:9px;box-shadow:0 2px 4px #16233705}
+.panel>.head{background:white;border-radius:9px 9px 0 0}
+.graphic{background-color:#f8fbff;background-image:radial-gradient(#bccfe17a .7px,transparent .9px);background-size:14px 14px}
+#svg .p{fill-opacity:1;stroke-opacity:1;stroke:#647f99;stroke-width:.9;fill:#d9e5f1}
+#svg .shaft{fill:url(#steel);stroke:#4f6b84}
+#svg .yoke{fill:#d0ddec}
+#svg .housing{fill:#829bb4}
+#svg .p[data-part=slot]{fill:url(#wind)}
+#svg .p[data-part=path]{fill:#deebf3}
+#svg .gap{fill:#f6fbff}
+#svg .p[data-part=magnet]:not(.gap){fill:#7192b1}
+#svg .p[data-part=rotor]{fill:url(#steel)}
+#svg .p[data-part=bus]{fill:#e6eff9}
+#svg .p[data-part].red{fill:#f89599;stroke:#ad2838;stroke-width:1.6}
+#svg .p[data-part].orange{fill:#ffd3a0;stroke:#c56305;stroke-width:1.6}
+#svg .p[data-part].sel,#svg .p[data-part]:hover{stroke:#0751ae;stroke-width:2.8}
+#svg .p.dim{opacity:.44}
+#svg .ld{stroke:#597590;stroke-width:1.1}
+#svg .ld-dot{fill:#174375;stroke:white;stroke-width:1.1}
+#svg .lb{font:600 16px "Microsoft YaHei UI",sans-serif;fill:#294361}
+#svg .lb.on{fill:#0751ae;text-decoration:underline}
+#svg .guide{pointer-events:none}
+.legend .sw{background:#d7e4f0}.legend .sw.pr{background:#f89599;border-color:#ad2838}.legend .sw.sc{background:#ffd3a0;border-color:#c56305}
+.item-body,.clues,.thermal,.mapnote,.trace,.rawgrid{font-size:14px}
+.clues{background:#fff9eb;border-color:#c68222;padding:12px 14px}.clues article{padding-top:8px;margin:8px 0}
+.clues article>b,.lead h3{font-size:15px;display:block;margin:0 0 3px}
+.clues code{font-size:12px}.clues small{font-size:13px}
+.lead h3{color:var(--accent);font-size:16px}.lead p{margin:6px 0}
+.auditrow>div{min-width:0}.auditrow .trace,.lead .trace{margin-top:6px}
+.trace pre,.query pre{font:13px/1.55 var(--mono);white-space:pre-wrap}
+.rawgrid tr:target,.rawgrid tr.spot{background:#fff1ce;outline:2px solid #cd8a2a;outline-offset:-2px}
+.rawgrid tr{scroll-margin-block:120px}.rawtools{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin:0 0 12px}
+.rawtools input{border:1px solid #9fb4cf;background:white;padding:8px 10px;border-radius:5px;font:inherit;width:min(100%,320px)}
+.rawtools output{color:var(--mute);font-size:13px}
+.rawpath{background:#eaf2fd;color:#174782;cursor:pointer;border:1px solid #ccddf1;padding:2px 6px;margin:1px 3px 1px 0;font:13px/1.5 var(--mono);border-radius:4px;overflow-wrap:anywhere}
+.rawpath:hover{background:#d8e8fd}
+.watch{font-size:14px;color:var(--mute);margin:8px 0}.basis{font-size:14px;color:var(--mute);line-height:1.75}
+.case-note{padding:10px;border:1px solid #eac590;margin-bottom:12px;background:#fffaee;border-radius:6px}
+.case-note summary{color:#864909}
+.muted:empty{display:none}
+@media(max-width:760px){
+ .localmark{font-size:12px;margin-right:4px}.intro h1{font-size:19px}.intro .mark{font-size:14px;padding:5px 7px}
+ .tabs button{font-size:13px;padding:6px}.tools button{font-size:13px}.batchnav .position{margin-left:0}
+ .grid>.panel:nth-child(2){grid-row:1}
+ .tools #open{min-height:35px;padding:7px 11px}.batchnav button{padding:5px 8px}
+ .rawtools input{width:100%}.auditrow{gap:4px}.jump{gap:8px}
+ .verdict[data-state]{padding-block:10px}.verdict[data-state] strong{font-size:17px}
+ .verdict[data-state]>div:nth-child(even){border-left:0}
+ .thermalstrip{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.thermalstrip span{overflow-wrap:anywhere}
+ #svg .lb{font-size:19px}
+}
+@media(max-width:380px){.localmark{display:none}.tabs button{font-size:12px}.intro .mark{font-size:13px}}
+
+@media(max-width:470px){
+ .tabs{display:grid!important;grid-template-columns:repeat(3,1fr);gap:0 6px}
+ .tabs button{min-height:34px;padding:4px 2px}
+}
+/* 部件、引线、文字及筛选按钮共用同一色标。 */
+[data-tone=red]{--signal:#aa2035;--tint:#fff1f2;--edge:#df8e99}
+[data-tone=orange]{--signal:#95440a;--tint:#fff4e3;--edge:#dc9b4e}
+#svg .lb[data-tone]{fill:var(--signal,#294361)}
+#svg [data-tone] .ld{stroke:var(--signal,#597590)}
+#svg [data-tone] .ld-dot{fill:var(--signal,#174375)}
+#svg [data-tone]:not([data-tone=neutral]) .ld{stroke-width:1.7}
+#svg .lb[data-tone]:not([data-tone=neutral]){font-weight:750}
+#svg .lb.on{fill:var(--signal,#0751ae);text-decoration:underline}
+#svg .p[data-part].red{fill:#f9a9ad;stroke:#b21e32}
+#svg .p[data-part].orange{fill:#ffdaa3;stroke:#aa510b}
+#svg .p[data-part].sel{stroke-width:3}
+#partKeys button[data-tone]:not([data-tone=neutral]){background:var(--tint);color:var(--signal);border-color:var(--edge);font-weight:650}
+#partKeys button.on{box-shadow:inset 0 0 0 1px currentColor}
+.legend .sw.pr{background:#f9a9ad}.legend .sw.sc{background:#ffdaa3}
+.subnav{background:#e4ecf8;padding:9px 12px;border-radius:7px;gap:8px}.subnav b{color:#183f73;margin-right:6px}
+.subnav select{max-width:100%;border:1px solid #a3b9d4;padding:6px;border-radius:5px;font:inherit;color:var(--ink);min-width:0}
+.sourceBar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:9px 14px;border-radius:6px;margin-bottom:10px;font-size:14px;overflow-wrap:anywhere}
+.demoSource{background:#fff5df;color:#75430d;border:1px solid #eccb91}
+.fileSource{background:#e2eefc;color:#15477e;border:1px solid #bed5ee}
+.sourceBar b{font-weight:700}.scopeLine{padding:7px 14px;font-size:13px;background:white;color:#405470;border:1px solid var(--line);border-top:none}
+.legacyNote{padding:10px 14px;color:#78410b;background:#fff4dc;border-left:4px solid #b36e10}
+.verdict .attention strong{color:#964a0a}
+@media(max-width:820px){
+ .rawgrid table,.rawgrid tbody{display:block;min-width:0;width:100%}
+ .rawgrid thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .rawgrid tr:not([hidden]){display:block;margin:5px 3px 10px;border:1px solid #cbd9ea;border-radius:7px;padding:8px 11px}
+ .rawgrid td{display:block;border:none;padding:3px 0;white-space:normal;overflow-wrap:anywhere}
+ .rawgrid td:first-child code{font-size:15px;font-weight:650;white-space:normal}
+ .rawgrid td+td{display:grid;grid-template-columns:6em minmax(0,1fr);gap:6px}
+ .rawgrid td:nth-child(2):before{content:"申报值与单位"}
+ .rawgrid td:nth-child(3):before{content:"口径与来源"}
+ .rawgrid td+td:before{font-size:13px;color:#495f76;font-weight:400}
+ .sourceBar{padding:8px 10px;font-size:13px;gap:4px 10px}
+}
 </style></head><body>
 <main class="shell">
-<header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div></div>
+<header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div><span class="localmark">离线只读</span></div>
 <nav id="tabs" class="tabs" aria-label="审计视图"></nav></header>
 <section id="pane" class="pane" aria-label="当前视图"></section>
-<footer class="foot"><details><summary>数据来源与审计范围</summary><p>总览可载入本地 audit.json。其他页面为独立教学样例，来自 04dce81 与 I1 诊断修订。模型复算不代表实测。外部链接仅在点击时打开。</p><div class="sources" id="sources"></div></details></footer>
+<footer class="foot"><details><summary>数据来源与审计范围</summary><p>总览可载入本地 audit.json 或 P1 单案查询 JSON。前三案为内核生成的合成示例。其他页面为独立教学样例，来自 04dce81 与 I1 诊断修订。模型复算不代表实测。外部链接仅在点击时打开。</p><div class="sources" id="sources"></div></details></footer>
 </main>
 <script id="data" type="application/json">{
  "cases": [
@@ -3436,6 +3560,13 @@ pre{white-space:pre-wrap;background:#eef2f6;padding:12px}
   ]
  }
 }</script>
+<script type="application/json" id="engineering-samples">
+[
+{"schema":"1.0","case_id":"DEMO-A","params":{"Pcu":{"value":10.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Pfe":{"value":1.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Ta":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Tref":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rsa":{"value":2.0,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{"Tw":50},"validation":{"blocked":true,"issues":[{"code":"I1_kcl_violation","severity":"BLOCK","message":"申报温度与给定损耗/热阻不满足稳态热流守恒（KCL）；申报 Tw=50.000℃，模型复算 53.333℃（偏差 -3.333 K）；绕组有多种可能原因，仅凭温度无法区分：[kcl_missing_peddy] 核对定子热流合计是否漏掉涡流损耗 Peddy；[unconverged_cold] 核对铜损是否直接用了冷态值，未按温度修正","params":["Tw","Rws","Rsa","Pcu"],"detail":{"Tw_reported_C":50.0,"Tr_reported_C":null,"g_true":0.1,"comparison":{"gain":0.1,"Tw_reported_C":50.0,"Tw_limit_K":0.5,"Tw_window_K":0.35,"Tw_model_C":53.333333333333336,"Tw_residual_K":-3.3333333333333357,"Tw_exceeded":true,"Tw_windows":[{"fingerprint":"kcl_missing_pcu_in_rsa","low_C":29.854081632653063,"high_C":30.554081632653066,"matched":false},{"fingerprint":"kcl_missing_peddy","low_C":49.65,"high_C":50.35,"matched":true},{"fingerprint":"kcl_pfe_through_rws","low_C":54.37222222222222,"high_C":55.07222222222222,"matched":false},{"fingerprint":"unconverged_1step","low_C":52.65,"high_C":53.35,"matched":false},{"fingerprint":"unconverged_cold","low_C":49.65,"high_C":50.35,"matched":true}]},"tolerance_K":{"Tw":0.5,"Tr":0.5},"declared_uncertainty_K":{"Tw":0.0,"Tr":0.0},"Ts_kcl_true_C":47.667,"Tr_kcl_true_C":null,"Tw_kcl_true_C":53.333,"Tw_residual_K":-3.333,"Tw_fingerprint_candidates":[{"fingerprint":"kcl_missing_peddy","value_C":50.0,"diff_K":0.0,"check":"核对定子热流合计是否漏掉涡流损耗 Peddy"},{"fingerprint":"unconverged_cold","value_C":50.0,"diff_K":0.0,"check":"核对铜损是否直接用了冷态值，未按温度修正"}]}}],"block_count":1,"review_count":0},"source_file":"demo-A.json","engineering_audit":{"version":"1.1","purpose":"thermal","required_configuration":"thermal-2","required_checks":["I1_thermal_kcl","I2_implied_resistance"],"status":"BLOCK","status_reasons":["I1_kcl_violation"],"execution":{"status":"COMPLETED","reason":null},"coverage":{"required_total":2,"required_executed":2,"required_fully_executed":["I1_thermal_kcl","I2_implied_resistance"],"required_unreviewed":[],"executed":["I1_thermal_kcl","I2_implied_resistance"],"unreviewed":["C1a_flux_linkage","C1b_kt_flux","C1c_back_emf","C1d_bus_voltage_margin","C2a_copper_loss_ohm","C2b_turn_scaling_R","C2c_slot_fill_factor","C3a_mech_power","C3b_efficiency_closure"],"not_applicable":["I3_multipoint_consistency","I4_topology_reduction"],"required_nodes":["Tw"],"required_nodes_executed":["Tw"],"required_nodes_unreviewed":[]},"evidence":{"complete":true,"unresolved":[]},"anomalies":["I1_kcl_violation"],"case_hash":"d9a3da833d68248b1402afd106cd63a4673586027b186d677967a6ff7c258362","input_status":"PARSED","review_migration":[],"checks":[{"check":"C1a_flux_linkage","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["lambda_pm","kw","Phi_pole","N_series"],"depends_on":["B_delta","L_stack","N_coil","N_series","Phi_pole","alpha_p","kw","lambda_pm","tau_p"],"missing_fields":["lambda_pm","kw","Phi_pole","N_series"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1b_kt_flux","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"depends_on":["Kt","lambda_pm","p"],"missing_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1c_back_emf","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","lambda_pm","n_rpm","p"],"depends_on":["E_line_pk","lambda_pm","n_rpm","p"],"missing_fields":["E_line_pk","lambda_pm","n_rpm","p"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1d_bus_voltage_margin","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","U_bus"],"depends_on":["E_line_pk","U_bus"],"missing_fields":["E_line_pk","U_bus"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2a_copper_loss_ohm","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Pcu","R_phase","I_rms | I_peak"],"depends_on":["I_peak","I_rms","Pcu","R_phase"],"missing_fields":["R_phase","I_rms | I_peak"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2b_turn_scaling_R","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"depends_on":["N_coil","N_ref","N_series","R_phase","R_ref"],"missing_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2c_slot_fill_factor","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"depends_on":["A_cu_enamel","A_cu_net","A_env","A_slot","K_f"],"missing_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3a_mech_power","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["P_out","T_out","n_rpm"],"depends_on":["P_out","T_out","n_rpm"],"missing_fields":["P_out","T_out","n_rpm"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3b_efficiency_closure","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["eta","P_out","P_loss"],"depends_on":["P_loss","P_out","eta"],"missing_fields":["eta","P_out","P_loss"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I1_thermal_kcl","applicable":true,"executed":true,"status":"EXECUTED","required_fields":["Rws","Rsa","Tw","Pcu","Pfe","Ta"],"depends_on":["Pcu","Peddy","Pfe","Rrs","Rsa","Rws","Ta","Tr_unc","Tr_uncertainty","Tref","Tw","Tw_unc","Tw_uncertainty","alpha"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":null,"applicability_reason":null,"anomaly":true,"finding_codes":["I1_kcl_violation"],"evidence":{"Tw_reported_C":50.0,"Tr_reported_C":null,"g_true":0.1,"comparison":{"gain":0.1,"Tw_reported_C":50.0,"Tw_limit_K":0.5,"Tw_window_K":0.35,"Tw_model_C":53.333333333333336,"Tw_residual_K":-3.3333333333333357,"Tw_exceeded":true,"Tw_windows":[{"fingerprint":"kcl_missing_pcu_in_rsa","low_C":29.854081632653063,"high_C":30.554081632653066,"matched":false},{"fingerprint":"kcl_missing_peddy","low_C":49.65,"high_C":50.35,"matched":true},{"fingerprint":"kcl_pfe_through_rws","low_C":54.37222222222222,"high_C":55.07222222222222,"matched":false},{"fingerprint":"unconverged_1step","low_C":52.65,"high_C":53.35,"matched":false},{"fingerprint":"unconverged_cold","low_C":49.65,"high_C":50.35,"matched":true}],"gain_threshold":1.0,"gain_operator":">=","residual_operator":">","candidate_operator":"\u003c="},"tolerance_K":{"Tw":0.5,"Tr":0.5},"declared_uncertainty_K":{"Tw":0.0,"Tr":0.0},"Ts_kcl_true_C":47.667,"Tr_kcl_true_C":null,"Tw_kcl_true_C":53.333,"Tw_residual_K":-3.333,"Tw_fingerprint_candidates":[{"fingerprint":"kcl_missing_peddy","value_C":50.0,"diff_K":0.0,"check":"核对定子热流合计是否漏掉涡流损耗 Peddy"},{"fingerprint":"unconverged_cold","value_C":50.0,"diff_K":0.0,"check":"核对铜损是否直接用了冷态值，未按温度修正"}]},"nodes":{"Tw":{"declared":true,"status":"EXECUTED","reason":null,"source_paths":["reported.Tw"],"missing_fields":[],"rejected_fields":{},"evidence":{"Tw_reported_C":50.0,"Tw_limit_K":0.5,"Tw_model_C":53.333333333333336,"Tw_residual_K":-3.3333333333333357,"Tw_exceeded":true},"required":true},"Ts":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I2_implied_resistance","applicable":true,"executed":true,"status":"EXECUTED","required_fields":["Tw","Pcu","Pfe","Ta"],"depends_on":["A_case","Pcu","Peddy","Pfe","Rsa","Ta","Tr","Tref","Ts","Tw","alpha"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":null,"applicability_reason":null,"anomaly":false,"finding_codes":[],"evidence":{"comparison":{"Tw_C":50.0,"Ta_C":20.0,"rise_K":30.0,"Pcu_W":11.200000000000001,"total_loss_W":13.700000000000001,"threshold":0.0,"operator":"\u003c=","Rsa_declared":2.0,"Ts_from_Rsa":47.400000000000006,"Rws_given_Rsa":0.23214285714285662},"Tw_C":50.0,"Ta_C":20.0,"Pcu_at_Tw_W":11.2,"Ptot_at_Tw_W":13.7,"Req_strict_bounds_KpW":[2.18978,2.67857],"Rsa_upper_bound_KpW":2.18978,"Rws_implied_given_Rsa_KpW":0.23214},"nodes":{"Tw":{"declared":true,"source_paths":["reported.Tw"],"status":"EXECUTED","reason":null,"missing_fields":[],"rejected_fields":{},"evidence":{"Tw_C":50.0,"rise_K":30.0,"Pcu_W":11.200000000000001,"total_loss_W":13.700000000000001},"required":false},"Ts":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I3_multipoint_consistency","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp","R/x"],"depends_on":["R/x","Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"operating_points_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I4_topology_reduction","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Req_w","Req_sr","Rfc"],"depends_on":["Req_sr","Req_w","Rfc"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"topology_spec_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false}],"declarations":{"Tw":[{"path":"reported.Tw","record":50,"implicit_unit":"C"}],"Tw_max":[{"path":"limits.Tw_max","record":155,"implicit_unit":"C"}]},"original_input":{"schema":"1.0","case_id":"DEMO-A","params":{"Pcu":{"value":10,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Pfe":{"value":1,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Ta":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"Tref":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"},"Rsa":{"value":2,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{"Tw":50}},"legacy_status":"AUDIT_BLOCKED"},"consistency":{"coverage":{"audited":["I1_thermal_kcl","I2_implied_resistance"],"skipped":[{"check":"C1a_flux_linkage","desc":"磁链 λpm = N·kw·Φ 闭合","missing":["lambda_pm","kw","Phi_pole","N_series"]},{"check":"C1b_kt_flux","desc":"转矩常数 Kt = 1.5·p·λpm","missing":["Kt","lambda_pm","p","Kt.palette.current_basis"]},{"check":"C1c_back_emf","desc":"线反电势 = √3·ωe·λpm","missing":["E_line_pk","lambda_pm","n_rpm","p"]},{"check":"C1d_bus_voltage_margin","desc":"反电势占母线余量","missing":["E_line_pk","U_bus"]},{"check":"C2a_copper_loss_ohm","desc":"铜损 = 3·I²·R","missing":["R_phase","I_rms | I_peak"]},{"check":"C2b_turn_scaling_R","desc":"按申报的线规或总净铜面积约束核对相电阻","missing":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"]},{"check":"C2c_slot_fill_factor","desc":"核对槽满率的分子与分母","missing":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"]},{"check":"C3a_mech_power","desc":"机械功率 = T·ω","missing":["P_out","T_out","n_rpm"]},{"check":"C3b_efficiency_closure","desc":"效率分母闭合","missing":["eta","P_out","P_loss"]}],"audited_count":2,"skipped_count":9,"total":11,"note":"审了 2/11 条判据，9 条未审"},"thermal_single":{"I1_kcl":{"Tw_reported_C":50.0,"Tr_reported_C":null,"g_true":0.1,"comparison":{"gain":0.1,"Tw_reported_C":50.0,"Tw_limit_K":0.5,"Tw_window_K":0.35,"Tw_model_C":53.333333333333336,"Tw_residual_K":-3.3333333333333357,"Tw_exceeded":true,"Tw_windows":[{"fingerprint":"kcl_missing_pcu_in_rsa","low_C":29.854081632653063,"high_C":30.554081632653066,"matched":false},{"fingerprint":"kcl_missing_peddy","low_C":49.65,"high_C":50.35,"matched":true},{"fingerprint":"kcl_pfe_through_rws","low_C":54.37222222222222,"high_C":55.07222222222222,"matched":false},{"fingerprint":"unconverged_1step","low_C":52.65,"high_C":53.35,"matched":false},{"fingerprint":"unconverged_cold","low_C":49.65,"high_C":50.35,"matched":true}]},"tolerance_K":{"Tw":0.5,"Tr":0.5},"declared_uncertainty_K":{"Tw":0.0,"Tr":0.0},"Ts_kcl_true_C":47.667,"Tr_kcl_true_C":null,"Tw_kcl_true_C":53.333,"Tw_residual_K":-3.333,"Tw_fingerprint_candidates":[{"fingerprint":"kcl_missing_peddy","value_C":50.0,"diff_K":0.0,"check":"核对定子热流合计是否漏掉涡流损耗 Peddy"},{"fingerprint":"unconverged_cold","value_C":50.0,"diff_K":0.0,"check":"核对铜损是否直接用了冷态值，未按温度修正"}]},"I2_implied":{"comparison":{"Tw_C":50.0,"Ta_C":20.0,"rise_K":30.0,"Pcu_W":11.200000000000001,"total_loss_W":13.700000000000001,"threshold":0.0,"operator":"\u003c=","Rsa_declared":2.0,"Ts_from_Rsa":47.400000000000006,"Rws_given_Rsa":0.23214285714285662},"Tw_C":50.0,"Ta_C":20.0,"Pcu_at_Tw_W":11.2,"Ptot_at_Tw_W":13.7,"Req_strict_bounds_KpW":[2.18978,2.67857],"Rsa_upper_bound_KpW":2.18978,"Rws_implied_given_Rsa_KpW":0.23214}}},"audit":{"overall_status":"AUDIT_BLOCKED"}},
+{"schema":"1.0","case_id":"DEMO-B","params":{"Pcu":{"value":10.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Pfe":{"value":1.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Ta":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Tref":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rsa":{"value":2.0,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{"Tw":53.333},"validation":{"blocked":false,"issues":[],"block_count":0,"review_count":0},"source_file":"demo-B.json","engineering_audit":{"version":"1.1","purpose":"thermal","required_configuration":"thermal-2","required_checks":["I1_thermal_kcl","I2_implied_resistance"],"status":"PASS","status_reasons":["required_checks_executed_without_anomaly"],"execution":{"status":"COMPLETED","reason":null},"coverage":{"required_total":2,"required_executed":2,"required_fully_executed":["I1_thermal_kcl","I2_implied_resistance"],"required_unreviewed":[],"executed":["I1_thermal_kcl","I2_implied_resistance"],"unreviewed":["C1a_flux_linkage","C1b_kt_flux","C1c_back_emf","C1d_bus_voltage_margin","C2a_copper_loss_ohm","C2b_turn_scaling_R","C2c_slot_fill_factor","C3a_mech_power","C3b_efficiency_closure"],"not_applicable":["I3_multipoint_consistency","I4_topology_reduction"],"required_nodes":["Tw"],"required_nodes_executed":["Tw"],"required_nodes_unreviewed":[]},"evidence":{"complete":true,"unresolved":[]},"anomalies":[],"case_hash":"2c47b0d7755fd4c5e2c8b98580930b28bc3b6e2b59c6677c2faff38d4ce11b60","input_status":"PARSED","review_migration":[],"checks":[{"check":"C1a_flux_linkage","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["lambda_pm","kw","Phi_pole","N_series"],"depends_on":["B_delta","L_stack","N_coil","N_series","Phi_pole","alpha_p","kw","lambda_pm","tau_p"],"missing_fields":["lambda_pm","kw","Phi_pole","N_series"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1b_kt_flux","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"depends_on":["Kt","lambda_pm","p"],"missing_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1c_back_emf","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","lambda_pm","n_rpm","p"],"depends_on":["E_line_pk","lambda_pm","n_rpm","p"],"missing_fields":["E_line_pk","lambda_pm","n_rpm","p"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1d_bus_voltage_margin","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","U_bus"],"depends_on":["E_line_pk","U_bus"],"missing_fields":["E_line_pk","U_bus"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2a_copper_loss_ohm","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Pcu","R_phase","I_rms | I_peak"],"depends_on":["I_peak","I_rms","Pcu","R_phase"],"missing_fields":["R_phase","I_rms | I_peak"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2b_turn_scaling_R","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"depends_on":["N_coil","N_ref","N_series","R_phase","R_ref"],"missing_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2c_slot_fill_factor","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"depends_on":["A_cu_enamel","A_cu_net","A_env","A_slot","K_f"],"missing_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3a_mech_power","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["P_out","T_out","n_rpm"],"depends_on":["P_out","T_out","n_rpm"],"missing_fields":["P_out","T_out","n_rpm"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3b_efficiency_closure","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["eta","P_out","P_loss"],"depends_on":["P_loss","P_out","eta"],"missing_fields":["eta","P_out","P_loss"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I1_thermal_kcl","applicable":true,"executed":true,"status":"EXECUTED","required_fields":["Rws","Rsa","Tw","Pcu","Pfe","Ta"],"depends_on":["Pcu","Peddy","Pfe","Rrs","Rsa","Rws","Ta","Tr_unc","Tr_uncertainty","Tref","Tw","Tw_unc","Tw_uncertainty","alpha"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":null,"applicability_reason":null,"anomaly":false,"finding_codes":[],"evidence":{"Tw_reported_C":53.333,"Tr_reported_C":null,"g_true":0.1,"comparison":{"gain":0.1,"Tw_reported_C":53.333,"Tw_limit_K":0.5,"Tw_window_K":0.35,"Tw_model_C":53.333333333333336,"Tw_residual_K":-0.0003333333333372934,"Tw_exceeded":false,"gain_threshold":1.0,"gain_operator":">=","residual_operator":">","candidate_operator":"\u003c="},"tolerance_K":{"Tw":0.5,"Tr":0.5},"declared_uncertainty_K":{"Tw":0.0,"Tr":0.0},"Ts_kcl_true_C":47.667,"Tr_kcl_true_C":null,"Tw_kcl_true_C":53.333,"Tw_residual_K":-0.0},"nodes":{"Tw":{"declared":true,"status":"EXECUTED","reason":null,"source_paths":["reported.Tw"],"missing_fields":[],"rejected_fields":{},"evidence":{"Tw_reported_C":53.333,"Tw_limit_K":0.5,"Tw_model_C":53.333333333333336,"Tw_residual_K":-0.0003333333333372934,"Tw_exceeded":false},"required":true},"Ts":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I2_implied_resistance","applicable":true,"executed":true,"status":"EXECUTED","required_fields":["Tw","Pcu","Pfe","Ta"],"depends_on":["A_case","Pcu","Peddy","Pfe","Rsa","Ta","Tr","Tref","Ts","Tw","alpha"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":null,"applicability_reason":null,"anomaly":false,"finding_codes":[],"evidence":{"comparison":{"Tw_C":53.333,"Ta_C":20.0,"rise_K":33.333,"Pcu_W":11.33332,"total_loss_W":13.83332,"threshold":0.0,"operator":"\u003c=","Rsa_declared":2.0,"Ts_from_Rsa":47.66664,"Rws_given_Rsa":0.49997352938062256},"Tw_C":53.333,"Ta_C":20.0,"Pcu_at_Tw_W":11.333,"Ptot_at_Tw_W":13.833,"Req_strict_bounds_KpW":[2.40962,2.94115],"Rsa_upper_bound_KpW":2.40962,"Rws_implied_given_Rsa_KpW":0.49997},"nodes":{"Tw":{"declared":true,"source_paths":["reported.Tw"],"status":"EXECUTED","reason":null,"missing_fields":[],"rejected_fields":{},"evidence":{"Tw_C":53.333,"rise_K":33.333,"Pcu_W":11.33332,"total_loss_W":13.83332},"required":false},"Ts":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I3_multipoint_consistency","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp","R/x"],"depends_on":["R/x","Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"operating_points_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I4_topology_reduction","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Req_w","Req_sr","Rfc"],"depends_on":["Req_sr","Req_w","Rfc"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"topology_spec_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false}],"declarations":{"Tw":[{"path":"reported.Tw","record":53.333,"implicit_unit":"C"}],"Tw_max":[{"path":"limits.Tw_max","record":155,"implicit_unit":"C"}]},"original_input":{"schema":"1.0","case_id":"DEMO-B","params":{"Pcu":{"value":10,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Pfe":{"value":1,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Ta":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"Tref":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"},"Rsa":{"value":2,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{"Tw":53.333}},"legacy_status":"AUDIT_PASS"},"consistency":{"coverage":{"audited":["I1_thermal_kcl","I2_implied_resistance"],"skipped":[{"check":"C1a_flux_linkage","desc":"磁链 λpm = N·kw·Φ 闭合","missing":["lambda_pm","kw","Phi_pole","N_series"]},{"check":"C1b_kt_flux","desc":"转矩常数 Kt = 1.5·p·λpm","missing":["Kt","lambda_pm","p","Kt.palette.current_basis"]},{"check":"C1c_back_emf","desc":"线反电势 = √3·ωe·λpm","missing":["E_line_pk","lambda_pm","n_rpm","p"]},{"check":"C1d_bus_voltage_margin","desc":"反电势占母线余量","missing":["E_line_pk","U_bus"]},{"check":"C2a_copper_loss_ohm","desc":"铜损 = 3·I²·R","missing":["R_phase","I_rms | I_peak"]},{"check":"C2b_turn_scaling_R","desc":"按申报的线规或总净铜面积约束核对相电阻","missing":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"]},{"check":"C2c_slot_fill_factor","desc":"核对槽满率的分子与分母","missing":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"]},{"check":"C3a_mech_power","desc":"机械功率 = T·ω","missing":["P_out","T_out","n_rpm"]},{"check":"C3b_efficiency_closure","desc":"效率分母闭合","missing":["eta","P_out","P_loss"]}],"audited_count":2,"skipped_count":9,"total":11,"note":"审了 2/11 条判据，9 条未审"},"thermal_single":{"I1_kcl":{"Tw_reported_C":53.333,"Tr_reported_C":null,"g_true":0.1,"comparison":{"gain":0.1,"Tw_reported_C":53.333,"Tw_limit_K":0.5,"Tw_window_K":0.35,"Tw_model_C":53.333333333333336,"Tw_residual_K":-0.0003333333333372934,"Tw_exceeded":false},"tolerance_K":{"Tw":0.5,"Tr":0.5},"declared_uncertainty_K":{"Tw":0.0,"Tr":0.0},"Ts_kcl_true_C":47.667,"Tr_kcl_true_C":null,"Tw_kcl_true_C":53.333,"Tw_residual_K":-0.0},"I2_implied":{"comparison":{"Tw_C":53.333,"Ta_C":20.0,"rise_K":33.333,"Pcu_W":11.33332,"total_loss_W":13.83332,"threshold":0.0,"operator":"\u003c=","Rsa_declared":2.0,"Ts_from_Rsa":47.66664,"Rws_given_Rsa":0.49997352938062256},"Tw_C":53.333,"Ta_C":20.0,"Pcu_at_Tw_W":11.333,"Ptot_at_Tw_W":13.833,"Req_strict_bounds_KpW":[2.40962,2.94115],"Rsa_upper_bound_KpW":2.40962,"Rws_implied_given_Rsa_KpW":0.49997}}},"audit":{"overall_status":"AUDIT_PASS"}},
+{"schema":"1.0","case_id":"DEMO-C","params":{"Pcu":{"value":10.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Pfe":{"value":1.0,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Ta":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Tref":{"value":20.0,"unit":"C","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"},"Rsa":{"value":2.0,"unit":"K/W","palette":{"method":"analytic"},"verified":true,"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{},"validation":{"blocked":false,"issues":[],"block_count":0,"review_count":0},"source_file":"demo-C.json","engineering_audit":{"version":"1.1","purpose":"thermal","required_configuration":"thermal-2","required_checks":["I1_thermal_kcl","I2_implied_resistance"],"status":"INCOMPLETE","status_reasons":["required_checks_not_executed"],"execution":{"status":"COMPLETED","reason":null},"coverage":{"required_total":2,"required_executed":0,"required_fully_executed":[],"required_unreviewed":["I1_thermal_kcl","I2_implied_resistance"],"executed":[],"unreviewed":["C1a_flux_linkage","C1b_kt_flux","C1c_back_emf","C1d_bus_voltage_margin","C2a_copper_loss_ohm","C2b_turn_scaling_R","C2c_slot_fill_factor","C3a_mech_power","C3b_efficiency_closure","I1_thermal_kcl","I2_implied_resistance"],"not_applicable":["I3_multipoint_consistency","I4_topology_reduction"],"required_nodes":[],"required_nodes_executed":[],"required_nodes_unreviewed":[]},"evidence":{"complete":false,"unresolved":["required_checks_not_executed"]},"anomalies":[],"case_hash":"386d7d30de19aeef8b21527f1d03dda200820aeba596c5439d9e2659bf272fe6","input_status":"PARSED","review_migration":[],"checks":[{"check":"C1a_flux_linkage","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["lambda_pm","kw","Phi_pole","N_series"],"depends_on":["B_delta","L_stack","N_coil","N_series","Phi_pole","alpha_p","kw","lambda_pm","tau_p"],"missing_fields":["lambda_pm","kw","Phi_pole","N_series"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1b_kt_flux","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"depends_on":["Kt","lambda_pm","p"],"missing_fields":["Kt","lambda_pm","p","Kt.palette.current_basis"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1c_back_emf","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","lambda_pm","n_rpm","p"],"depends_on":["E_line_pk","lambda_pm","n_rpm","p"],"missing_fields":["E_line_pk","lambda_pm","n_rpm","p"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C1d_bus_voltage_margin","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["E_line_pk","U_bus"],"depends_on":["E_line_pk","U_bus"],"missing_fields":["E_line_pk","U_bus"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2a_copper_loss_ohm","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Pcu","R_phase","I_rms | I_peak"],"depends_on":["I_peak","I_rms","Pcu","R_phase"],"missing_fields":["R_phase","I_rms | I_peak"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2b_turn_scaling_R","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"depends_on":["N_coil","N_ref","N_series","R_phase","R_ref"],"missing_fields":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C2c_slot_fill_factor","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"depends_on":["A_cu_enamel","A_cu_net","A_env","A_slot","K_f"],"missing_fields":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3a_mech_power","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["P_out","T_out","n_rpm"],"depends_on":["P_out","T_out","n_rpm"],"missing_fields":["P_out","T_out","n_rpm"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"C3b_efficiency_closure","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["eta","P_out","P_loss"],"depends_on":["P_loss","P_out","eta"],"missing_fields":["eta","P_out","P_loss"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I1_thermal_kcl","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Rws","Rsa","Tw","Pcu","Pfe","Ta"],"depends_on":["Pcu","Peddy","Pfe","Rrs","Rsa","Rws","Ta","Tr_unc","Tr_uncertainty","Tref","Tw","Tw_unc","Tw_uncertainty","alpha"],"missing_fields":["Tw"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"nodes":{"Tw":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Ts":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"status":"NOT_APPLICABLE","reason":"node_not_declared","source_paths":[],"missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I2_implied_resistance","applicable":true,"executed":false,"status":"SKIPPED","required_fields":["Tw","Pcu","Pfe","Ta"],"depends_on":["A_case","Pcu","Peddy","Pfe","Rsa","Ta","Tr","Tref","Ts","Tw","alpha"],"missing_fields":["Tw"],"rejected_fields":{},"invalid_units":[],"reason":"missing_fields","applicability_reason":null,"anomaly":null,"finding_codes":[],"evidence":null,"nodes":{"Tw":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Ts":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false},"Tr":{"declared":false,"source_paths":[],"status":"NOT_APPLICABLE","reason":"node_not_declared","missing_fields":[],"rejected_fields":{},"evidence":null,"required":false}},"required":true},{"check":"I3_multipoint_consistency","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp","R/x"],"depends_on":["R/x","Tw/Ts/Ta/Pcu","Tw_calc/Tw_exp"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"operating_points_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false},{"check":"I4_topology_reduction","applicable":false,"executed":false,"status":"NOT_APPLICABLE","required_fields":["Req_w","Req_sr","Rfc"],"depends_on":["Req_sr","Req_w","Rfc"],"missing_fields":[],"rejected_fields":{},"invalid_units":[],"reason":"not_applicable","applicability_reason":"topology_spec_not_declared","anomaly":null,"finding_codes":[],"evidence":null,"required":false}],"declarations":{"Tw_max":[{"path":"limits.Tw_max","record":155,"implicit_unit":"C"}]},"original_input":{"schema":"1.0","case_id":"DEMO-C","params":{"Pcu":{"value":10,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Pfe":{"value":1,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Peddy":{"value":1.5,"unit":"W","palette":{"method":"analytic"},"source":"fixture"},"Ta":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"Tref":{"value":20,"unit":"C","palette":{"method":"analytic"},"source":"fixture"},"alpha":{"value":0.004,"unit":"1/K","palette":{"method":"analytic"},"source":"fixture"},"Rws":{"value":0.5,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"},"Rsa":{"value":2,"unit":"K/W","palette":{"method":"analytic"},"source":"fixture"}},"limits":{"Tw_max":155,"temperature_type":"mean"},"reported":{}},"legacy_status":"AUDIT_PASS"},"consistency":{"coverage":{"audited":[],"skipped":[{"check":"C1a_flux_linkage","desc":"磁链 λpm = N·kw·Φ 闭合","missing":["lambda_pm","kw","Phi_pole","N_series"]},{"check":"C1b_kt_flux","desc":"转矩常数 Kt = 1.5·p·λpm","missing":["Kt","lambda_pm","p","Kt.palette.current_basis"]},{"check":"C1c_back_emf","desc":"线反电势 = √3·ωe·λpm","missing":["E_line_pk","lambda_pm","n_rpm","p"]},{"check":"C1d_bus_voltage_margin","desc":"反电势占母线余量","missing":["E_line_pk","U_bus"]},{"check":"C2a_copper_loss_ohm","desc":"铜损 = 3·I²·R","missing":["R_phase","I_rms | I_peak"]},{"check":"C2b_turn_scaling_R","desc":"按申报的线规或总净铜面积约束核对相电阻","missing":["R_phase","R_ref","N_ref","N_series | N_coil","R_phase.palette.winding_constraint"]},{"check":"C2c_slot_fill_factor","desc":"核对槽满率的分子与分母","missing":["K_f","A_cu_net | A_cu_enamel","A_env | A_slot"]},{"check":"C3a_mech_power","desc":"机械功率 = T·ω","missing":["P_out","T_out","n_rpm"]},{"check":"C3b_efficiency_closure","desc":"效率分母闭合","missing":["eta","P_out","P_loss"]},{"check":"I1_thermal_kcl","desc":"稳态热流守恒（KCL）","missing":["Tw"]},{"check":"I2_implied_resistance","desc":"隐含热阻反推","missing":["Tw"]}],"audited_count":0,"skipped_count":11,"total":11,"note":"审了 0/11 条判据，11 条未审"},"thermal_single":{}},"audit":{"overall_status":"AUDIT_PASS"}}
+]
+</script>
 <script>
 "use strict";
 const D=JSON.parse(document.querySelector('#data').textContent),$=s=>document.querySelector(s),NS='http://www.w3.org/2000/svg';
@@ -3457,54 +3588,300 @@ const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
 function normalize(r){
  const v=r?.validation,cv=r?.consistency?.coverage;
- if(r?.schema!=='1.0'||typeof r.case_id!=='string'||!isRecord(r.params)||typeof (r.description??'')!=='string'||
+ if(r?.schema!=='1.0'||typeof r.case_id!=='string'||!r.case_id.trim()||!isRecord(r.params)||typeof (r.description??'')!=='string'||
     !['AUDIT_PASS','AUDIT_REVIEW','AUDIT_BLOCKED'].includes(r.audit?.overall_status)||
     !Array.isArray(v?.issues)||!Array.isArray(cv?.skipped)||
     ![cv.total,cv.audited_count,cv.skipped_count,v.block_count].every(x=>Number.isSafeInteger(x)&&x>=0)||
     cv.skipped_count!==cv.skipped.length||cv.total!==cv.audited_count+cv.skipped_count||
     !cv.skipped.every(x=>strings(x?.missing)&&typeof x.check==='string')||
     !Object.values(r.params).every(p=>isRecord(p)&&Object.values(p.palette??{}).every(x=>x===null||typeof x!=='object')))throw Error('报告结构不完整');
+ const e=r.engineering_audit;
+ if(e!=null){
+  if(!['PASS','BLOCK','INCOMPLETE'].includes(e.status)||!Array.isArray(e.checks)||
+     !['executed','unreviewed','not_applicable','required_unreviewed'].every(k=>strings(e.coverage?.[k])))throw Error('工程状态不完整');
+  checkGroups(e);engineeringSummary({...r,issues:v.issues});rawInputs(e.original_input,e.case_hash,e.declarations);
+ }
  const parts=new Map();
  const issues=v.issues.map(x=>{
   if(typeof x?.code!=='string'||typeof x.severity!=='string'||!strings(x.params??[]))throw Error('异常条目不完整');
   const d=x.detail??{},cs=d.Tw_fingerprint_candidates;
   if(cs!==undefined&&(!Array.isArray(cs)||!cs.every(c=>typeof c?.fingerprint==='string'&&
       Number.isFinite(c.value_C)&&Number.isFinite(c.diff_K)&&typeof c.check==='string')))throw Error('候选数据不完整');
-  const ids=[cs===undefined?d.Tw_fingerprint:cs.length===1?cs[0].fingerprint:null,d.Tr_fingerprint];
-  let tags=[...new Set(ids.flatMap(id=>typeof id==='string'&&Object.hasOwn(D.fps,id)?D.fps[id]:[]))];
-  if(!tags.length)tags=[cs!==undefined?'data':Object.hasOwn(D.codes,x.code)?D.codes[x.code]:'data'];
-  if(tags.length>1)tags=tags.filter(k=>k!=='data');
-  for(const k of tags)if(k!=='data'){
-   const p=parts.get(k)??{count:0,severity:'INFO'};
-   p.count++;
-   if(x.severity==='BLOCK'||(x.severity==='REVIEW'&&p.severity!=='BLOCK'))p.severity=x.severity;
-   parts.set(k,p);
+  // 红色仅关联报告明确拦截的节点。候选可指向多个待核部位，不据此推断故障。
+  const direct=new Set(),possible=new Set();
+  if(x.code==='I1_kcl_violation'){
+   const q=e?.checks.find(row=>row.check==='I1_thermal_kcl')?.evidence?.comparison??d.comparison;
+   if(q?.Tw_exceeded===true)direct.add('winding');
+   if(q?.Tr_exceeded===true)direct.add('rotor');
+   const ids=[...(cs?.map(c=>c.fingerprint)??[d.Tw_fingerprint]),d.Tr_fingerprint];
+   for(const id of ids)if(typeof id==='string'&&Object.hasOwn(D.fps,id))
+    for(const k of D.fps[id])if(k!=='data')possible.add(k);
+  }else if(Object.hasOwn(D.codes,x.code))direct.add(D.codes[x.code]);
+  const tags=[...new Set([...direct,...possible])];
+  if(!tags.length)tags.push('data');
+  for(const k of tags)if(k!=='data'&&['BLOCK','REVIEW'].includes(x.severity)){
+   const tone=direct.has(k)&&x.severity==='BLOCK'?'red':'orange';
+   if(parts.get(k)!=='red')parts.set(k,tone);
   }
   return {...x,parts:tags};
  });
- const rank={BLOCK:2,REVIEW:1,INFO:0};
- const ordered=[...parts.keys()].filter(k=>rank[parts.get(k).severity]).sort((a,b)=>
-   rank[parts.get(b).severity]-rank[parts.get(a).severity]||parts.get(b).count-parts.get(a).count);
- return {...r,coverage:cv,v,issues,map:{parts:Object.fromEntries(parts),primary:ordered[0],secondary:ordered.slice(1)}};
+ return {...r,coverage:cv,v,issues,map:{parts:Object.fromEntries(parts)}};
 }
-const demos=D.cases.map(normalize);
+/* P2 只读视图。状态、优先级和比较量全部来自报告。 */
+const captions={PARTIAL:'部分执行',thermal_nodes_unreviewed:'仍有热节点未审',no_steady_state:'无稳定解，未执行温差比较',independent_evidence_unrecorded:'尚无可区分候选的独立证据',derived_from_audit_input:'与本案输入同源，暂不计权',independent_verified_origin_unrecorded:'缺少核实声明、观察或可追溯来源',outside_documented_range:'超出已记录的适用范围',EXECUTED:'已执行',SKIPPED:'未审',NOT_APPLICABLE:'不适用',missing_fields:'缺少字段',dependency_rejected:'依赖字段被拒收',invalid_unit:'单位不符',not_applicable:'不适用',node_not_declared:'未申报节点',thermal:'热审',PASS:'必审项通过',BLOCK:'发现异常',INCOMPLETE:'必审项未完成'};
+const label=k=>esc(Object.hasOwn(captions,k)?captions[k]:k??'未记录');
+const dump=x=>'<pre>'+esc(JSON.stringify(x,null,2)??'未记录')+'</pre>';
+const fold=(title,body,open=false)=>'<details class="trace" '+(open?'open':'')+'><summary>'+esc(title)+'</summary>'+body+'</details>';
+const rowsOf=x=>Object.entries(isRecord(x)?x:{});
+// 执行数包含部分执行。只读报告的覆盖记录，不用覆盖率推断工程结论。
+function verdict(e,id,legacy=e.legacy_status){
+ const cv=e.coverage??{},s=e.status;
+ const total=cv.required_total,ran=cv.required_executed;
+ const full=cv.required_fully_executed?.length,missing=cv.required_unreviewed?.length;
+ const count=n=>Number.isSafeInteger(n)&&n>=0;
+ const valid=[total,ran,full,missing].every(count)&&full<=ran&&ran+missing===total;
+ const partial=valid?ran-full:null;
+ const metric=(k,v,cls='')=>'<div class="'+cls+'"><small>'+k+'</small><strong>'+esc(v??'—')+'</strong></div>';
+ const coverage=valid&&total>0?full+' / '+total:'—';
+ const note=s==null?'未记录工程三态。旧版结论仅供查阅。':
+  s!=='PASS'&&legacy==='AUDIT_PASS'?'旧版 AUDIT_PASS 仅供兼容。工程结论以 '+esc(s)+' 为准，不能据此放行。':'';
+ return '<section class="verdict" data-state="'+esc(s)+'"><div><small>'+esc(id)+' · '+label(e.purpose)+'</small><strong>'+esc(s??'旧版')+'　'+label(s)+'</strong></div>'+
+ metric('必审完整执行',coverage)+metric('必审部分执行',partial,partial?'attention':'')+
+ metric('必审未执行',valid?missing:null,missing?'attention':'')+
+ metric('不适用判据',cv.not_applicable?.length)+'</section>'+
+ '<div class="scopeLine">全部判据 · 已执行（含部分） '+esc(cv.executed?.length??'—')+'　未执行 '+esc(cv.unreviewed?.length??'—')+
+ (valid?(total?'':'　未指定必审范围'):'　必审覆盖信息不足')+'</div>'+
+ (note?'<div class="legacyNote">'+note+'</div>':'');
+}
+function reason(x){
+ return [x.reason&&label(x.reason)!==label(x.status)?label(x.reason):'',x.missing_fields?.length?(x.reason==='missing_fields'?'':'缺少 ')+esc(x.missing_fields.join('、')):'',
+ ...rowsOf(x.rejected_fields).map(([k,v])=>code(k)+' '+(Array.isArray(v)?v.map(label).join('、'):esc(v)))].filter(Boolean).join(' · ');
+}
+function checkRow(x){
+ const nodes=rowsOf(x.nodes).filter(([,v])=>v.declared||v.required).map(([k,v])=>'<p>'+code(k)+' '+label(v.status)+' '+reason(v)+' '+esc(v.source_paths?.join('、'))+'</p>').join('');
+ return '<section class="auditrow"><div><b>'+esc(x.check)+'</b> '+(x.required?' · 必审':'')+'</div><div>'+label(x.status)+' '+reason(x)+nodes+
+ (x.finding_codes?.length?pills(x.finding_codes):'')+(x.evidence?fold('核对记录',dump(x.evidence)):'')+'</div></section>';
+}
+function checkGroups(e){
+ const list=e.checks,cv=e.coverage;
+ const group=(name,items,open)=>items.length?fold(name+' · '+items.length,items.map(checkRow).join(''),open):'';
+ return '<section class="panel below auditlist" id="checks"><h2>判据与执行依据</h2>'+
+ group('必审项',list.filter(x=>x.required),true)+group('其他已执行',list.filter(x=>!x.required&&x.executed),false)+
+ group('其他未审',list.filter(x=>!x.required&&cv.unreviewed.includes(x.check)),false)+
+ group('不适用',list.filter(x=>!x.required&&cv.not_applicable.includes(x.check)),false)+
+ fold('工程状态依据',dump({status_reasons:e.status_reasons,coverage:cv,execution:e.execution}))+'</section>';
+}
+const rawSections=['reported','_ai_reported','params','limits','meta'];
+function rawInputs(input,hash,declarations){
+ if(!isRecord(input))return '<p>报告未记录原始输入。</p>';
+ const implicit=new Map(rowsOf(declarations).flatMap(([,items])=>Array.isArray(items)?
+   items.filter(x=>typeof x?.path==='string'&&typeof x.implicit_unit==='string').map(x=>[x.path,x.implicit_unit]):[]));
+ const rows=rawSections.flatMap(s=>rowsOf(input[s]).map(([k,v])=>{
+  const p=isRecord(v)&&Object.hasOwn(v,'value')?v:{value:v};
+  const unit=!isRecord(v)&&v!=null?implicit.get(s+'.'+k):null;
+  const tags=rowsOf(p.palette).map(([a,b])=>esc(a)+'='+esc(b)).join(' · ');
+  return '<tr tabindex="-1" data-path="'+esc(s+'.'+k)+'"><td>'+code(s+'.'+k)+'</td><td>'+esc(p.value??'空值')+' '+esc(p.unit??unit)+'</td><td>'+[unit?'单位来自报告约定':'',tags,esc(p.source||'来源未记录'),p.verified===true?'声明已核实':p.verified===false?'声明未核实':''].filter(Boolean).join(' · ')+'</td></tr>';
+ }));
+ return '<section class="panel below auditlist" id="original"><h2>输入原值与证据</h2><div class="rawtools"><input type="search" id="rawFilter" aria-label="搜索字段、口径和来源" placeholder="搜索字段、口径和来源"><output id="rawCount" for="rawFilter"></output></div><div class="rawgrid"><table><thead><tr><th>字段路径</th><th>申报值与单位</th><th>口径与来源</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'+
+ fold('完整输入与案例摘要',code(hash??'未记录')+dump(input))+'</section>';
+}
+function thermalStrip(e){
+ const row=e.checks.find(x=>x.check==='I1_thermal_kcl');
+ if(!row?.executed)return '';
+ const d=row.evidence,q=d?.comparison;
+ if(!q)return '';
+ if(d.status==='feedback_divergent_g_ge_1')return '<div class="thermalstrip"><span>I1 · 热反馈失稳</span><span>反馈增益 <b>'+esc(q.gain)+'</b></span><span>未执行温差比较</span></div>';
+ return ['Tw','Tr'].filter(n=>Number.isFinite(q[n+'_residual_K'])).map(n=>{
+  const cell=(key,title,unit,alert=false)=>{
+   const v=q[n+'_'+key];
+   return '<span>'+title+' <b class="'+(alert?'excess':'')+'" title="'+esc(v)+'">'+(Number.isFinite(v)?esc(key==='reported_C'?v:Number(v.toPrecision(9)))+' '+unit:'未记录')+'</b></span>';
+  };
+  const u=d.declared_uncertainty_K?.[n];
+  return '<div class="thermalstrip"><span>I1 · '+(n==='Tw'?'绕组':'转子')+' '+n+'</span>'+
+    cell('reported_C','申报','°C')+cell('model_C','复算','°C')+cell('residual_K','残差','K',q[n+'_exceeded'])+cell('limit_K','阈值','K')+
+    (Number.isFinite(u)?'<span>申报不确定度 <b>'+esc(u)+' K</b></span>':'')+'</div>';
+ }).join('');
+}
+function engineeringSummary(c){
+ const e=c.engineering_audit,cv=e.coverage;
+ const pending=e.checks.filter(x=>cv.required_unreviewed.includes(x.check)||(x.required&&x.status==='PARTIAL'));
+ return verdict(e,c.case_id,c.audit?.overall_status)+thermalStrip(e)+'<nav class="jump"><a href="#checks">判据与未审原因 ↓</a><a href="#original">输入原值 ↓</a><a href="data:text/csv;base64,77u/Y2FzZV9pZCxzb3VyY2VfdHlwZSxUd19tYXhbQ10sdGVtcGVyYXR1cmVfdHlwZSxQY3VbV10sUGN1LnZlcmlmaWVkLFBmZVtXXSxQZmUudmVyaWZpZWQsVGFbQ10sVGEudmVyaWZpZWQsTl9yZWZbdHVybnNdLE5fcmVmLnZlcmlmaWVkLE5fY29pbFt0dXJuc10sTl9jb2lsLnZlcmlmaWVkLFJfcmVmW09obV0sUl9yZWYudmVyaWZpZWQsUl9waGFzZVtPaG1dLFJfcGhhc2UudmVyaWZpZWQsUl9waGFzZS53aW5kaW5nX2NvbnN0cmFpbnQNCg==" download="MDCA-预审空表.csv">下载预审空表</a></nav>'+
+ (pending.length||cv.required_nodes_unreviewed?.length?'<aside class="caution"><b>尚需核对</b> '+esc(cv.required_nodes_unreviewed?.join('、'))+
+ pending.map(x=>'<div>'+code(x.check)+' · '+label(x.status)+' · '+reason(x)+'</div>').join('')+'</aside>':'');
+}
+// 只读查询是单独的报告，不借用上次载入的 audit.json。
+const clueTitles={kcl_missing_peddy:'核对涡流损耗去向',unconverged_cold:'核对冷态铜耗与温度修正',
+ unconverged_1step:'核对迭代收敛记录',kcl_missing_pcu_in_rsa:'核对定子热流中的铜耗',
+ kcl_pfe_through_rws:'核对铁耗注入节点',topo_rotor_on_winding:'核对转子热阻连接'};
+const clueTitle=id=>esc(Object.hasOwn(clueTitles,id)?clueTitles[id]:id);
+function comparisonPanel(x){
+ const q=x.comparison;
+ if(!isRecord(q))return '<p class="watch">报告未提供有效比较量。</p>';
+ const node=(n,title)=>{
+  if(!Number.isFinite(q[n+'_residual_K']))return '';
+  const pairs=[['reported_C','申报温度 °C'],['model_C','复算温度 °C'],['residual_K','残差 K'],['limit_K','阈值 K'],['window_K','候选窗口 ±K']];
+  const shown=pairs.filter(([k])=>q[n+'_'+k]!=null).map(([k,t])=>[t,code(q[n+'_'+k])]);
+  const u=x.check?.evidence?.declared_uncertainty_K?.[n];
+  if(u!=null)shown.push(['申报不确定度 K',code(u)]);
+  return '<h3>'+title+' · '+n+'</h3>'+kv(shown);
+ };
+ const summary=node('Tw','绕组')+node('Tr','转子')+(Number.isFinite(q.gain)?'<p>反馈增益 '+code(q.gain)+
+  (q.gain_threshold!=null&&q.gain_operator!=null?'　失稳条件 '+code('g '+q.gain_operator+' '+q.gain_threshold):'')+'</p>':'');
+ return summary+fold('有效比较记录',dump(q),!summary);
+}
+function evidenceGroup(x,k,title){
+ const list=x[k];
+ if(!list?.length)return '';
+ const items=list.map(v=>{
+  const rec=v.record??{};
+  const roots=rec.source?.roots;
+  const reasons=(v.reasons??[]).map(r=>label(r)).join(' · ');
+  return '<div class="basis">'+esc(rec.observation)+(reasons?'<p>'+reasons+'</p>':'')+
+   (roots?.length?'<p>原始来源 '+pills(roots)+'</p>':'')+'</div>';
+ }).join('');
+ return fold(title+' · '+list.length,items);
+}
+function queryView(q){
+ const card=(title,html)=>'<article class="panel auditlist"><h2>'+esc(title)+'</h2>'+html+'</article>';
+ const candidate=x=>'<section class="lead"><h3>'+(x.priority==null?'反证':('核对优先级 '+esc(x.priority)))+' · '+clueTitle(x.id)+'</h3>'+code(x.id)+'<p>'+esc(x.requests?.join('、'))+'</p>'+
+ kv([['候选温度 °C',esc(x.match?.value_C??'未记录')],['绝对差 K',esc(x.match?.diff_K??'未记录')],['可区分来源',esc(x.distinguishing_support?.join('、')||'无')]])+
+ (x.difference?fold('同口径参考差量',dump(x.difference),true):'')+
+ [['support','支持'],['counterevidence','反证'],['pending','待核实']].map(([k,t])=>evidenceGroup(x,k,t)).join('')+fold('完整线索',dump(x))+'</section>';
+ const finding=f=>'<p>'+status(f.severity)+' '+esc(f.message)+'</p>'+
+   (q.original_inputs_available?inputLinks({engineering_audit:{original_input:q.inputs}},f.params??[]):'');
+ const formula=q.formula;
+ const about=formula?'<div class="basis">'+esc(formula.basis)+' '+esc(formula.residual_direction)+'<br>'+esc(formula.reference)+' '+esc(formula.constraint_version)+'</div>':'';
+ const body=q.mode==='locate'?q.findings.map(f=>card(f.code,finding(f)+'<div class="pair">'+f.candidates.map(candidate).join('')+'</div>'+
+  (f.candidates_recorded&&!f.candidates.length?'<p>未命中已有候选，保留原异常。</p>':'')+comparisonPanel(f))).join('')||
+   card('查询结果',q.next_action==='explain'?'仍有未审项，请用 explain 查看停审原因。'+pills(q.unreviewed_checks??[]):'报告未列出匹配的异常。'):
+ card('执行依据',checkRow(q.check)+about+q.findings.map(finding).join('')+comparisonPanel(q));
+ return toolbar()+verdict(q,q.case_id)+'<div class="query"><p>只读查询 · '+code(q.mode)+' · '+esc(q.input_sequence==null?'未记录输入序号':'输入 #'+q.input_sequence)+'　'+(q.mode==='locate'?'同优先级的线索并列展示。':'判据解释')+'</p>'+body+
+ (q.original_inputs_available?rawInputs(q.inputs,q.case_hash,q.declarations):'<p>原始输入未保存</p>')+fold('完整查询记录',dump(q))+'</div>';
+}
+
+const demos=[...JSON.parse($('#engineering-samples').textContent),...D.cases.slice(1)].map(normalize);
 D.cases=demos;
-let localName='',notice='',loadId=0;
+let query=null,batchFailures=[],localName='',notice='',loadId=0;
 const firstIssue=()=>D.cases[caseIndex].issues.findIndex(x=>x.code==='I1_kcl_violation');
-function toolbar(){
- const controls=localName?'<select id="choose" aria-label="报告中的案例">'+D.cases.map((c,i)=>
-  '<option value="'+i+'" '+(i===caseIndex?'selected':'')+'>'+(i+1)+' · '+esc(c.case_id)+'</option>').join('')+'</select><button id="reset">返回示例</button>':
-  ['同温反例 · I1','AI01 · 外部模型','joint-A · 机身导热'].map((t,i)=>btn('case',i,i===caseIndex,t)).join('');
- return '<div class="bar tools"><span class="bar-title">'+(localName?'本地 · '+esc(localName):'内置示例')+'</span>'+controls+
- '<button id="open">打开 audit.json</button><input hidden type="file" accept=".json" id="file"></div>'+
- '<div role="status" class="hint '+(notice?'danger':'')+'">'+esc(notice||(localName?'仅在本页读取，其他页签仍为示例。':'可打开 MDCA 单例或批量审计结果，数据仅在本页读取。'))+'</div>';
+// 只按报告原样筛选，失败输入没有可供推断的审计状态。
+let statusFilter='all';
+const reportState=c=>c.engineering_audit?.status??'legacy';
+const matchingCases=()=>D.cases.map((c,i)=>({c,i})).filter(({c})=>statusFilter==='all'||reportState(c)===statusFilter);
+// 聚合查询按文件内的位置绑定，不按案例 ID 拼接。
+let bundle=null,section='audit',selectedCheck='I1_thermal_kcl';
+function readBundle(doc){
+ if(doc.version!=='1.0'||!Array.isArray(doc.cases)||!Array.isArray(doc.failures))throw Error();
+ return doc.cases.map(item=>{
+  const r=item.report;
+  if(!isRecord(r)||!isRecord(r.audit)||typeof r.case_id!=='string'||!r.case_id.trim()||
+     !isRecord(item.explain)||item.case_id!==r.case_id||item.input_sequence!==(r.input_sequence??null)||
+     item.case_hash!==(r.provenance?.case_hash??null))throw Error();
+  function verify(q,mode){
+   if(q?.mode!==mode||q.case_id!==item.case_id||q.case_hash!==item.case_hash||
+      q.input_sequence!==item.input_sequence||q.status!==(r.engineering_audit?.status??null)||
+      !Array.isArray(q.findings))throw Error();
+   queryView(q);
+  }
+  verify(item.locate,'locate');
+  for(const [k,q] of Object.entries(item.explain)){
+   if(q?.check?.check!==k)throw Error();
+   verify(q,'explain');
+  }
+  for(const row of r.engineering_audit?.checks??[]){
+   if(!Object.hasOwn(item.explain,row.check))throw Error();
+  }
+  if(!r.engineering_audit&&(!r.consistency?.coverage||!r.validation||!r.params))return {...r,limited:true};
+  const c=normalize(r);
+  thermalEvidence(c);warnings(c);c.issues.forEach(x=>issueDetail(x,c));
+  return c;
+ });
 }
+function changeSection(mode,check){
+ section=mode;
+ if(check)selectedCheck=check;
+ const item=bundle[caseIndex];
+ if(!Object.hasOwn(item.explain,selectedCheck))selectedCheck=Object.keys(item.explain)[0];
+ if(section==='explain'&&!selectedCheck)section='audit';
+ query=section==='explain'?item.explain[selectedCheck]:section==='locate'?item.locate:null;
+}
+function bundleNav(){
+ if(!bundle)return '';
+ const table=bundle[caseIndex].explain;
+ const options=Object.entries(table).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===selectedCheck?'selected':'')+'>'+esc(k)+' · '+label(v.check.status)+'</option>').join('');
+ return '<nav class="batchnav subnav" aria-label="案例视图"><b>聚合报告</b>'+
+  btn('section','audit',section==='audit','审计总览')+btn('section','locate',section==='locate','快速定位')+
+  (options?btn('section','explain',section==='explain','判据解释'):'<small>无判据解释</small>')+
+  (section==='explain'?'<select id="checkChoice" aria-label="选择判据">'+options+'</select>':'')+'</nav>';
+}
+function failureList(){
+ return batchFailures.length?'<div class="case-note">'+fold('原批次有 '+batchFailures.length+' 项执行失败 · 以下仅显示已生成报告的案例',dump(batchFailures),true)+'</div>':'';
+}
+
+function batchNav(){
+ if((query&&!bundle)||!localName||D.cases.length<2)return '';
+ const items=matchingCases(),at=items.findIndex(x=>x.i===caseIndex);
+ const filters=[['all','全部'],['BLOCK','拦截'],['INCOMPLETE','未完成'],['PASS','通过'],['legacy','旧版']].map(([k,t])=>{
+  const total=k==='all'?D.cases.length:D.cases.filter(x=>reportState(x)===k).length;
+  return total?btn('filter',k,statusFilter===k,t+' '+total):'';
+ });
+ return '<nav class="batchnav" aria-label="筛选报告">'+filters.join('')+
+ '<span class="position">当前 '+(at+1)+' / '+items.length+'</span>'+
+ '<button data-action="step" data-v="-1" '+(at<=0?'disabled':'')+'>上一案</button>'+
+ '<button data-action="step" data-v="1" '+(at+1>=items.length?'disabled':'')+'>下一案</button></nav>';
+}
+function optionLabel(c,i){
+ const seq=c.input_sequence;
+ return (Number.isSafeInteger(seq)?'输入 #'+seq:'列表 '+(i+1))+' · '+c.case_id+' · '+(c.engineering_audit?.status??'旧版');
+}
+function inputLinks(c,fields){
+ const obj=c.engineering_audit?.original_input;
+ if(!obj)return pills(fields);
+ return fields.map(k=>{
+  const paths=rawSections.filter(s=>isRecord(obj[s])&&Object.hasOwn(obj[s],k)).map(s=>s+'.'+k);
+  return paths.length?paths.map(path=>'<button type="button" class="rawpath" data-raw="'+esc(path)+'">'+esc(path)+' ↓</button>').join(''):code(k);
+ }).join(' ');
+}
+function focusRaw(path){
+ const row=[...document.querySelectorAll('#original tbody tr')].find(r=>r.dataset.path===path);
+ if(!row)return;
+ const input=$('#rawFilter');
+ input.value='';input.dispatchEvent(new Event('input'));
+ row.classList.add('spot');row.focus({preventScroll:true});row.scrollIntoView({block:'center'});
+}
+function rawFilter(){
+ const input=$('#rawFilter');if(!input)return;
+ const rows=[...document.querySelectorAll('#original tbody tr')];
+ const apply=()=>{
+  const term=input.value.trim().toLowerCase();
+  let count=0;
+  for(const row of rows){
+   row.classList.remove('spot');
+   row.hidden=!row.textContent.toLowerCase().includes(term);
+   if(!row.hidden)count++;
+  }
+  $('#rawCount').textContent=count?'显示 '+count+' / '+rows.length+' 项':'没有匹配的字段';
+ };
+ input.oninput=apply;apply();
+}
+function toolbar(){
+ const controls=query&&!bundle?'<button id="reset">返回示例</button>':localName?'<select id="choose" aria-label="报告中的案例">'+matchingCases().map(({c,i})=>
+  '<option value="'+i+'" '+(i===caseIndex?'selected':'')+'>'+esc(optionLabel(c,i))+'</option>').join('')+'</select><button id="reset">返回示例</button>':
+  ['同温双候选','热审通过','缺少温度','AI01 · 旧版','joint-A · 旧版'].map((t,i)=>btn('case',i,i===caseIndex,t)).join('');
+ const folder='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8Z"/></svg>';
+ const source=localName?'<b>本地文件</b><span>'+esc(localName)+'</span>':'<b>内置合成示例</b><span>尚未载入报告，点击“打开报告 JSON”选择本地文件。</span>';
+ return '<div class="sourceBar '+(localName?'fileSource':'demoSource')+'">'+source+'</div><div class="bar tools">'+controls+
+ '<button id="open">'+folder+' 打开报告 JSON</button><input hidden type="file" accept=".json" id="file"></div>'+
+ '<div role="status" class="hint '+(notice?'danger':'')+'">'+esc(notice||(localName?'本页仅显示已选文件。每次打开一个文件，批量请选聚合报告或批次 audit.json。其他页签为教学示例。':'合成示例 · 可打开 audit.json、query-bundle 聚合报告及 locate / explain 查询 JSON。'))+'</div>'+batchNav()+bundleNav()+failureList();
+}
+
 function selectReport(list,name,i=0){
- D.cases=list;localName=name;caseIndex=i;part=null;issueSel=firstIssue();notice='';render();
+ query=null;if(!name){bundle=null;batchFailures=[];statusFilter='all'}D.cases=list;localName=name;caseIndex=i;if(bundle)changeSection(section);part=null;issueSel=firstIssue();if(issueSel<0)issueSel=D.cases[i].issues.findIndex(x=>x.severity==='BLOCK');notice='';render();
 }
 function bindImport(){
  const input=$('#file');
  $('#open').onclick=()=>input.click();
+ rawFilter();
+ if($('#checkChoice'))$('#checkChoice').onchange=e=>{changeSection('explain',e.target.value);render();$('#checkChoice').focus({preventScroll:true})};
  if($('#reset'))$('#reset').onclick=()=>{loadId++;selectReport(demos,'')};
  if($('#choose'))$('#choose').onchange=e=>selectReport(D.cases,localName,Number(e.target.value));
  input.onchange=async()=>{
@@ -3512,14 +3889,33 @@ function bindImport(){
   const id=++loadId;
   try{
    if(f.size>16*1024*1024)throw Error('文件超过 16 MiB，请拆分批次。');
-   const obj=JSON.parse(await f.text());
-   const list=obj?.reports??[obj];
+   const obj=JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+   if(id!==loadId)return;
+   if(['locate','explain'].includes(obj?.mode)){
+    if(typeof obj.case_id!=='string'||!obj.case_id.trim()||!Array.isArray(obj.findings)||
+       !['PASS','BLOCK','INCOMPLETE',null].includes(obj.status)||
+       (obj.status!==null&&(!isRecord(obj.coverage)||!Array.isArray(obj.coverage.executed)))||
+       (obj.mode==='explain'&&typeof obj.check?.check!=='string')||
+       !obj.findings.every(x=>typeof x?.code==='string'&&typeof x.severity==='string'&&
+         (obj.mode!=='locate'||Array.isArray(x.candidates))))throw Error();
+    queryView(obj);bundle=null;batchFailures=[];query=obj;localName=f.name;notice='';render();window.scrollTo(0,0);return;
+   }
+   const packed=obj?.kind==='mdca.query-bundle';
+   const list=packed?readBundle(obj):obj?.reports??[obj];
+   if(Array.isArray(list)&&list.length===0&&Array.isArray(obj.failures)&&obj.failures.length){
+    notice='该批次有 '+obj.failures.length+' 项失败，没有可展示的案例。当前仍显示原报告。';render();return;
+   }
    if(!Array.isArray(list)||!list.length)throw Error();
-   const checked=list.map(normalize);
-   if(id===loadId)selectReport(checked,f.name);
+   const checked=packed?list:list.map(normalize);
+   if(!packed)for(const row of checked){thermalEvidence(row);warnings(row);row.issues.forEach(x=>issueDetail(x,row))}
+   if(id===loadId){
+    if(obj.failures!=null&&!Array.isArray(obj.failures))throw Error();
+    bundle=packed?obj.cases:null;section='audit';selectedCheck='I1_thermal_kcl';statusFilter='all';batchFailures=obj.failures??[];
+    selectReport(checked,f.name);window.scrollTo(0,0);
+   }
   }catch(e){
    if(id!==loadId)return;
-   notice='读取失败，保留原报告。'+(f.size>16*1024*1024?e.message:'请选择 schema 1.0 的 audit.json，不能直接打开 review.json、CSV 或 .mot。');
+   notice='读取失败，保留原报告。'+(f.size>16*1024*1024?e.message:'请核对报告格式、案例标识、输入序号和判据记录。');
    render();
   }
  };
@@ -3528,24 +3924,28 @@ function clues(d){
  const cs=d.Tw_fingerprint_candidates;
  if(cs===undefined)return d.Tw_fingerprint?'<p>旧版绕组线索 '+code(d.Tw_fingerprint)+'，建议重跑以核对其他可能。</p>':'';
  const title=cs.length>1?cs.length+' 条候选 · 仅凭温度无法区分':cs.length?'1 条候选 · 仍需核实':'未匹配已知候选 · 仍然拦截';
- return '<section class="clues"><strong>'+title+'</strong>'+cs.map(c=>'<article>'+code(c.fingerprint)+
+ return '<section class="clues"><strong>'+title+'</strong>'+cs.map(c=>'<article><b>'+clueTitle(c.fingerprint)+'</b>'+code(c.fingerprint)+
  '<div>候选 '+c.value_C.toFixed(3)+' °C　绝对差 '+c.diff_K.toFixed(4)+' K</div>'+esc(c.check)+'</article>').join('')+
  '<small>绕组匹配窗口 ±0.35 K，候选顺序不代表可能性。</small></section>';
 }
 function thermalEvidence(c){
  const name='I1_thermal_kcl',cv=c.coverage;
+ const checked=c.engineering_audit?.checks.find(x=>x.check===name);
  const skipped=cv.skipped.find(x=>x.check===name);
  const box=(label,body)=>'<section class="thermal"><h3>I1 · '+label+'</h3>'+body+'</section>';
- if(skipped)return box('未执行',esc(skipped.reason||'')+(skipped.missing.length?' 缺少 '+esc(skipped.missing.join('、')):''));
- const d=c.consistency.thermal_single?.I1_kcl;
+ if(checked&&!checked.executed)return box('未执行',reason(checked));
+ if(!checked&&skipped)return box('未执行',esc(skipped.reason||'')+(skipped.missing.length?' 缺少 '+esc(skipped.missing.join('、')):''));
+ const d=checked?checked.evidence:c.consistency.thermal_single?.I1_kcl;
  if(!d)return box('证据缺失','该报告未包含 I1 计算明细，请用新版重新审计。');
  const q=d.comparison;
- if(!q)return box('旧版摘要','报告未记录完整比较精度，建议重跑。'+temperatures(d,'Tw'));
+ if(!q)return box('缺少比较记录','报告未记录完整比较精度，建议重跑。'+temperatures(d,'Tw'));
  if(d.status==='feedback_divergent_g_ge_1')return box('热反馈失稳','反馈增益 g = '+esc(q.gain)+' ≥ 1。当前线性热路不满足稳定解条件。请核对损耗、铜温度系数和热阻，不能据此推断实机温度。');
  const rows=['Tw','Tr'].filter(n=>Number.isFinite(q[n+'_residual_K'])).map(n=>{
   const label=n==='Tw'?'绕组':'转子',u=d.declared_uncertainty_K?.[n];
-  return '<div class="node"><b>'+label+' · '+(q[n+'_exceeded']?'超差':'阈内')+'</b>'+temperatures(d,n)+
-   '<p>绝对残差 &gt; 门槛才超差。门槛 0.5 K + 申报不确定度 '+esc(u)+' K = <b>'+esc(q[n+'_limit_K'])+' K</b></p>'+
+  return '<div class="node"><b>'+label+' · '+(typeof q[n+'_exceeded']==='boolean'?(q[n+'_exceeded']?'超差':'阈内'):'未记录判定')+'</b>'+temperatures(d,n)+
+   '<p>绝对残差 '+esc(q.residual_operator??'比较符未记录')+' 阈值时超差。'+
+   (Number.isFinite(u)?'申报不确定度 '+esc(u)+' K。':'')+
+   (Number.isFinite(q[n+'_limit_K'])?'报告阈值 <b>'+esc(q[n+'_limit_K'])+' K</b>':'未记录阈值')+'</p>'+
    '<details><summary>查看未舍入比较值</summary>'+kv([['申报 °C',esc(q[n+'_reported_C'])],['模型 °C',esc(q[n+'_model_C'])],['残差 K',esc(q[n+'_residual_K'])]])+'</details></div>';
  }).join('');
  const windows=Array.isArray(q.Tw_windows)?'<details><summary>绕组匹配窗口 · 含两端，±'+esc(q.Tw_window_K)+' K</summary><p>申报 '+esc(q.Tw_reported_C)+' °C，依次核对下列闭区间。</p>'+
@@ -3556,9 +3956,13 @@ function warnings(c){
  const alerts=[];
  const units=c.issues.filter(x=>x.code==='V1_unit');
  for(const x of units)alerts.push('单位错误 · '+esc(x.message));
- if(units.length)alerts.push(c.coverage.skipped.some(x=>x.invalid_units?.length)?
+ if(c.engineering_audit&&units.length){
+  const raw=c.engineering_audit.original_input?.params??{};
+  for(const k of new Set(units.flatMap(x=>x.params??[])))if(Object.hasOwn(raw,k))alerts.push(code('params.'+k)+' · 申报原值 '+esc(raw[k]?.value)+' '+esc(raw[k]?.unit));
+ }
+ if(units.length)alerts.push(c.engineering_audit||c.coverage.skipped.some(x=>x.invalid_units?.length)?
    '单位不符的字段保留原值，依赖检查停审。请核实原始单位后重跑。':'请核对依赖关系。旧报告可能用错误单位复算，修正后重跑。');
- if(!c.coverage.audited_count)alerts.push('覆盖不足 · 0/'+c.coverage.total+' 项自洽性检查执行，不能据此认定热平衡通过。');
+ if(!c.engineering_audit&&!c.coverage.audited_count)alerts.push('覆盖不足 · 0/'+c.coverage.total+' 项自洽性检查执行，不能据此认定热平衡通过。');
  if(c.issues.some(x=>x.code.startsWith('I1_'))&&c.issues.some(x=>x.code.startsWith('I2_')))
   alerts.push('I1 和 I2 共用申报温度与损耗。两项拦截不等于两个独立故障，剖面仅表示关联部位。');
  return alerts.length?'<aside class="caution">'+alerts.join('<br>')+'</aside>':'';
@@ -3611,30 +4015,53 @@ const CALL=[
   {part:'path',     label:'热路段',        r:166, a:-32, ly:165},
   {part:'slot',     label:'绕组槽',        r:119, a:-15, ly:220},
   {part:'magnet',   label:'磁钢 / 气隙',   r:83,  a:22.5,ly:278},
-  {part:'rotor',    label:'转子',          r:55,  a:60,  ly:336}
+  {part:'rotor',    label:'转子',          r:41,  a:60,  ly:336}
 ];
 
 function build(){
-  const svg=$('#svg'); svg.innerHTML='';
-  el('path',{d:ring(172,186),class:'p st-struct'});                 // 机壳
-  el('path',{d:ring(160,172),class:'p','data-part':'path'});        // 热路段
-  el('path',{d:ring(132,160),class:'p st-struct'});                 // 定子轭
-  for(let i=0;i<12;i++)                                              // 绕组槽
-    el('path',{d:sector(106,132,i*30+4,(i+1)*30-4),class:'p','data-part':'slot'});
-  el('path',{d:ring(90,106),class:'p','data-part':'magnet'});       // 气隙
-  for(let i=0;i<8;i++)                                               // 磁钢
-    el('path',{d:sector(76,90,i*45+4,(i+1)*45-4),class:'p','data-part':'magnet'});
-  el('circle',{cx:CX,cy:CY,r:76,class:'p','data-part':'rotor'});    // 转子
-  el('circle',{cx:CX,cy:CY,r:18,class:'p st-struct'});              // 轴
-  // 母线 / 反电势：独立方块，位于标注列下方
-  el('rect',{x:520,y:410,width:150,height:56,rx:2,class:'p','data-part':'bus'});
-  el('text',{x:595,y:443,'text-anchor':'middle',class:'lb','data-lb':'bus'},null,'母线 / 反电势');
+  const svg=$('#svg');svg.replaceChildren();
+  // 固定示意几何。蓝灰为部件底色，关联色只从报告现有部位标签读取。
+  const defs=el('defs');
+  const steel=el('linearGradient',{id:'steel',x1:0,y1:0,x2:'100%',y2:'100%'},defs);
+  ['#afc2d6','#e9f0f6','#b0c4d8'].forEach((tone,i)=>el('stop',{offset:i/2,'stop-color':tone},steel));
+  const wind=el('pattern',{id:'wind',width:6,height:6,patternUnits:'userSpaceOnUse'},defs);
+  el('rect',{width:6,height:6,fill:'#d2e3f4'},wind);
+  el('circle',{cx:3,cy:3,r:2.05,fill:'#5981a5',stroke:'#365979','stroke-width':.4},wind);
+  el('path',{d:ring(172,186),class:'p st-struct housing'});
+  el('path',{d:ring(160,172),class:'p','data-part':'path'});
+  el('path',{d:ring(106,160),class:'p st-struct yoke'});
+  for(let i=0;i<12;i++){
+    const a=i*30;
+    el('path',{d:sector(110,140,a+6,a+24),class:'p','data-part':'slot'});
+    el('path',{d:sector(106,110,a+12,a+18),class:'guide',fill:'#f5faff'});
+  }
+  el('path',{d:ring(90,106),class:'p gap','data-part':'magnet'});
+  for(let i=0;i<8;i++)
+    el('path',{d:sector(76,90,i*45+3,(i+1)*45-3),class:'p','data-part':'magnet'});
+  el('circle',{cx:CX,cy:CY,r:76,class:'p','data-part':'rotor'});
+  el('circle',{cx:CX,cy:CY,r:27,class:'p st-struct shaft'});
+  el('circle',{cx:CX,cy:CY,r:18,fill:'#f8fbff',stroke:'#6784a2'});
+  const fine=el('g',{class:'guide',stroke:'#567692','stroke-width':.85,fill:'none'});
+  for(let i=0;i<12;i++){
+    const [x,y]=pol(179,i*30);
+    el('circle',{cx:x,cy:y,r:3.8,fill:'#f2f6fc'},fine);
+    el('circle',{cx:x,cy:y,r:1.3,fill:'#5b7692'},fine);
+  }
+  for(let i=0;i<8;i++){
+    const [x,y]=pol(51,i*45+22.5);
+    el('circle',{cx:x,cy:y,r:7.5,fill:'#f4f8fd'},fine);
+  }
+  el('circle',{cx:CX,cy:CY,r:97,'stroke-dasharray':'6 4',opacity:.65},fine);
+  el('path',{d:'M246 260H274M260 246V274'},fine);
+  el('rect',{x:502,y:390,width:171,height:49,rx:5,class:'p','data-part':'bus'});
+  el('text',{x:588,y:421,'text-anchor':'middle',class:'lb','data-lb':'bus'},null,'母线 / 反电势');
+
   // 引线
   CALL.forEach(c=>{
     const [px,py]=pol(c.r,c.a);
     const g=el('g',{'data-ld':c.part});
     el('path',{d:`M${px},${py}H470L490,${c.ly}H506`,class:'ld'},g);
-    el('circle',{cx:px,cy:py,r:2,class:'ld-dot'},g);
+    el('circle',{cx:px,cy:py,r:3.4,class:'ld-dot'},g);
     el('text',{x:514,y:c.ly+4,class:'lb','data-lb':c.part},g,c.label);
   });
   svg.querySelectorAll('[data-part]').forEach(n=>n.addEventListener('click',()=>pickPart(n.dataset.part)));
@@ -3643,16 +4070,22 @@ function build(){
 
 
 function paint(){
- const c=D.cases[caseIndex], map=c.map;
+ const tones=D.cases[caseIndex].map.parts;
+ const tone=p=>tones[keys[p]]??'neutral';
  document.querySelectorAll('#svg [data-part]').forEach(n=>{
-  const p=n.dataset.part,k=keys[p],m=map.parts[k];
-  const color=k===map.primary&&m?.severity==='BLOCK'?' red':map.secondary.includes(k)?' orange':'';
-  n.setAttribute('class','p'+color+(part===p?' sel':part?' dim':''));
+  const p=n.dataset.part;
+  n.classList.toggle('red',tone(p)==='red');
+  n.classList.toggle('orange',tone(p)==='orange');
+  n.classList.toggle('sel',part===p);
+  n.classList.toggle('dim',!!part&&part!==p);
  });
- document.querySelectorAll('#svg [data-ld] .ld, #svg [data-ld] .ld-dot').forEach(n=>n.classList.toggle('on',n.parentNode.dataset.ld===part));
- document.querySelectorAll('#svg [data-lb]').forEach(n=>n.classList.toggle('on',n.dataset.lb===part));
+ document.querySelectorAll('#svg [data-ld],#svg [data-lb],#partKeys button').forEach(n=>{
+  const p=n.dataset.ld??n.dataset.lb??n.dataset.v;
+  n.dataset.tone=tone(p);
+  n.classList.toggle('on',p===part);
+ });
 }
-function pickPart(p){part=part===p?null:p;issueSel=null;overviewContent();paint()}
+function pickPart(p){part=part===p?null:p;issueSel=part?null:firstIssue();overviewContent();paint()}
 const checkNames={
  I1_kcl_violation:'稳态热平衡偏差',
  I1_feedback_unstable:'热反馈增益达到或超过 1',
@@ -3687,7 +4120,7 @@ function temperatures(d,node){
  if(!cells.every(([,v])=>Number.isFinite(v)))return '';
  return '<span class="readings">'+cells.map(([label,n,u],i)=>'<span'+(i===2&&q[node+'_exceeded']===true?' class="danger"':'')+'><small>'+label+'</small>'+quantity(i===0?n:Number(n.toPrecision(9)),u)+'</span>').join('')+'</span>';
 }
-function issueDetail(it){
+function issueDetail(it,current=D.cases[caseIndex]){
  const d=it.detail??{},rows=[];
  let note='';
  if(it.code==='I1_kcl_violation'){
@@ -3695,17 +4128,19 @@ function issueDetail(it){
    (d.Tr_reported_C!=null?'<strong>转子温度</strong>'+temperatures(d,'Tr'):'');
   note+=clues(d);
 
-  if(d.tolerance_K)rows.push(['残差门槛','绕组 '+esc(d.tolerance_K.Tw)+' K'+(d.Tr_residual_K!=null?' · 转子 '+esc(d.tolerance_K.Tr)+' K':'')]);
+  for(const [node,title] of [['Tw','绕组'],['Tr','转子']]){
+   if(Number.isFinite(d[node+'_residual_K'])&&Number.isFinite(d.tolerance_K?.[node]))rows.push([title+'残差门槛',esc(d.tolerance_K[node])+' K']);
+  }
   if(d.Tr_fingerprint)rows.push(['转子线索',code(d.Tr_fingerprint)+' · 核对热阻是否误接绕组节点']);
  }
  if(it.code==='I2_negative_implied_Rws')note='<p>按给定的损耗和散热条件反推，绕组到定子的热阻为负。请核对申报温度和热阻。</p>';
  if(d.source)rows.push(['来源',esc(d.source)]);
- return note+kv([['原因码',code(it.code)],['关联字段',pills(it.params??[])],...rows])+
+ return note+kv([['原因码',code(it.code)],['关联字段',inputLinks(current,it.params??[])],...rows])+
   '<details><summary>报告原文</summary><p>'+esc(it.message)+'</p></details>';
 }
 function issueRow([it,i]){
  const d=it.detail??{},open=i===issueSel,p=it.params?.[0];
- const title=it.parts.includes('data')&&fieldNames[p]?esc(fieldNames[p])+code(p):esc(checkNames[it.code]??it.code);
+ const title=it.parts.includes('data')&&Object.hasOwn(fieldNames,p)?esc(fieldNames[p])+code(p):esc(checkNames[it.code]??it.code);
  const brief=it.code==='I1_kcl_violation'?temperatures(d,'Tw'):
   it.code==='I2_negative_implied_Rws'&&Number.isFinite(d.Rws_implied_given_Rsa_KpW)?
    '<span class="single"><small>绕组到定子</small>'+quantity(d.Rws_implied_given_Rsa_KpW,'K/W')+'</span>':'';
@@ -3719,24 +4154,30 @@ function overviewContent(){
  const drawn=c.issues.map((x,i)=>[x,i]).filter(([x])=>(x.code==='I1_kcl_violation'||!x.parts.includes('data'))&&(!part||x.parts.includes(keys[part])));
  const data=c.issues.map((x,i)=>[x,i]).filter(([x])=>x.code!=='I1_kcl_violation'&&x.parts.includes('data'));
  const needsTw=cv.skipped.filter(x=>x.missing.length===1&&x.missing[0]==='Tw').map(x=>x.check);
- const next=hasNoChecks(c)&&needsTw.includes('I1_thermal_kcl')&&needsTw.includes('I2_implied_resistance')?
+ const next=!c.engineering_audit&&hasNoChecks(c)&&needsTw.includes('I1_thermal_kcl')&&needsTw.includes('I2_implied_resistance')?
   '<p class="next"><strong>下一步</strong>补充同一工况下的绕组温度（Tw），就能核对稳态热平衡，并反推绕组热阻。</p>':'';
  const group=data.every(([x])=>x.code==='V2_optimistic')?'偏乐观的输入':data.every(([x])=>x.code==='V2_conservative')?'按保守值申报的输入':'输入记录';
- const opened=data.some(([,i])=>i===issueSel);
- const empty=part?'<p class="muted">'+esc(names[part])+'暂无对应的检查结果。</p>':'';
+ const opened=!!c.engineering_audit||data.some(([,i])=>i===issueSel);
+ const empty=!part&&c.engineering_audit?(c.engineering_audit.status==='INCOMPLETE'?'<p>必审项未完成，请查看尚需核对的字段和判据。</p>':c.engineering_audit.status==='PASS'?'<p>必审项均已完成。其他未审项见判据清单。</p>':''):part?'<p class="muted">'+esc(names[part])+'暂无对应的检查结果。</p>':'';
  $('#report').innerHTML=next+(drawn.length?'<div class="evidence">'+drawn.map(issueRow).join('')+'</div>':empty)+
   (data.length?'<details '+(opened?'open':'')+'><summary>'+group+' · '+data.length+' 项</summary><div class="evidence">'+data.map(issueRow).join('')+'</div></details>':'')+
-  '<details><summary>未检查的判据 · '+cv.skipped_count+' 项</summary><ul class="compact">'+cv.skipped.map(x=>'<li>'+esc(x.desc)+'<small>'+code(x.check)+' · '+esc(x.reason??'')+(x.missing.length?' 缺少 '+esc(x.missing.join('、')):'')+'</small></li>').join('')+'</ul></details>';
+  (c.engineering_audit?'':'<details><summary>未检查的判据 · '+cv.skipped_count+' 项</summary><ul class="compact">'+cv.skipped.map(x=>'<li>'+esc(x.desc)+'<small>'+code(x.check)+' · '+esc(x.reason??'')+(x.missing.length?' 缺少 '+esc(x.missing.join('、')):'')+'</small></li>').join('')+'</ul></details>');
 }
 function overview(){
+ if(query)return queryView(query);
  const c=D.cases[caseIndex];
- const unresolved=c.issues.some(x=>x.code==='I1_kcl_violation'&&x.parts.includes('data'));
- const note=unresolved?'<p class="mapnote">本例的 I1 线索不足以定位单一部位。请核对明细中的温度与损耗记录。</p>':'';
+ if(c.limited)return toolbar()+'<section class="panel auditlist"><h2>'+esc(c.case_id)+' · 旧版报告</h2><p>未记录工程三态。历史结论 '+code(c.audit.overall_status??'未记录')+'</p>'+fold('报告原文',dump(bundle[caseIndex].report))+'</section>';
+ const hasThermal=c.issues.some(x=>x.code==='I1_kcl_violation');
+ const note=hasThermal?'<p class="mapnote">'+
+  (c.map.parts.winding==='red'?'绕组温度超差。':'')+
+  (c.map.parts.rotor==='red'?'转子温度超差。':'')+
+  (c.map.parts.rotor==='orange'?'转子支路仅提示核对涡流损耗去向。':'')+
+  '颜色表示核对范围，不能据此认定故障部位。</p>':'';
  return toolbar()+
- summary(c)+warnings(c)+
- '<div class="grid"><section class="panel"><header class="head"><h2>电机横剖面</h2><span class="diagram-tag">示意图</span></header><div class="graphic"><svg id="svg" viewBox="25 55 677 434" role="img" aria-label="电机横剖面"></svg></div><div class="legend"><span><i class="sw pr"></i>主要关联部位</span><span><i class="sw sc"></i>其他关联部位</span><span><i class="sw"></i>其余部位</span></div><div class="part-keys" id="partKeys"></div>'+note+thermalEvidence(c)+'</section>'+
+ (c.engineering_audit?engineeringSummary(c):'<p class="hint">旧版报告 · 工程三态未记录，以下为历史结论。</p>'+summary(c))+warnings(c)+
+ '<div class="grid"><section class="panel"><header class="head"><h2>电机横剖面</h2><span class="diagram-tag">示意图</span></header><div class="graphic"><svg id="svg" viewBox="25 55 677 434" role="img" aria-label="电机横剖面"></svg></div><div class="legend"><span><i class="sw pr"></i>拦截关联</span><span><i class="sw sc"></i>待核线索</span><span><i class="sw"></i>未标注</span></div><div class="part-keys" id="partKeys"></div>'+note+thermalEvidence(c)+'</section>'+
  '<section class="panel"><header class="head"><h2>审计明细</h2></header><div class="detail" id="report"></div></section></div>'+
- evidence(c);
+ (c.engineering_audit?checkGroups(c.engineering_audit)+rawInputs(c.engineering_audit.original_input,c.engineering_audit.case_hash,c.engineering_audit.declarations):evidence(c));
 }
 const humanClass={clean:'已审项通过',physically_impossible:'模型内矛盾',needs_review:'待人工确认'};
 function pre(){
@@ -3770,11 +4211,22 @@ function chain(){
 function render(){
  $('#tabs').innerHTML=tabLabels.map((name,i)=>btn('view',i,i===view,name)).join('');
  $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor][view]();
- if(view===0){build();overviewContent();paint();bindImport()}
+ if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
 }
 function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
 document.addEventListener('click',e=>{
+ const raw=e.target.closest('button[data-raw]');
+ if(raw){focusRaw(raw.dataset.raw);return}
  const b=e.target.closest('button[data-action]');if(!b)return;const k=b.dataset.action,v=b.dataset.v;
+ if(k==='section'&&bundle){changeSection(v);render();return refocus(k,v)}
+ if(k==='filter'||k==='step'){
+  if(k==='filter')statusFilter=v;
+  const rows=matchingCases();
+  const index=rows.findIndex(x=>x.i===caseIndex);
+  const next=rows[k==='step'?index+Number(v):Math.max(0,index)];
+  if(next)selectReport(D.cases,localName,next.i);
+  return refocus(k,v);
+ }
  if(k==='part'){pickPart(v);return refocus(k,v)}
  if(k==='issue'){issueSel=issueSel===+v?null:+v;overviewContent();return refocus(k,v)}
  if(k==='view')view=+v;

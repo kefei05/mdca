@@ -151,7 +151,13 @@ def read_audit_cases(document):
     for entry in reports:
         if not isinstance(entry, dict) or not isinstance(entry.get("audit"), dict):
             raise ValueError("审计报告缺少旧版 audit 字段")
+        engineering = entry.get("engineering_audit")
+        if engineering is not None:
+            if not isinstance(engineering, dict):
+                raise ValueError("engineering_audit 必须是对象")
+            if engineering.get("status") not in (None, "PASS", "BLOCK", "INCOMPLETE"):
+                raise ValueError("engineering_audit.status 必须是 PASS、BLOCK、INCOMPLETE 或空值")
         yield {
             "report": entry, "legacy_status": entry["audit"].get("overall_status"),
-            "engineering_audit": entry.get("engineering_audit"),
+            "engineering_audit": engineering,
         }

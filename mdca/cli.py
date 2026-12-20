@@ -36,6 +36,7 @@ A 路的结论词汇（与温度无关）：
     python -m mdca review docs/预审模板.csv --out-dir out/trial --md out/trial/review.md
     python -m mdca review --help                         # 补件重跑说明
     python -m mdca audit cases/ --plugins thermal,scaling  # B 路：叠加温度计算
+    python -m mdca query-bundle audit.json              # 只读聚合，输出 JSON
     python -m mdca locate audit.json --case CASE_ID
     python -m mdca explain audit.json --case CASE_ID --check I1_thermal_kcl
     python -m mdca validate cases/joint_A_body_conduction.json
@@ -638,17 +639,23 @@ def cmd_query(mode, args):
     parser.add_argument("report", help="audit.json 的路径")
     parser.add_argument("--case", dest="case_id", help="报告中的案例 ID")
     parser.add_argument("--sequence", type=int, help="报告记录的输入序号")
-    parser.add_argument("--format", choices=("text", "json"), default="text")
+    if mode != "query-bundle":
+        parser.add_argument("--format", choices=("text", "json"), default="text")
     if mode == "explain":
         parser.add_argument("--check", required=True, help="判据标识")
-    else:
+    elif mode == "locate":
         parser.add_argument("--finding", help="异常码")
     options = parser.parse_args(args)
     try:
-        entry = select_case(load_report(options.report), options.case_id, options.sequence)
-        result = explain(entry, options.check) if mode == "explain" else locate(entry, options.finding)
-        output = (json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) if options.format == "json"
-                  else "\n".join(_query_text(result)))
+        if mode == "query-bundle":
+            from .query_bundle import load_query_bundle
+            result = load_query_bundle(options.report, case_id=options.case_id, sequence=options.sequence)
+            output = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        else:
+            entry = select_case(load_report(options.report), options.case_id, options.sequence)
+            result = explain(entry, options.check) if mode == "explain" else locate(entry, options.finding)
+            output = (json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) if options.format == "json"
+                      else "\n".join(_query_text(result)))
     except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError) as exc:
         print(f"报告查询失败 · {exc}", file=sys.stderr)
         return 2
@@ -657,7 +664,7 @@ def cmd_query(mode, args):
 
 
 def main(argv: List[str]) -> int:
-    if argv and argv[0] in ("locate", "explain"):
+    if argv and argv[0] in ("locate", "explain", "query-bundle"):
         return cmd_query(argv[0], argv[1:])
     if argv and argv[0] == "review":
         from .review import main as run_review
