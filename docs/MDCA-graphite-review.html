@@ -239,6 +239,28 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
  .rawgrid td+td:before{font-size:13px;color:#495f76;font-weight:400}
  .sourceBar{padding:8px 10px;font-size:13px;gap:4px 10px}
 }
+
+/* Motor-CAD 原值核对 */
+.mcbar,.mcfilters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.mcbar .mcopen{background:var(--accent);color:white;border-color:var(--accent)}
+.mcfilters button{border-bottom:3px solid var(--tone,var(--line))}
+.mcfilters button[aria-pressed=true]{background:#eaf2ff;color:#143e71}
+.mcgrid{display:grid;grid-template-columns:minmax(230px,30%) minmax(0,1fr);gap:16px;align-items:start}
+.mclist{display:grid;max-height:65vh;overflow:auto;gap:4px;padding:3px}
+.mclist button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:6px;white-space:normal}
+.mclist small{display:block;font:12px var(--mono);color:var(--mute)}
+.mcstate{color:var(--tone);font-weight:650;white-space:nowrap}
+.mcinfo{border-left:3px solid var(--tone);padding:12px 16px;background:#f6f9fe;overflow-wrap:anywhere}
+.mcsource{border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+.mcsource strong{font-family:var(--mono);white-space:pre-wrap}
+.mcfields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcfields label{display:grid;gap:4px;color:var(--mute)}
+.mcfields input,.mcfields select{font:inherit;border:1px solid var(--line);padding:7px;border-radius:4px;min-width:0;width:100%;background:white;color:var(--ink)}
+.mcwide{grid-column:1/-1}
+#mcBody{overflow-wrap:anywhere}
+#mcBody summary{cursor:pointer;color:var(--accent)}
+@media(max-width:760px){.mcgrid,.mcfields{grid-template-columns:1fr}.mclist{max-height:28vh}}
+
 </style></head><body>
 <main class="shell">
 <header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div><span class="localmark">离线只读</span></div>
@@ -3583,7 +3605,8 @@ const btn=(group,v,active,label)=>'<button type="button" data-action="'+group+'"
 const kv=rr=>'<dl class="datas">'+rr.map(([l,r])=>'<dt>'+esc(l)+'</dt><dd>'+r+'</dd>').join('')+'</dl>';
 const head=(h,p)=>'<header class="section-head"><h2>'+esc(h)+'</h2>'+(p?'<p class="muted">'+p+'</p>':'')+'</header>';
 const tabLabels=['总览','预审示例','公式条件','补件示例','公式链','Motor-CAD'];
-let view=0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
+const mcLocal=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/mdca/';
+let view=mcLocal?5:0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
 const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
 function normalize(r){
@@ -3976,7 +3999,217 @@ function evidence(c){
  ['设计限值',esc(c.limits??'未提供')],
  ['申报记录 reported',esc(c.reported??'旧版报告未保存，请重跑')],...rows])+'</details>';
 }
+const mcStates={confirmed:['已确认','#167049'],pending:['待确认','#99500c'],conflict:['冲突','#b32636'],missing:['缺失','#536581']};
+const mcLabels=['轴转速','相电流有效值','相电流峰值','母线电压','每线圈匝数','相电阻','输出转矩','铜耗','铁耗','环境温度','绕组温度','定子温度','转子温度','绕组温度上限','参考温度','涡流损耗','绕组至定子热阻','定子至环境热阻','电阻温度系数'];
+const mcKeys='params.n_rpm params.I_rms params.I_peak params.U_bus params.N_coil params.R_phase params.T_out params.Pcu params.Pfe params.Ta reported.Tw reported.Ts reported.Tr limits.Tw_max params.Tref params.Peddy params.Rws params.Rsa params.alpha'.split(' ');
+let mcDoc=null,mcFilter='',mcIndex=0,mcDraft=new Map(),mcTicket=0;
+// 令牌只留在当前页面内存中。串行写入，响应须匹配会话和修订。
+let mcSession=null,mcBusy=false,mcFeedback='';
+function mcHeaders(type){
+ const h={'Content-Type':type,'X-MDCA-Request':'preview-v1','X-MDCA-Session':mcSession?.token||'create'};
+ if(mcSession)h['If-Match']=mcSession.tag;
+ return h;
+}
+function mcSessionFrom(r,previous,ids=[]){
+ const token=r.headers.get('X-MDCA-Session'),tag=r.headers.get('ETag');
+ if(!token||!/^"[1-9][0-9]*"$/.test(tag)||previous&&(previous.token!==token||+JSON.parse(tag)<+JSON.parse(previous.tag)))throw Error();
+ return {token,tag,ids};
+}
+function mcRefresh(message){
+ mcFeedback=message;
+ if(view===5)render();
+}
+async function mcAction(action,extra={}){
+ if(mcBusy||!mcSession)return;
+ const prev=mcSession,id=++mcTicket;
+ mcBusy=true;
+ $('#mcNotice').textContent='正在核对…';
+ $('#mcBody').inert=true;
+ try{
+  const headers=mcHeaders('application/json');
+  if(action==='state')delete headers['If-Match'];
+  const r=await fetch('/api/motorcad/session',{method:'POST',headers,mode:'same-origin',credentials:'omit',
+   redirect:'error',cache:'no-store',body:JSON.stringify({action,...extra}),signal:AbortSignal.timeout(60000)});
+  const data=await r.json();
+  if(id!==mcTicket||prev!==mcSession)return;
+  if(r.status===404&&data.error==='session_not_found'||r.ok&&action==='close'&&data.closed){
+   mcSession=mcDoc=null;mcFilter='';mcIndex=0;
+   mcFeedback=r.ok?'模型已关闭。':'会话已过期，请重新选择模型。';return;
+  }
+  if(!r.ok){
+   mcFeedback=r.status===412?'修订已变化，请点同步状态。':r.status===409?'确认已失效或达到上限，请同步状态后检查。':'请求未完成，请同步状态后重试。';return;
+  }
+  mcValidate(data.preview);
+  const next=mcSessionFrom(r,prev,data.confirmations);
+  if(data.revision!==Number(JSON.parse(next.tag))||!Array.isArray(next.ids))throw Error();
+  if(data.preview.file_sha256!==mcDoc.file_sha256&&action!=='state')throw Error();
+  mcSession=next;mcDoc=data.preview;mcFilter='';
+  mcFeedback={confirm:'声明已核对，请查看字段状态。',revoke:'已撤销并重算。',revalidate:'已重新校验。',state:'已同步当前状态。'}[action];
+ }catch{mcFeedback='状态尚未核实，请同步状态或重新启动服务。'}
+ finally{mcBusy=false;if(view===5)render()}
+}
+function mcTools(){
+ if(!mcSession)return '';
+ return '<button id="mcCheck">重新校验</button><button id="mcSync">同步状态</button><button id="mcClose">关闭模型</button>';
+}
+function mcRequests(d){
+ if(!Array.isArray(d.evidence_requests))return '';
+ const items=d.evidence_requests.filter(x=>x&&mcKeys.includes(x.target)&&Array.isArray(x.missing_evidence));
+ return '<details class="mcsource"><summary>补件清单 · '+items.length+' 项，其中必填 '+items.filter(x=>x.schema_required).length+' 项</summary>'+
+ items.map(x=>'<p><button data-jump="'+mcKeys.indexOf(x.target)+'">'+esc(x.target)+'</button> '+(x.schema_required?'必填 · ':'')+esc(x.missing_evidence.join('；'))+'</p>').join('')+'</details>';
+}
+function mcUndo(t){
+ if(!mcSession)return '';
+ const indices=new Set(t.candidates.flatMap(c=>c.confirmations.map(x=>x.confirmation_index)));
+ for(const issue of mcDoc.confirmation_issues)if(issue.target===t.target||!issue.target)indices.add(issue.confirmation_index);
+ return mcSession.ids.filter(x=>indices.has(x.confirmation_index)).map(x=>'<button data-revoke="'+Number(x.confirmation_id)+'">撤销声明 #'+esc(x.confirmation_index)+'</button>').join(' ');
+}
 function motor(){
+ return head('Motor-CAD · 映射预览','本地复核原值与证据。映射状态不代表审计结论。')+
+ '<article class="panel padding"><div class="mcbar">'+
+ (mcLocal?'<button class="mcopen" id="mcMotOpen">选择 .mot 模型</button><input hidden type="file" id="mcMotFile" accept=".mot">':'')+
+ ''+mcTools()+'<button id="mcOpen" '+(mcSession?'hidden':'')+'>打开预览 JSON</button><input hidden type="file" id="mcFile" accept=".json"><button id="mcSave" disabled>导出确认草稿</button><span id="mcNotice" role="status"></span></div>'+
+ (mcLocal?'<p class="muted">本机只读解析 · 仅限 16 MiB 以内的 .mot 文件。不会启动 Motor-CAD 或求解。直接导入可在线下核对并撤销。关闭模型或空闲 15 分钟后清空会话。</p>':'')+
+ (mcSession?'':'<details '+(mcDoc||mcLocal?'':'open')+'><summary>如何从 .mot 生成预览</summary><p>在项目目录运行下列命令，用本地副本路径替换 model.mot。也可以先生成预览 JSON，再从本页打开。原模型保持只读。</p>'+
+ '<pre>python motorcad_preview.py model.mot preview.json</pre><p>选取候选、填写依据并保存草稿。导出后用后端重新核对，再打开新的预览。已有草稿须一起传入，可重复使用 --draft。撤销时省略对应草稿。</p>'+
+ '<pre>python motorcad_preview.py model.mot checked.json --draft draft.json</pre><p>草稿包含工程证据，仅限本地保存。重新载入会清空页面中的草稿。</p></details>')+
+ '<div id="mcBody"></div></article><details><summary>手动转录指南与审计入口</summary>'+motorGuide()+'</details>';
+}
+function mcValidate(d){
+ const line=n=>Number.isSafeInteger(n)&&n>0;
+ const strings=a=>Array.isArray(a)&&a.every(s=>typeof s==='string');
+ const valid=c=>c.source.file_sha256===d.file_sha256&&line(c.source.line_number)&&
+   typeof c.source.key==='string'&&strings(c.reason_codes)&&Array.isArray(c.confirmations);
+ if(d.preview_version!==1||d.mapping_version!==1||!/^[0-9a-f]{64}$/.test(d.file_sha256)||
+ !Array.isArray(d.targets)||d.targets.length!==mcKeys.length||!Array.isArray(d.confirmation_issues)||!Array.isArray(d.diagnostics))throw Error();
+ for(const [i,t] of d.targets.entries()){
+   if(t.target!==mcKeys[i]||!Object.hasOwn(mcStates,t.status)||typeof t.unit!=='string'||typeof t.required_basis!=='string'||
+   !strings(t.reason_codes)||!strings(t.missing_evidence)||!Array.isArray(t.candidates)||!Array.isArray(t.references)||
+   !t.candidates.every(valid)||!t.references.every(valid)||
+   (t.status==='confirmed'? !t.candidates.some(c=>c.source.line_number===t.selected?.source?.line_number&&c.source.key===t.selected.source.key&&c.raw_value===t.selected.raw_value&&!c.value_restricted):t.selected!==null))throw Error();
+ }
+ if([...d.diagnostics,...d.confirmation_issues].some(x=>typeof x?.code!=='string'))throw Error();
+}
+function mcBind(){
+ const file=$('#mcFile'),note=$('#mcNotice'),save=$('#mcSave');
+ note.textContent=mcFeedback;
+ save.hidden=!!mcSession;
+ if(mcSession){
+  $('#mcCheck').onclick=()=>mcAction('revalidate');
+  $('#mcSync').onclick=()=>mcAction('state');
+  $('#mcClose').onclick=()=>{if(confirm('关闭模型并清除全部临时确认？'))mcAction('close')};
+ }
+ $('#mcOpen').onclick=()=>file.click();
+ file.onchange=()=>loadPreview(file,false);
+ if(mcLocal){
+  const model=$('#mcMotFile');
+  $('#mcMotOpen').onclick=()=>model.click();
+  model.onchange=()=>loadPreview(model,true);
+ }
+ async function loadPreview(input,isModel){
+  if(mcBusy||(!isModel&&mcSession))return;
+  const f=input.files[0];input.value='';if(!f)return;
+  if(mcDraft.size&&!confirm('载入成功后将清空当前草稿，继续吗？'))return;
+  if(mcSession?.ids.length&&!confirm('成功切换模型后将清空当前确认，继续吗？'))return;
+  mcBusy=true;
+  $('#mcBody').inert=true;
+  let next=null;
+  let error=isModel?'模型解析失败，请检查格式或重新启动本地服务。':'请选择 v1 映射预览 JSON。';
+  note.textContent=isModel?'正在本机解析模型…':'正在读取预览…';
+  const id=++mcTicket;
+  try{
+   if(!f.size||f.size>16777216){error='请选择非空且不超过 16 MiB 的文件。';throw Error()}
+   let d;
+   if(isModel){
+    if(!/\.mot$/i.test(f.name)){error='请选择 .mot 文件。';throw Error()}
+    const response=await fetch('/api/motorcad/preview',{method:'POST',mode:'same-origin',credentials:'omit',
+     headers:mcHeaders('application/octet-stream'),
+     body:f,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(60000)});
+    if(!response.ok)throw Error();
+    next=mcSessionFrom(response,mcSession);
+    d=await response.json();
+   }else d=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()));
+   if(id!==mcTicket)return;
+   mcValidate(d);
+   if(isModel&&!d.targets.some(t=>t.candidates.length)){error='未识别到可映射的电机字段，请核对模型。';throw Error()}
+   mcSession=next;mcDoc=d;mcIndex=0;mcFilter='';mcDraft.clear();mcRefresh('');
+  }catch{if(id===mcTicket){mcFeedback='未载入。'+error+(mcDoc?'仍显示上一份预览。':'');if($('#mcNotice'))$('#mcNotice').textContent=mcFeedback}}
+  finally{mcBusy=false;if($('#mcBody'))$('#mcBody').inert=false}
+ };
+ save.onclick=()=>{
+  if(!mcDraft.size)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify([...mcDraft.values()],null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  note.textContent='已请求下载。请用后端复核，页面状态未变。';
+ };
+ if(mcDoc)mcShow();
+}
+function mcShow(){
+ const d=mcDoc,body=$('#mcBody'),save=$('#mcSave');
+ save.disabled=!mcDraft.size;save.textContent='导出确认草稿（'+mcDraft.size+'）';
+ const rows=d.targets.map((t,i)=>({...t,i})),show=rows.filter(t=>!mcFilter||t.status===mcFilter);
+ if(!show.some(t=>t.i===mcIndex))mcIndex=show[0]?.i??-1;
+ const t=rows[mcIndex],badge=s=>'<span class="mcstate" style="--tone:'+mcStates[s][1]+'">'+mcStates[s][0]+'</span>';
+ body.innerHTML='<p class="muted">模型 SHA-256 · '+esc(d.file_sha256)+'</p>'+
+ mcRequests(d)+'<div class="mcfilters">'+['',...Object.keys(mcStates)].map(s=>'<button data-mf="'+s+'" aria-pressed="'+(mcFilter===s)+'" style="--tone:'+(s?mcStates[s][1]:'var(--accent)')+'">'+(s?mcStates[s][0]:'全部')+' '+rows.filter(r=>!s||r.status===s).length+'</button>').join('')+'</div>'+
+ [...d.diagnostics,...d.confirmation_issues].map(x=>'<div class="muted">'+esc(x.line_number?'原件行 '+x.line_number:'确认 #'+x.confirmation_index)+' · '+esc(x.code)+'</div>').join('')+
+ (t?'<div class="mcgrid"><div class="mclist">'+show.map(r=>'<button data-mi="'+r.i+'" aria-pressed="'+(r.i===mcIndex)+'"><span>'+mcLabels[r.i]+(mcDraft.has(r.i)?' · 草稿':'')+'<small>'+esc(r.target)+'</small></span>'+badge(r.status)+'</button>').join('')+'</div>'+
+ '<section><div class="mcinfo" style="--tone:'+mcStates[t.status][1]+'">'+badge(t.status)+'　<b>'+mcLabels[t.i]+'</b> · 目标单位 '+esc(t.unit)+(t.schema_required?' · 必填':'')+
+ (t.selected?'<p>选中原值 '+esc(t.selected.raw_value)+' · 行 '+esc(t.selected.source.line_number)+'</p>':'')+
+ '<p>'+esc(t.required_basis)+'</p>'+t.missing_evidence.map(x=>'<div>'+esc(x)+'</div>').join('')+'<small>'+esc(t.reason_codes.join(' · '))+'</small></div>'+
+ mcUndo(t)+t.candidates.map(c=>mcSource(c,false)).join('')+t.references.map(c=>mcSource(c,true)).join('')+
+ (!t.candidates.length?'<p>无匹配候选，请补充独立依据。</p>':'')+'<div id="mcEdit"></div></section></div>':'<p>此状态下没有字段。</p>');
+ body.inert=mcBusy;
+ body.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{mcFilter='';mcIndex=+b.dataset.jump;mcShow()});
+ body.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=()=>{if(confirm('撤销这条确认并重新校验？'))mcAction('revoke',{confirmation_id:+b.dataset.revoke})});
+ body.querySelectorAll('[data-mf]').forEach(b=>b.onclick=()=>{mcFilter=b.dataset.mf;mcShow()});
+ body.querySelectorAll('[data-mi]').forEach(b=>b.onclick=()=>{mcIndex=+b.dataset.mi;mcShow()});
+ const list=body.querySelector('.mclist'),active=list?.querySelector('[aria-pressed=true]');
+ if(active)list.scrollTop=active.offsetTop-list.firstElementChild.offsetTop-list.clientHeight/3;
+ if(t)mcEdit(t);
+}
+function mcSource(c,ref){
+ const s=c.source;
+ return '<div class="mcsource"><b>'+(ref?'旁证':'候选')+' · 行 '+esc(s.line_number)+'</b>　<strong>'+esc(c.value_restricted?'原值受限':c.raw_value===''?'空字符串':c.raw_value)+'</strong> '+esc(c.source_unit||'源单位待确认')+
+ '<div>['+esc(s.section??'未归属')+'] '+esc(s.key)+'</div><div class="muted">'+esc([c.role,c.operating_point,c.basis,...c.reason_codes].filter(Boolean).join(' · '))+'</div>'+
+ (c.confirmations.length?'<details><summary>确认记录与证据引用（'+c.confirmations.length+'）</summary><pre>'+esc(JSON.stringify(c.confirmations,null,2))+'</pre></details>':'')+'</div>';
+}
+function mcEdit(t){
+ const allowed=t.candidates.filter(c=>c.source.section&&!c.value_restricted&&!c.reason_codes.some(x=>['invalid_value','component_only','isolated_source'].includes(x)));
+ if(!allowed.length||t.status==='confirmed'||t.status==='conflict')return;
+ const old=mcDraft.get(t.i),edit=$('#mcEdit');
+ edit.innerHTML='<h3>人工核对 · 仅存草稿</h3><div class="mcfields">'+
+ '<label>来源行<select id="mcLine"><option value="">选择来源</option>'+allowed.map(c=>'<option value="'+c.source.line_number+'">'+c.source.line_number+' · '+esc(c.source.key)+'</option>').join('')+'</select></label>'+
+ '<label>来源角色<select id="mcRole"><option value="">请选择</option><option value="input">输入</option><option value="saved_result">保存结果</option><option value="cache">缓存</option></select></label>'+
+ '<label>原件单位<input id="mcUnit"></label><label>工况标识<input id="mcPoint"></label>'+
+ '<label class="mcwide">物理定义与口径依据<input id="mcDef"></label><label class="mcwide">证据编号（勿填私人路径）<input id="mcRef"></label>'+
+ '<label class="mcwide">已核实排除的其他行号（可空，逗号分隔）<input id="mcExclude"></label></div>'+
+ '<div class="mcbar"><button id="mcKeep">保存至草稿</button><button id="mcDrop">移除此项</button><span role="status" id="mcMsg"></span></div>';
+ if(old){
+  for(const [id,v] of Object.entries({Line:old.line_number,Role:old.role,Unit:old.source_unit,Point:old.operating_point,Def:old.physical_definition,Ref:old.evidence_refs[0],Exclude:old.disambiguates.join(',')}))$('#mc'+id).value=v;
+ }
+ if(mcSession){
+  edit.querySelector('h3').textContent='人工核对 · 提交后由本机重新校验';
+  $('#mcKeep').textContent='提交并校验';$('#mcDrop').hidden=true;
+ }
+ $('#mcDrop').disabled=!old;
+ $('#mcDrop').onclick=()=>{mcDraft.delete(t.i);mcShow()};
+ $('#mcKeep').onclick=()=>{
+  const [line,role,source_unit,operating_point,physical_definition,ref,exclude]=['Line','Role','Unit','Point','Def','Ref','Exclude'].map(id=>$('#mc'+id).value.trim());
+  const c=allowed.find(c=>String(c.source.line_number)===line);
+  const disambiguates=exclude?exclude.split(/[,，]/).map(Number):[];
+  if(!c||!role||!source_unit||!operating_point||!physical_definition||!ref||disambiguates.some(n=>!Number.isSafeInteger(n)||n<1||n===+line)){
+   $('#mcMsg').textContent='请填全核对依据并检查消歧行号。';return;
+  }
+  const confirmation={file_sha256:mcDoc.file_sha256,mapping_version:mcDoc.mapping_version,target:t.target,line_number:+line,key:c.source.key,source_unit,role,operating_point,basis:t.required_basis,physical_definition,evidence_refs:[ref],disambiguates};
+  if(mcSession){mcAction('confirm',{confirmation});return}
+  ++mcTicket;
+  mcDraft.set(t.i,confirmation);
+  mcShow();$('#mcMsg').textContent='已保存，待导出并复核。';
+ };
+}
+
+function motorGuide(){
  const rows=[
  ['铜耗 / 铁耗','Pcu、Pfe [W]','记录温度、端部、AC/DC 和定转子范围，不能用总损耗替代。'],
  ['环境边界','Ta [C]','冷却液入口温度单列。历史 EV5 扫描的 Ta 列不能直接当作环境温度。'],
@@ -4211,7 +4444,7 @@ function chain(){
 function render(){
  $('#tabs').innerHTML=tabLabels.map((name,i)=>btn('view',i,i===view,name)).join('');
  $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor][view]();
- if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
+ if(view===5)mcBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
 }
 function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
 document.addEventListener('click',e=>{
