@@ -2,7 +2,7 @@
 
 [English project guide](README.en.md)
 
-这个工具只做一件事：判断一批电机数据能不能立住。它的价值全在判据上，所以对改动的唯一要求是——**每条判据都得有可追溯的依据，每次改动都得能被现有测试证明没弄坏别的东西**。
+新增或修改判据时，请写清公式来源、适用条件和预期结果，并补上可复现的回归案例。
 
 ## 环境
 
@@ -14,7 +14,8 @@ python --version        # 需要 ≥ 3.9
 ## 改动前先跑一遍
 
 ```powershell
-powershell -File run_tests.ps1    # 20 项，全绿才动手
+pwsh -File run_tests.ps1
+python baseline_b_road.py --diff
 ```
 
 ## 加一条新判据的流程
@@ -25,6 +26,10 @@ powershell -File run_tests.ps1    # 20 项，全绿才动手
 4. **挂进覆盖率**：在 `mdca/inverter.py` 的 `CHECK_REQUIREMENTS` 里登记它需要哪些字段，否则「缺字段没审」的统计会漏掉它。
 5. **加进回测**：`road_a_backtest.py` 里补一条断言，用独立物理恒等式或文献数字做期望值。
 6. **跑全量**：`run_tests.ps1` + `baseline_b_road.py --diff`（B 路基线必须仍是「差异 0 个」）。
+
+## 审计输出与兼容性
+
+新接入读 `engineering_audit.status`，不以旧 `audit.overall_status` 或退出码代替工程状态。改了必审范围、单位拒收或停审逻辑，要分别覆盖 `BLOCK`、`INCOMPLETE` 和可完整执行的对照案例。改报告字段时，同时核对 `locate`、`explain`、`query-bundle` 和离线查看器。测试可参考 `test_audit_p0.py`、`test_locate.py` 和 `test_query_bundle.py`。
 
 ## 改动分级规则
 
@@ -42,4 +47,4 @@ powershell -File run_tests.ps1    # 20 项，全绿才动手
 
 ## 报告问题
 
-最有价值的问题报告是：**给我一个它判错了的例子**——一个物理上不可能但被判 PASS 的数据集，或者一个物理上正常的却被 BLOCK。带上输入数据和期望结论，这比任何功能建议都有用。
+请附最小可复现输入、运行命令、预期结果和实际结果。涉及判据时，注明公式依据、工况、单位，以及对应的状态或原因码。
