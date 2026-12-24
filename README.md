@@ -83,4 +83,4 @@ python -m mdca review docs/预审模板.csv --out-dir out/trial --md out/trial/r
 
 MDCA 用于独立审查已有设计，保留原始输入。本地服务可从 `.mot` 提取候选字段并核对口径。预览不会启动求解器，也不会自动生成正式审计输入。工程师依据审计、仿真和实测证据决定下一步。
 
-[公式与适用条件](docs/公式依据.md) · [候选排序与解释](docs/P1-快速定位.md) · [设计说明](DESIGN.md) · [贡献指南](CONTRIBUTING.md)
+[公式与适用条件](docs/公式依据.md) · [候选排序与解释](docs/P1-快速定位.md) · [自动验收](docs/自动验收.md) · [设计说明](DESIGN.md) · [贡献指南](CONTRIBUTING.md)

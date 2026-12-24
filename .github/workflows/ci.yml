@@ -32,3 +32,12 @@ jobs:
 
       - name: B 路回归基线（必须差异 0 个）
         run: python baseline_b_road.py --diff
+
+      - name: 独立热审预期与回归检测
+        run: |
+          python -B -m unittest test_verification test_verification_cases
+          python -B verify_mdca.py --out-dir out/verification
+
+      - name: 合成录入和离线验收页
+        if: matrix.python-version == '3.12'
+        run: python -B verify_gui.py
