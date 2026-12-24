@@ -261,6 +261,122 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 #mcBody summary{cursor:pointer;color:var(--accent)}
 @media(max-width:760px){.mcgrid,.mcfields{grid-template-columns:1fr}.mclist{max-height:28vh}}
 
+/* 本地原生结果浏览：文件切换与确认会话分离 */
+.mcwork{font-size:14px;overflow-wrap:anywhere}
+.mcwork [hidden]{display:none!important}
+.mcwork button,.mcwork input:not([type=checkbox]),.mcwork select{font:inherit;background:white;border:1px solid var(--line);border-radius:5px;color:var(--ink);min-height:36px;padding:6px 11px;min-width:0}
+.mcwork input:focus-visible,.mcwork select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.mcwork button:hover:not(:disabled){background:#f1f5fb;border-color:#a0b4cf}
+.mcwork button:disabled{opacity:.54;cursor:default}
+.mcwork button[aria-pressed=true]{background:#eaf1ff;color:var(--accent);border-color:#a1b5d8}
+.mcwork .mcopen,.mcwork .mcopen:hover:not(:disabled){color:white;background:#214e96;border-color:#214e96}
+.mrdock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mrslot{--tone:var(--accent);display:flex;align-items:center;gap:8px;background:white;padding:13px 15px;border:1px solid var(--line);border-radius:7px}
+.mrslot.SteadyState{--tone:#aa501b}.mrslot.EMagnetic{--tone:#087468}
+.mrslot.current{border-color:var(--tone);box-shadow:inset 0 -2px var(--tone)}
+.mrslot .mrpick,.mrslot .mrpick[aria-pressed=true]{padding:2px 0;display:flex;align-items:center;gap:12px;flex:1;text-align:left;background:none;border:none;color:var(--ink);min-width:0}
+.mrpick svg{width:27px;height:27px;flex-shrink:0;color:var(--tone)}
+.mrpick b{display:block;font-size:16px;line-height:1.4}.mrpick small{display:block;color:var(--mute);font-size:12px;margin-top:3px;font-variant-numeric:tabular-nums}
+.mrslot button[data-browse]{color:var(--tone);font-weight:600;font-size:13px;white-space:nowrap}
+.mrnotice{display:block;min-height:0;color:var(--accent);margin:10px 0}.mrnotice:empty{margin:0}.mrnotice.fail{color:var(--red)}
+.mrstart{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.mrstart strong{font-size:16px}.mrstart p,.mrbrief p,.mrintro{color:var(--mute);margin:4px 0 0}
+.mrstart .mcbar{margin:0}
+.mrbrief{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0;padding:12px 16px}
+.mrbrief strong{font-size:16px}.mrbrief>div:first-child{flex:1 1 330px}
+.mrbrief .mcbar{margin:0;gap:6px}
+.mrflag{display:inline-block;font-weight:650;color:var(--orange);background:var(--review-bg);padding:3px 8px;border-radius:4px;font-size:13px;margin-right:8px}
+.mrflag.stop{color:var(--red);background:var(--block-bg)}.mrflag.info{color:var(--accent);background:var(--selected-bg)}
+.mrform{width:100%;border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:1fr 1fr 1.5fr auto;gap:12px;align-items:end}
+.mrform label,.mrcompare label{display:grid;gap:5px;color:var(--mute);font-size:13px;min-width:0}
+.mrform input,.mrform select,.mrcompare select{width:100%}
+.mrform small{grid-column:1/-1;color:var(--mute);font-size:13px}
+.mrworkspace{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:14px;align-items:start}
+.mrtools,.mrfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px}
+.mrtools input{flex:2 1 175px}.mrtools select{flex:1 1 150px;max-width:48%}
+.mrscroll{max-height:52vh;overflow:auto;scrollbar-gutter:stable}
+.mrline{display:grid;grid-template-columns:58px minmax(0,1fr) minmax(76px,23%) minmax(49px,14%);gap:8px;align-items:center}
+.mrscroll button.mrline{width:100%;border:none;border-bottom:1px solid #e7edf4;border-radius:0;text-align:left;padding:10px 13px;line-height:1.42;overflow-wrap:anywhere}
+.mrscroll button.mrline[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+.mrline small{font-size:12px;color:var(--mute);display:block}.mrline .mrnum,.mrline .mrlineid{font:13px var(--mono);white-space:pre-wrap}
+.mrline .mrnum{text-align:right;font-weight:700}.mrline .mrlineid{color:var(--mute)}
+.mrline .mrunit{white-space:pre-wrap;font-size:12px;padding-left:3px}
+.mrline.mrth{position:sticky;top:0;background:#f4f7fb;color:var(--mute);font-size:12px;padding:7px 13px;border-block:1px solid var(--line);font-weight:600}
+.mrfoot{justify-content:space-between;color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
+.mrfoot span{flex:1}
+.mrside h3{margin:0;font-size:16px;letter-spacing:0}.mrside p{margin:5px 0}
+.mrside details{padding:8px 0;margin:7px 0 0;border:0;background:none}
+.mrside summary{cursor:pointer;color:var(--accent);font-size:13px}
+.mrside .mrdetail,.mrcompare{padding:15px 17px}.mrcompare{border-top:1px solid var(--line);background:#fafbfd}
+.mrcompare .mcsource{padding:10px 0;margin-top:8px}
+.mrraw{white-space:pre-wrap;overflow-wrap:anywhere}
+.mrval{font:600 24px/1.4 var(--mono);color:var(--accent);margin:4px 0 8px;white-space:pre-wrap}
+.mrval small{font:14px system-ui;color:var(--mute)}
+.mrevidence{font-size:13px;color:var(--mute);line-height:1.7}
+.mrside code{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1000px){.mrslot{padding:10px}.mrpick svg{display:none}.mrslot .mrpick{gap:0}.mrform{grid-template-columns:1fr 1fr}.mrworkspace{grid-template-columns:minmax(0,1.3fr) minmax(300px,1fr)}}
+@media(max-width:800px){.mrdock,.mrworkspace{grid-template-columns:1fr}.mrslot{padding:7px 12px}.mrdock{gap:7px}.mrpick svg{display:block;width:22px}.mrslot .mrpick{gap:10px}.mrscroll{max-height:36vh}.mrpick b{font-size:14px}.mrpick small{margin-top:0}.mrline{grid-template-columns:46px minmax(0,1fr) minmax(64px,24%) minmax(38px,13%);gap:5px}}
+@media(max-width:540px){.mrform{grid-template-columns:1fr}.mrtools select{max-width:100%;width:100%}.mrline .mrnum,.mrline .mrlineid{font-size:12px}.mrscroll button.mrline,.mrline.mrth{padding-inline:8px}.mrbrief{padding:11px}}
+.mrform :disabled:not(button){background:#f2f5f9;color:#47536a;opacity:1}
+.mrslot .mrpick:hover:not(:disabled){background:none;color:var(--tone)}
+.mrside details>summary{padding:2px 0}
+.mrside details{margin-top:4px;padding:3px 0}
+.mrth span:last-child{padding-left:3px}
+.mrline>span{min-width:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mrline.mrth>span{display:block}
+.mrcompare .mcsource{font-size:13px}
+.mrcompare .mcsource strong{font-size:15px}
+.mrcompare .mcsource .muted{font-size:12px}
+.mrside .mcsource details pre{white-space:pre-wrap;word-break:break-word}
+.mrbrief .mrform{scroll-margin-top:12px}
+
+/* 已确认输入、归档与回放 */
+.alwrap{display:grid;grid-template-columns:minmax(304px, .84fr) minmax(0,1.65fr);gap:16px;align-items:start;overflow-wrap:anywhere}
+.alwrap>*{min-width:0;display:grid;gap:14px}
+.alcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.alcard h3,.alcard h4,.alcard p{margin:0}
+.alcard h3{font-size:17px}
+.alcard p,.alcard small,.alcheck{font-size:13px;color:var(--mute)}
+.alcard p{margin-top:6px}
+.alrow,.alhead,.almeta{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.alrow{margin-top:12px}
+.alhead{justify-content:space-between;gap:10px}
+.almeta{margin-top:6px;font-size:13px;color:var(--mute)}
+.alhead button,.alrow button{font-size:13px;min-height:32px}
+.alcard button.altext{color:var(--accent);border-color:transparent;padding:4px;min-height:26px}
+.alid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px 0 8px}
+.alid label{min-width:0;color:var(--mute);font-size:13px}
+.alid label:first-child{grid-column:1/-1}
+.alid input{width:100%;margin-top:4px}
+.alcheck{display:flex;align-items:flex-start;gap:7px;cursor:pointer;margin:14px 0 8px}
+.alcheck input{margin:4px 0 0;accent-color:var(--accent)}
+.alcard hr{margin:15px 0;border:0;border-top:1px solid var(--line)}
+.alcard details{border:0;padding:0;margin:9px 0 0;background:none;min-width:0}
+.alcard summary{font-size:13px;color:var(--accent);cursor:pointer;font-weight:550;padding:2px 0}
+.alcard pre{white-space:pre-wrap;word-break:break-word;max-height:270px;overflow:auto;padding:10px;background:#f4f7fb;border-radius:5px;font:12px/1.6 var(--mono);color:var(--ink);margin:6px 0}
+.alcard code{font:12px/1.4 var(--mono)}
+.alcard #alRun{width:100%;margin-top:6px;font-weight:600}
+.alstat{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.alstat div{border-radius:6px;padding:10px 12px;background:#f2f6fc;font-size:13px;color:var(--mute)}
+.alstat b{display:block;font-size:23px;font-variant-numeric:tabular-nums;line-height:1.4}
+.alcase{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.alcase h4{font-size:15px;display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}
+.alpill{display:inline-block;background:#edf3fc;color:var(--accent);font-weight:650;font-size:12px;border-radius:4px;padding:3px 8px}
+.alok{color:#12624d}.albad{color:#a52033}.alwarn{color:#90500d}
+.alpill.alok{background:#e3f5ec}.alpill.albad{background:#fcebed}.alpill.alwarn{background:#fff2db}
+.alempty{background:linear-gradient(125deg,#fff 36%,#f2f7ff);padding:26px}
+.alempty ol{list-style:none;padding:0;display:grid;gap:20px;margin:24px 0 0}
+.alempty li{display:grid;grid-template-columns:36px 1fr;gap:9px}
+.alempty li>span{font:600 17px/33px var(--mono);color:var(--accent);background:#e8f1ff;border-radius:50%;height:33px;width:33px;text-align:center}
+.almsg{margin-bottom:12px;border-radius:6px;padding:9px 13px;background:#e5effc;color:#174983;font-size:14px;overflow-wrap:anywhere}
+.almsg.albad{background:#fcebed;color:#982031}
+.almsg:empty{display:none}
+.alcard select{width:100%;margin-top:10px}
+.alroute{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.alroute button[aria-pressed=false]{color:var(--accent);border-color:#b4cae8}
+@media(max-width:920px){.alwrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.alcard{padding:14px}.alstat{grid-template-columns:repeat(2,1fr)}.alhead{gap:6px}.tabs button[data-v="6"]{grid-column:1/-1}}
+.alcard input[aria-invalid=true]{border-color:var(--red);background:#fff5f6}
 </style></head><body>
 <main class="shell">
 <header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div><span class="localmark">离线只读</span></div>
@@ -3606,6 +3722,7 @@ const kv=rr=>'<dl class="datas">'+rr.map(([l,r])=>'<dt>'+esc(l)+'</dt><dd>'+r+'<
 const head=(h,p)=>'<header class="section-head"><h2>'+esc(h)+'</h2>'+(p?'<p class="muted">'+p+'</p>':'')+'</header>';
 const tabLabels=['总览','预审示例','公式条件','补件示例','公式链','Motor-CAD'];
 const mcLocal=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/mdca/';
+if(mcLocal)tabLabels.push('自动审计');
 let view=mcLocal?5:0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
 const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
@@ -4020,7 +4137,7 @@ function mcRefresh(message){
  if(view===5)render();
 }
 async function mcAction(action,extra={}){
- if(mcBusy||!mcSession)return;
+ if(mcBusy||mrBusy||!mcSession)return;
  const prev=mcSession,id=++mcTicket;
  mcBusy=true;
  $('#mcNotice').textContent='正在核对…';
@@ -4033,7 +4150,7 @@ async function mcAction(action,extra={}){
   const data=await r.json();
   if(id!==mcTicket||prev!==mcSession)return;
   if(r.status===404&&data.error==='session_not_found'||r.ok&&action==='close'&&data.closed){
-   mcSession=mcDoc=null;mcFilter='';mcIndex=0;
+   mcSession=mcDoc=null;mcFilter='';mcIndex=0;mrReset();
    mcFeedback=r.ok?'模型已关闭。':'会话已过期，请重新选择模型。';return;
   }
   if(!r.ok){
@@ -4043,6 +4160,7 @@ async function mcAction(action,extra={}){
   const next=mcSessionFrom(r,prev,data.confirmations);
   if(data.revision!==Number(JSON.parse(next.tag))||!Array.isArray(next.ids))throw Error();
   if(data.preview.file_sha256!==mcDoc.file_sha256&&action!=='state')throw Error();
+  if(data.preview.file_sha256!==mcDoc.file_sha256)mrReset();
   mcSession=next;mcDoc=data.preview;mcFilter='';
   mcFeedback={confirm:'声明已核对，请查看字段状态。',revoke:'已撤销并重算。',revalidate:'已重新校验。',state:'已同步当前状态。'}[action];
  }catch{mcFeedback='状态尚未核实，请同步状态或重新启动服务。'}
@@ -4064,16 +4182,246 @@ function mcUndo(t){
  for(const issue of mcDoc.confirmation_issues)if(issue.target===t.target||!issue.target)indices.add(issue.confirmation_index);
  return mcSession.ids.filter(x=>indices.has(x.confirmation_index)).map(x=>'<button data-revoke="'+Number(x.confirmation_id)+'">撤销声明 #'+esc(x.confirmation_index)+'</button>').join(' ');
 }
+// 每类结果只在当前页保留一份。来源声明随 CSV 快照提交，不进入模型确认会话。
+const mrTypes={
+ model:{title:'模型配置',hint:'.mot · 16 MiB 以内',icon:'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10'},
+ SteadyState:{title:'稳态热结果',hint:'SteadyState · CSV',icon:'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z M12 9v9 M18 6h3 M18 10h2'},
+ EMagnetic:{title:'电磁结果',hint:'EMagnetic · CSV',icon:'M14 2 4 14h7l-1 8 10-12h-7z'}
+};
+const mrFiles=new Map(),mrPageSize=40;
+let mrActive='model',mrBusy=false,mrNotice='',mrFailed=false;
+function mrReset(){
+ mrFiles.clear();mrActive='model';mrNotice='';mrFailed=false;
+}
+function mrSlots(){
+ return Object.entries(mrTypes).map(([key,t])=>{
+  const model=key==='model',item=mrFiles.get(key),loaded=model?mcDoc:item;
+  const hint=loaded?(model?mcDoc.targets.length+' 个映射目标':item.rows.length+' 条记录')+' · '+(model?mcDoc.file_sha256:item.sha).slice(0,10):t.hint;
+  return '<div class="mrslot '+key+(loaded&&key===mrActive?' current':'')+'">'+
+   '<button class="mrpick" data-pick="'+key+'" aria-pressed="'+!!(loaded&&key===mrActive)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7" aria-hidden="true"><path d="'+t.icon+'"/></svg>'+
+   '<span><b>'+t.title+'</b><small>'+esc(hint)+'</small></span></button>'+
+   '<button '+(model?'id="mcMotOpen" ':'')+'data-browse="'+key+'" aria-label="'+(loaded?'更换':'选择')+t.title+'文件">'+(loaded?'更换':model?'选择 .mot':'导入 CSV')+'</button></div>';
+ }).join('');
+}
+function mrShell(){
+ return '<div class="mrdock" id="mrDock"></div><input hidden type="file" id="mcMotFile" accept=".mot">'+
+ '<input hidden type="file" id="mrThermal" accept=".csv"><input hidden type="file" id="mrEmag" accept=".csv">'+
+ '<span class="mrnotice" id="mrNotice" role="status"></span><div id="mrBody" hidden></div>';
+}
+function mrMessage(text,failed=false){
+ mrNotice=text;mrFailed=failed;
+ const note=$('#mrNotice');
+ if(note){note.textContent=text;note.classList.toggle('fail',failed)}
+}
+function mrUpdate(){
+ if(!mcLocal||view!==5)return;
+ const dock=$('#mrDock'),model=$('#mcPanel'),body=$('#mrBody'),item=mrFiles.get(mrActive);
+ dock.innerHTML=mrSlots();
+ model.hidden=!!item;body.hidden=!item;
+ dock.inert=body.inert=model.inert=mcBusy||mrBusy;
+ mrMessage(mrNotice,mrFailed);
+ const inputs={model:$('#mcMotFile'),SteadyState:$('#mrThermal'),EMagnetic:$('#mrEmag')};
+ function browse(key){if(!mrBusy&&!mcBusy)inputs[key].click()}
+ dock.querySelectorAll('[data-browse]').forEach(b=>b.onclick=()=>browse(b.dataset.browse));
+ dock.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
+  const key=b.dataset.pick;
+  if(key!=='model'&&!mrFiles.has(key))return browse(key);
+  if(key==='model'&&!mcDoc&&mrActive==='model')return browse(key);
+  mrActive=key;mrMessage('');mrUpdate();
+ });
+ for(const key of ['SteadyState','EMagnetic']){
+  const input=inputs[key];
+  input.onchange=()=>{
+   const file=input.files[0];input.value='';
+   if(file&&!mrBusy&&!mcBusy)mrRead(key,file);
+  };
+ }
+ if(item)mrView(body,item);else body.replaceChildren();
+}
+function mrValidate(d,key,sha){
+ if(d?.result_type!==key||d.sha256!==sha||!Array.isArray(d.rows)||!d.result_origin?.declarations||
+   !Array.isArray(d.result_origin.reasons)||!Array.isArray(d.result_origin.missing)||
+   !['unknown','export_recalculation','existing_solution_declared'].includes(d.result_origin.status))throw Error();
+ const rows=d.rows.filter(r=>r.kind==='data');
+ if(!rows.length||!rows.every(r=>Number.isSafeInteger(r.line)&&r.line>0&&Number.isSafeInteger(r.end_line)&&r.end_line>=r.line&&
+   Number.isSafeInteger(r.section_line)&&typeof r.section==='string'&&Array.isArray(r.cells)&&r.cells.every(c=>typeof c==='string')&&
+   ['value','unit'].every(n=>Number.isSafeInteger(r.fields[n].column)&&typeof r.fields[n].value==='string'&&r.cells[r.fields[n].column-1]===r.fields[n].value)))throw Error();
+ return rows;
+}
+// 重算证据在同一次导入中只能补齐。新运行须显式更换文件，不能依据哈希合并。
+function mrLocked(origin,field){
+ if(origin.status!=='export_recalculation')return false;
+ return field==='result_origin'||!origin.missing.includes(field);
+}
+function mrKeepsEvidence(origin,next){
+ if(origin.status!=='export_recalculation')return true;
+ return next.status===origin.status&&Object.keys(origin.declarations).every(
+  key=>!mrLocked(origin,key)||next.declarations[key]===origin.declarations[key]);
+}
+async function mrRead(key,file,old=null,meta={}){
+ if(mrBusy||mcBusy)return;
+ if(file&&(!/\.csv$/i.test(file.name)||!file.size||file.size>2097152)){
+  mrMessage('请选择非空的 CSV 文件，大小不超过 2 MiB。',true);return;
+ }
+ mrBusy=true;mrMessage(old?'正在核对来源声明…':'正在本机读取结果…');
+ for(const el of ['#mrDock','#mrBody','#mcPanel'])$(el).inert=true;
+ let error='未完成读取，请核对本地服务。';
+ try{
+  const buffer=old?old.buffer:await file.arrayBuffer();
+  const sha=old?old.sha:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');
+  const response=await fetch('/api/motorcad/results',{method:'POST',mode:'same-origin',credentials:'omit',redirect:'error',
+   headers:{'X-MDCA-Request':'preview-v1','Content-Type':'application/octet-stream','X-MDCA-SHA256':sha,
+    'X-MDCA-Result-Type':key,'X-MDCA-Origin-Meta':encodeURIComponent(JSON.stringify(meta))},
+   cache:'no-store',body:buffer,signal:AbortSignal.timeout(60000)});
+  const data=await response.json();
+  if(!response.ok){
+   const errors={invalid_result_origin_meta:'请检查来源、运行编号及证据引用。',result_hash_mismatch:'文件摘要不一致，请重新选择文件。',
+    result_line_limit_exceeded:'CSV 超过 10,000 行。',result_response_too_large:'预览超过 16 MiB，请按单份结果表导入。',
+    invalid_result_csv:'无法识别'+mrTypes[key].title+'。请核对文件类型、UTF-8 编码与分号分隔格式。'};
+   if(Object.hasOwn(errors,data.error))error=errors[data.error];
+   throw Error();
+  }
+  const rows=mrValidate(data,key,sha);
+  if(old&&!mrKeepsEvidence(old.origin,data.result_origin)){
+   error='重算来源和已有证据不可覆盖。另一运行请重新导入。';throw Error();
+  }
+  if(file&&mrFiles.has(key)&&!confirm('更换此表将清空它的来源声明和对照选择。即使文件相同，也将按新的一次导入核对。继续吗？')){
+   mrMessage('已取消更换，保留原表。');return;
+  }
+  const state=old||{key,buffer,sha,section:'',query:'',page:0,line:rows[0].line,target:'',open:false};
+  state.rows=rows;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
+  mrFiles.set(key,state);mrActive=key;mcFeedback='';
+  if($('#mcNotice'))$('#mcNotice').textContent='';
+  mrMessage(old?'已检查声明，来源真实性仍需人工核对。':'');
+ }catch{mrMessage(error+(mrFiles.has(key)?' 已保留上次读取的内容。':''),true)}
+ finally{mrBusy=false;mrUpdate()}
+}
+const mrMissing={result_origin_evidence:'生成记录',existing_solution_evidence:'已有解依据',recalculation_run_id:'重算编号',
+ recalculation_evidence_ref:'重算日志引用',result_origin_conflict_resolution:'来源冲突说明',valid_result_origin:'有效的来源声明'};
+function mrHeading(item){
+ const o=item.origin,conflict=o.reasons.includes('result_origin_conflict'),recalc=o.status==='export_recalculation',declared=o.status==='existing_solution_declared';
+ const label=conflict?'来源冲突':recalc?'导出重算 · 已隔离':declared?'声明已有解 · 待核实':'来源未知';
+ const pending=o.missing.map(k=>mrMissing[k]||k).join('、');
+ return '<div class="panel mrbrief"><div><span class="mrflag '+(conflict||recalc?'stop':declared?'info':'')+'">'+label+'</span>'+
+   '<strong>'+mrTypes[item.key].title+'</strong><p>'+(conflict?'已有解声明与重算证据矛盾。':'')+
+   (pending?'待补充'+esc(pending)+'。':'重算记录已填写，需核对授权与工况。')+' 本表仅供核对。</p></div>'+
+   '<div class="mcbar"><button id="mrEdit" aria-expanded="'+item.open+'">'+(item.open?'收起声明':'标注来源')+'</button><button id="mrRemove">移除此表</button></div>'+
+   '<div class="mrform" id="mrForm" '+(item.open?'':'hidden')+'><label>结果来源<select id="mrOrigin"><option value="unknown">未知</option><option value="existing_solution">声明已有解</option><option value="export_recalculation">导出时重算</option></select></label>'+
+   '<label>重算编号<input id="mrRun" autocomplete="off" maxlength="128" placeholder="每次重算独立编号"></label>'+
+   '<label>重算证据引用<input id="mrRef" autocomplete="off" maxlength="512" placeholder="如 log-02#L42"></label>'+
+   '<button id="mrApply" class="mcopen">核对声明</button><small>'+(recalc?'本次导入仅可补齐缺项。更正已有重算记录时，请更换文件并重新核对。':'仅记录已发生的计算。请勿填写凭证或私人路径。')+'</small></div></div>';
+}
+function mrField(r){
+ const f=r.fields;
+ if(f.field)return f.field.value||'字段名为空';
+ const node=prefix=>'节点 '+(f[prefix+'node_number'].value||'未编号')+(f[prefix+'node_name'].value?' · '+f[prefix+'node_name'].value:'');
+ return f.node_number?node(''):node('from_')+' → '+node('to_');
+}
+function mrLines(r){return r.line===r.end_line?String(r.line):r.line+'–'+r.end_line}
+function mrView(body,item){
+ const sections=new Map();
+ for(const r of item.rows)sections.set(r.section_line,r.section);
+ body.innerHTML=mrHeading(item)+'<div class="mrworkspace"><section class="panel" aria-label="结果原表">'+
+ '<div class="mrtools"><input id="mrSearch" type="search" aria-label="搜索结果行" placeholder="搜索字段、节点、读数或 #行号">'+
+ '<select id="mrSection" aria-label="筛选分区"><option value="">全部分区（'+sections.size+'）</option>'+
+ [...sections].map(([n,title])=>'<option value="'+n+'">'+esc(title)+' · L'+n+'</option>').join('')+'</select></div>'+
+ '<div id="mrRows"></div></section><aside class="panel mrside" id="mrSide" aria-label="结果行证据"></aside></div>';
+ const fields={mrOrigin:'result_origin',mrRun:'recalculation_run_id',mrRef:'recalculation_evidence_ref'};
+ for(const [id,key] of Object.entries(fields)){
+  const input=$('#'+id);
+  input.value=item.draft[key]||'';
+  input.disabled=mrLocked(item.origin,key);
+  input.oninput=()=>item.draft[key]=input.value;
+ }
+ $('#mrApply').disabled=Object.keys(fields).every(id=>$('#'+id).disabled);
+ $('#mrEdit').onclick=()=>{
+  item.open=!item.open;$('#mrForm').hidden=!item.open;
+  $('#mrEdit').setAttribute('aria-expanded',String(item.open));$('#mrEdit').textContent=item.open?'收起声明':'标注来源';
+ };
+ $('#mrApply').onclick=()=>mrRead(item.key,null,item,item.draft);
+ $('#mrRemove').onclick=()=>{
+  if(!confirm('从本页移除这份结果和来源声明？原文件保持不变。'))return;
+  mrFiles.delete(item.key);mrActive=mrFiles.keys().next().value||'model';mrMessage('已从本页移除。');mrUpdate();
+ };
+ const q=$('#mrSearch'),section=$('#mrSection');
+ q.value=item.query;section.value=item.section;
+ q.oninput=section.onchange=()=>{
+  item.query=q.value;item.section=section.value;item.page=0;mrRows(item);
+ };
+ mrRows(item);
+}
+function mrRows(item){
+ const q=item.query.trim().toLowerCase(),number=/^#\d+$/.test(q)?Number(q.slice(1)):null;
+ const filtered=item.rows.filter(r=>(!item.section||String(r.section_line)===item.section)&&(!q||
+   (number!==null?r.line<=number&&number<=r.end_line:[r.section,mrField(r),...r.cells].some(v=>v.toLowerCase().includes(q)))));
+ const start=item.page*mrPageSize,rows=filtered.slice(start,start+mrPageSize);
+ let selected=rows.find(r=>r.line===item.line);
+ if(!selected){selected=rows[0];item.line=selected?.line;item.target=''}
+ const wrap=$('#mrRows');
+ wrap.innerHTML='<div class="mrscroll"><div class="mrline mrth"><span>原表行</span><span>字段 / 分区</span><span style="text-align:right">原值</span><span>单位</span></div>'+
+ (rows.map(r=>'<button data-result-line="'+r.line+'" class="mrline" aria-pressed="'+(item.line===r.line)+'"><span class="mrlineid">'+mrLines(r)+'</span>'+
+   '<span>'+esc(mrField(r))+'<small>'+esc(r.section)+'</small></span><span class="mrnum">'+esc(r.fields.value.value||'空白')+'</span><span class="mrunit">'+esc(r.fields.unit.value||'未标')+'</span></button>').join('')||
+   '<p class="padding muted">没有匹配的记录。请更换分区或搜索内容。</p>')+'</div>'+
+ '<div class="mrfoot"><span>'+(rows.length?(start+1)+'–'+(start+rows.length)+' / ':'')+filtered.length+' 条</span>'+
+ '<button id="mrBack" '+(!start?'disabled':'')+'>上一页</button><button id="mrNext" '+(start+rows.length>=filtered.length?'disabled':'')+'>下一页</button></div>';
+ $('#mrBack').onclick=()=>{item.page--;mrRows(item)};
+ $('#mrNext').onclick=()=>{item.page++;mrRows(item)};
+ wrap.querySelectorAll('[data-result-line]').forEach((b,i)=>b.onclick=()=>{
+  if(item.line!==rows[i].line)item.target='';
+  item.line=rows[i].line;
+  wrap.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+  b.setAttribute('aria-pressed','true');mrSide(item,rows[i]);
+ });
+ const active=wrap.querySelector('[aria-pressed=true]'),list=wrap.querySelector('.mrscroll');
+ if(active)list.scrollTop=active.offsetTop-list.firstElementChild.offsetTop-list.clientHeight/2;
+ mrSide(item,selected);
+}
+function mrSide(item,row){
+ const side=$('#mrSide'),o=item.origin.declarations;
+ const tags=[o.recalculation_run_id,o.recalculation_evidence_ref].filter(Boolean);
+ const details='<details><summary>文件摘要与来源声明</summary><div class="mrevidence">CSV SHA-256<br><code>'+esc(item.sha)+'</code>'+
+ '<br>声明值 · '+esc(o.result_origin)+(tags.length?'<br>重算编号 · '+esc(o.recalculation_run_id||'未填')+'<br>证据引用 · '+esc(o.recalculation_evidence_ref||'未填'):'')+'</div></details>';
+ if(!row){side.innerHTML='<div class="mrdetail">选择一行查看证据。'+details+'</div>';return}
+ const f=row.fields;
+ side.innerHTML='<div class="mrdetail"><h3 class="mrraw">'+esc(mrField(row))+'</h3>'+
+ '<div class="mrval">'+esc(f.value.value||'空白')+' <small>'+esc(f.unit.value||'单位未标')+'</small></div>'+
+ '<div class="mrevidence">'+esc(row.section)+' · 分区行 '+row.section_line+'<br>原表行 '+mrLines(row)+' · 数值列 '+f.value.column+' · 单位列 '+f.unit.column+
+ (f.node_number&&!f.node_name.value?'<br>节点名称为空，需回查热网络图。':'')+'</div>'+
+ '<details><summary>逐列查看原文</summary>'+row.cells.map((c,i)=>'<div class="mrevidence">第 '+(i+1)+' 列　<code>'+esc(JSON.stringify(c))+'</code></div>').join('')+'</details>'+details+'</div>'+
+ '<div class="mrcompare"><h3>对照模型原值</h3>'+
+ (mcDoc?'<p class="mrevidence">并排查看，不建立映射。请核实模型、工况和口径。</p><label>配置字段<select id="mrTarget"><option value="">选择一个模型字段</option>'+
+ mcDoc.targets.map((t,i)=>'<option value="'+i+'">'+mcLabels[i]+' · '+esc(t.target)+'</option>').join('')+'</select></label><div id="mrCandidates"></div>':
+ '<p class="mrevidence">可单独查看结果。选择 .mot 后，可在这里对照配置候选。</p><button id="mrAddModel">选择 .mot 模型</button>')+'</div>';
+ if(!mcDoc){$('#mrAddModel').onclick=()=>$('#mcMotFile').click();return}
+ const select=$('#mrTarget');
+ select.value=item.target;
+ select.onchange=()=>{
+  item.target=select.value;
+  const t=mcDoc.targets[item.target],panel=$('#mrCandidates');
+  if(!t){panel.replaceChildren();return}
+  panel.innerHTML='<p class="mrevidence">模型 SHA-256 · <code>'+esc(mcDoc.file_sha256)+'</code></p>'+
+   '<span class="mcstate" style="--tone:'+mcStates[t.status][1]+'">'+mcStates[t.status][0]+'</span> · '+esc(t.target)+
+   (t.selected?'<p>已选来源行 '+t.selected.source.line_number+'</p>':'')+
+   t.candidates.map(c=>mcSource(c,false)).join('')+t.references.map(c=>mcSource(c,true)).join('')+
+   (!t.candidates.length?'<p>模型中没有此字段的可用候选。</p>':'');
+ };
+ select.onchange();
+}
 function motor(){
- return head('Motor-CAD · 映射预览','本地复核原值与证据。映射状态不代表审计结论。')+
- '<article class="panel padding"><div class="mcbar">'+
- (mcLocal?'<button class="mcopen" id="mcMotOpen">选择 .mot 模型</button><input hidden type="file" id="mcMotFile" accept=".mot">':'')+
- ''+mcTools()+'<button id="mcOpen" '+(mcSession?'hidden':'')+'>打开预览 JSON</button><input hidden type="file" id="mcFile" accept=".json"><button id="mcSave" disabled>导出确认草稿</button><span id="mcNotice" role="status"></span></div>'+
- (mcLocal?'<p class="muted">本机只读解析 · 仅限 16 MiB 以内的 .mot 文件。不会启动 Motor-CAD 或求解。直接导入可在线下核对并撤销。关闭模型或空闲 15 分钟后清空会话。</p>':'')+
- (mcSession?'':'<details '+(mcDoc||mcLocal?'':'open')+'><summary>如何从 .mot 生成预览</summary><p>在项目目录运行下列命令，用本地副本路径替换 model.mot。也可以先生成预览 JSON，再从本页打开。原模型保持只读。</p>'+
- '<pre>python motorcad_preview.py model.mot preview.json</pre><p>选取候选、填写依据并保存草稿。导出后用后端重新核对，再打开新的预览。已有草稿须一起传入，可重复使用 --draft。撤销时省略对应草稿。</p>'+
- '<pre>python motorcad_preview.py model.mot checked.json --draft draft.json</pre><p>草稿包含工程证据，仅限本地保存。重新载入会清空页面中的草稿。</p></details>')+
- '<div id="mcBody"></div></article><details><summary>手动转录指南与审计入口</summary>'+motorGuide()+'</details>';
+ const local=mcLocal;
+ return '<div class="mcwork">'+head(local?'Motor-CAD · 证据核对':'Motor-CAD · 映射预览',
+  local?'选择模型或已有结果表，可单独查看，也可并排核对。仅读取本机文件，不启动仿真。':'打开已有映射预览。直接选择模型或原生 CSV，请使用 Start-MDCA.cmd 启动本地服务。')+
+  (local?'<div class="alroute"><span class="muted">核对后可随单案附上模型摘要与所选结果行。</span>'+btn('view',6,false,'进入自动审计 →')+'</div>'+mrShell():'')+'<span class="mrnotice" id="mcNotice" role="status"></span>'+
+  '<article id="mcPanel" class="panel padding'+(mcDoc?'':' mrstart')+'" style="margin-top:12px">'+
+  (mcDoc?'':local?'<div><strong>从一份文件开始</strong><p>模型用于核对配置。结果请选用已存档的原生 CSV，每份不超过 2 MiB。重新导出稳态表可能触发计算。</p></div>':'')+
+  '<div class="mcbar">'+mcTools()+'<button id="mcOpen" '+(mcSession?'hidden':'')+'>打开预览 JSON</button><input hidden type="file" id="mcFile" accept=".json"><button id="mcSave" disabled>导出确认草稿</button></div>'+
+  (mcSession?'<p class="mrintro">确认只针对当前模型，关闭模型或服务空闲 15 分钟后失效。映射状态不代表审计结论。</p>':'')+
+  '<div id="mcBody"'+(!mcDoc?' hidden':'')+'></div></article>'+
+  (mcSession||local?'':'<details '+(mcDoc?'':'open')+'><summary>如何从 .mot 生成预览</summary><p>在项目目录运行下列命令，用本地副本路径替换 model.mot。</p>'+
+   '<pre>python motorcad_preview.py model.mot preview.json</pre><p>选取候选、填写依据并导出草稿。已有草稿须一起传入，可重复使用 --draft。撤销时省略对应草稿。</p>'+
+   '<pre>python motorcad_preview.py model.mot checked.json --draft draft.json</pre><p>草稿包含工程证据，仅限本地保存。重新载入会清空页面中的草稿。</p></details>')+
+  (local?'<details><summary>结果来源与使用范围</summary><p>支持 UTF-8 编码、分号分隔的稳态热表和电磁表，每份不超过 10,000 行。结果与声明只保留在本页，刷新后清空。选择文件后按摘要核对本次读取的字节，文件摘要不能证明解的时效。</p><p>仅在查看存档时使用。重新导出可能重算，重算记录请使用独立编号和日志引用。已有解声明、重复读数和零值均需核实。模型与结果是否属于同一运行点由工程师确认。</p></details>':'')+
+  '<details><summary>手动转录指南与审计入口</summary>'+motorGuide()+'</details></div>';
 }
 function mcValidate(d){
  const line=n=>Number.isSafeInteger(n)&&n>0;
@@ -4093,25 +4441,26 @@ function mcValidate(d){
 function mcBind(){
  const file=$('#mcFile'),note=$('#mcNotice'),save=$('#mcSave');
  note.textContent=mcFeedback;
- save.hidden=!!mcSession;
+ save.hidden=!!mcSession||!mcDoc;
  if(mcSession){
   $('#mcCheck').onclick=()=>mcAction('revalidate');
   $('#mcSync').onclick=()=>mcAction('state');
-  $('#mcClose').onclick=()=>{if(confirm('关闭模型并清除全部临时确认？'))mcAction('close')};
+  $('#mcClose').onclick=()=>{if(confirm('关闭模型并清除临时确认及本页结果表？'))mcAction('close')};
  }
  $('#mcOpen').onclick=()=>file.click();
  file.onchange=()=>loadPreview(file,false);
  if(mcLocal){
   const model=$('#mcMotFile');
-  $('#mcMotOpen').onclick=()=>model.click();
+  mrUpdate();
   model.onchange=()=>loadPreview(model,true);
  }
  async function loadPreview(input,isModel){
-  if(mcBusy||(!isModel&&mcSession))return;
+  if(mcBusy||mrBusy||(!isModel&&mcSession))return;
   const f=input.files[0];input.value='';if(!f)return;
   if(mcDraft.size&&!confirm('载入成功后将清空当前草稿，继续吗？'))return;
-  if(mcSession?.ids.length&&!confirm('成功切换模型后将清空当前确认，继续吗？'))return;
+  if(mcDoc&&(mcSession?.ids.length||mrFiles.size)&&!confirm('成功切换模型后将清空当前确认及结果表，继续吗？'))return;
   mcBusy=true;
+  if(mcLocal){mrMessage('');$('#mrDock').inert=$('#mrBody').inert=true}
   $('#mcBody').inert=true;
   let next=null;
   let error=isModel?'模型解析失败，请检查格式或重新启动本地服务。':'请选择 v1 映射预览 JSON。';
@@ -4132,9 +4481,10 @@ function mcBind(){
    if(id!==mcTicket)return;
    mcValidate(d);
    if(isModel&&!d.targets.some(t=>t.candidates.length)){error='未识别到可映射的电机字段，请核对模型。';throw Error()}
+   if(mcDoc)mrReset();
    mcSession=next;mcDoc=d;mcIndex=0;mcFilter='';mcDraft.clear();mcRefresh('');
   }catch{if(id===mcTicket){mcFeedback='未载入。'+error+(mcDoc?'仍显示上一份预览。':'');if($('#mcNotice'))$('#mcNotice').textContent=mcFeedback}}
-  finally{mcBusy=false;if($('#mcBody'))$('#mcBody').inert=false}
+  finally{mcBusy=false;if($('#mcBody'))$('#mcBody').inert=false;mrUpdate()}
  };
  save.onclick=()=>{
   if(!mcDraft.size)return;
@@ -4441,10 +4791,306 @@ function chain(){
  '<div class="bar">'+D.formula.map((a,i)=>btn('group',i,i===groupIndex,a.title)).join('')+'</div>'+
  '<section class="panel"><header class="head"><h3>'+esc(g.title)+'</h3><p>'+code(g.key)+'</p></header>'+g.rows.map(x=>'<article class="entry"><div class="tagline"><h3>'+esc(x.name)+'</h3>'+status(x.status)+'</div>'+kv([['输入口径',esc(x.basis)],['独立预期',esc(x.expected)],['实际覆盖',x.did?'已执行':'未执行 · '+pills(x.missing)],['实际原因码',pills(x.issues.map(i=>i.severity+':'+i.code))],['预期对照',x.agree?'一致':'不一致']])+'</article>').join('')+'</section>';
 }
+// 本地热审。页面只持有本次选择和归档引用，不将预览转换成设计输入。
+const alKeys=['design_id','version','point_id'];
+const al={files:[],design_id:'',version:'',point_id:'',attached:null,approved:false,busy:false,
+ current:null,base:null,history:[],diff:null,message:'',error:false};
+const alMessages={
+ invalid_audit_request:'请求格式有误。请核对标识、案例格式和旁证声明。',
+ audit_confirmation_required:'请先确认输入和归档范围。',audit_request_too_large:'请求超过 8 MiB，请分批导入。',
+ audit_response_too_large:'响应过大。请在本机归档目录核对本轮产物，避免重复提交。',
+ audit_run_not_found:'本机找不到这份归档，请检查回执和启动目录。',audit_report_not_found:'本案没有可读取的报告。',
+ audit_archive_mismatch:'归档校验失败。请核对原始回执和归档文件，不使用本次结果。',
+ audit_archive_failed:'操作未完成。请检查本机归档目录和磁盘空间，重试前先核对归档。',
+ invalid_case_payload:'输入格式错误',invalid_case_json:'JSON 无效或包含重复键',invalid_case_id:'案例标识不合法',
+ case_hash_mismatch:'输入摘要不符',not_formal_case:'需要 schema 1.0 正式输入',duplicate_case_id:'本批案例标识重复',
+ case_read_failed:'文件无法读取，请检查文件是否仍可访问',invalid_case_utf8:'文件无法按 UTF-8 读取',case_too_large:'单案超过 512 KiB',missing_source_binding:'缺少独立来源文件绑定',
+ input_changed:'输入有变化',configuration_changed:'审计配置有变化',version_changed:'版本有变化',multifactor:'多因素变化，无法单独归因',
+ same_engineering:'无工程差异',engineering_changed:'工程结果有变化',needs_review:'需复核',unavailable:'结果不可用',
+ execution_unavailable:'执行证据不足',duplicate_identity:'标识重复',unpaired:'未配对',missing_pairing_identity:'缺少配对标识',
+ context_unavailable:'工况依据不足',operating_context_changed:'工况有变化',measurement_basis_changed:'计量口径有变化',
+ design_changed:'设计不同',pairing_not_verified:'配对未核实',coverage_lost:'失去覆盖',anomaly_resolved:'异常消除',
+ required_checks_executed_without_anomaly:'必审项均已完成，未发现异常',required_checks_not_executed:'仍有必审项未完成',
+ missing_fields:'缺少字段',not_applicable:'本案不适用',thermal_nodes_unreviewed:'存在未审热节点',
+ I1_kcl_violation:'I1 热平衡残差超限',I1_feedback_unstable:'I1 热反馈失稳',I2_negative_implied_Rws:'I2 反推绕组热阻为负',
+ V1_unit:'单位不符合要求',NOT_EXECUTED:'未执行',EXECUTED:'已执行',PARTIAL:'部分执行',SKIPPED:'未执行',NOT_APPLICABLE:'不适用',anomaly:'发现异常'
+};
+const alLabel=k=>Object.hasOwn(alMessages,k)?alMessages[k]:String(k??'未知');
+const alTag=(label,tone='')=>'<span class="alpill '+tone+'">'+esc(label)+'</span>';
+const alDetail=(title,body)=>'<details><summary>'+esc(title)+'</summary>'+body+'</details>';
+const alJSON=value=>'<pre>'+esc(typeof value==='string'?value:JSON.stringify(value,null,2))+'</pre>';
+const alName=r=>[r.design_id,r.version,r.point_id].join(' / ')+' · '+r.ref.run_id.slice(0,8);
+const alButton=(id,title,cls='')=>'<button type="button" id="'+id+'" class="'+cls+'">'+esc(title)+'</button>';
+const alCount=(r,status)=>r.cases.filter(c=>c.engineering_status===status).length;
+function alEvidence(){
+ if(!mcLocal||mcBusy||mrBusy||al.files.length!==1||al.files[0].read_error)return null;
+ const evidence={},rows=[];
+ if(mcDoc)evidence.model_sha256=mcDoc.file_sha256;
+ for(const item of mrFiles.values()){
+  const r=item.rows.find(x=>x.line===item.line);
+  if(!r)continue;
+  const o=item.origin.declarations;
+  rows.push({result_type:item.key,sha256:item.sha,line:r.line,section:r.section,field:mrField(r),
+   value:r.fields.value.value,unit:r.fields.unit.value,result_origin:o.result_origin||'unknown',
+   recalculation_run_id:o.recalculation_run_id||'',recalculation_evidence_ref:o.recalculation_evidence_ref||''});
+ }
+ if(rows.length)evidence.results=rows;
+ return Object.keys(evidence).length?evidence:null;
+}
+function alInput(){
+ const ev=alEvidence(),n=al.files.length;
+ return '<section class="alcard"><div class="alhead"><h3>待审输入</h3>'+alTag('热审 · I1 / I2')+'</div>'+
+ '<p>每个 JSON 一案，使用 schema 1.0。单案 ≤ 512 KiB，最多 20 案，请求合计 ≤ 8 MiB。</p>'+
+ '<div class="alrow">'+alButton('alPick',n?'重新选择 JSON':'选择案例 JSON','mcopen')+
+ '<input id="alFiles" type="file" accept=".json" multiple hidden>'+(n?alButton('alClear','清空输入','altext'):'')+'</div>'+
+ '<div class="alrow"><small>合成示例</small>'+alButton('alDemo1','载入第一轮')+alButton('alDemo2','载入第二轮')+'</div>'+
+ (n?'<hr><strong>'+n+' 个输入</strong><p>展开核对原文和 SHA-256。异常文件会单独记录。</p>'+
+ al.files.map((f,i)=>alDetail((i+1)+' · '+f.label,f.read_error?'<p>仅记录读取失败，未提交原文。</p>':'<code>'+esc(f.sha256)+'</code>'+alJSON(f.text))).join(''):'')+
+ '<div class="alid">'+[['design_id','设计标识','关节电机-A'],['version','方案版本','v1'],['point_id','工况标识','额定点']].map(([k,title,hint])=>
+ '<label>'+title+'<input id="al_'+k+'" value="'+esc(al[k])+'" placeholder="'+hint+'" maxlength="128" autocomplete="off"></label>').join('')+'</div>'+
+ '<p>三项均必填。以字母、汉字或数字开头，可含点、下划线和连字符。跨轮用同一案例标识配对。</p>'+
+ (ev?'<label class="alcheck"><input type="checkbox" id="alAttach" '+(al.attached?'checked':'')+'>附上当前 Motor-CAD 旁证，保留未核实标记，不参与计算</label>'+
+ alDetail('查看将归档的模型摘要和所选结果行',alJSON(ev)):'<p>导入单案后可附 Motor-CAD 旁证。</p>')+
+ '<hr><label class="alcheck"><input id="alApprove" type="checkbox" '+(al.approved?'checked':'')+'>我已核对本批输入、工况和所附旁证，同意将输入快照和报告保存在本机。</label>'+
+ alButton('alRun','开始审计并归档','mcopen')+'<p>提交前请先脱敏。清空输入不会删除归档。</p></section>';
+}
+function alArchive(){
+ return '<section class="alcard"><div class="alhead"><h3>本机归档</h3>'+alButton('alOpen','打开回执')+'</div>'+
+ '<input type="file" id="alReceipt" accept=".json" hidden><p>重启后可打开保存的回执，或选择归档中的 audit-loop.json。</p>'+
+ (al.history.length?'<select aria-label="本页已看过的归档" id="alHistory">'+al.history.map((r,i)=>
+ '<option value="'+i+'" '+(r.ref.run_id===al.current.ref.run_id?'selected':'')+'>'+esc(alName(r))+'</option>').join('')+'</select>':'')+
+ (al.base?'<p>对比基准 · '+esc(alName(al.base))+'</p>'+alButton('alUnset','取消基准','altext'):'')+'</section>';
+}
+function alEmpty(){
+ return '<section class="alcard alempty"><div class="alhead"><h3>从第一次热审到两轮对比</h3>'+alTag('仅本机')+'</div><ol>'+
+ [['核对输入','载入第一轮合成示例，展开查看 3 份案例。核对后勾选确认，开始审计。'],
+ ['查看证据','首轮自动设为基准。打开 SYN-A 报告，核对申报 50 °C 和复算约 53.33 °C 的差异。'],
+ ['区分两种变化','载入第二轮，再次确认并审计。SYN-A 补正了温度，SYN-B 删去了温度。留意两案的判据覆盖变化。']].map(([h,t],i)=>
+ '<li><span>'+(i+1)+'</span><div><b>'+h+'</b><p>'+t+'</p></div></li>').join('')+
+ '</ol><hr><p>重跑使用已归档输入，并在新目录保存结果。比较不同方案时，请另选新输入。全程不调用 Motor-CAD。</p></section>';
+}
+function alCase(c){
+ const cv=c.coverage,s=c.engineering_status,ok=c.archive_status==='archived';
+ return '<article class="alcase"><div class="alhead"><h4>'+esc(c.sequence)+' · '+esc(c.case_id||'输入未识别')+
+ (ok?alTag(s||'未知',s==='PASS'?'alok':s==='BLOCK'?'albad':'alwarn'):alTag('归档失败','alwarn'))+
+ '</h4>'+(ok?'<button data-al-report="'+c.sequence+'">查看报告</button>':'')+'</div>'+
+ (ok?'<div class="almeta"><b>必审完成 '+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
+ (c.status_reasons.length?'<p>'+esc(c.status_reasons.map(alLabel).join(' · '))+'</p>':''):
+ '<p>'+esc(c.failure?.stage)+' · '+esc(alLabel(c.failure?.code))+'</p>')+
+ alDetail(ok?'异常、未审原因与输入摘要':'失败记录与输入摘要',
+ '<code>SHA-256 · '+esc(c.input_sha256||'无')+'</code>'+(c.status_reasons.length?'<p>原始原因码 · '+esc(c.status_reasons.join(' · '))+'</p>':'')+c.issues.map(x=>'<p><b>'+esc(x.check_id)+'</b> · '+esc(alLabel(x.status))+' · '+esc(alLabel(x.reason))+'</p>').join('')+
+ (c.failure?alJSON(c.failure):''))+'</article>';
+}
+function alResults(r){
+ const counts=r.counts;
+ return '<section class="alcard"><div class="alhead"><h3>本轮结果 · '+esc(r.version)+'</h3>'+
+ alTag('归档 '+counts.archived+' / '+r.cases.length,counts.failed?'alwarn':'')+'</div>'+
+ '<div class="almeta">'+esc(alName(r))+' · '+esc(new Date(r.created_at).toLocaleString('zh-CN',{hour12:false}))+' 本地时间'+'</div>'+
+ (r.replayed_from?'<p>重跑自 '+esc(r.replayed_from.run_id.slice(0,8))+'</p>':'')+
+ '<div class="alstat">'+[['PASS',alCount(r,'PASS'),'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],['必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
+ '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
+ (counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
+ '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
+ alButton('alSave','保存回执')+'</div>'+
+ alDetail('归档位置与摘要','<p><code>out/audit-runs/'+esc(r.ref.run_id)+'/audit-loop.json</code></p><code>SHA-256 · '+esc(r.ref.sha256)+'</code>')+
+ (r.evidence?alDetail('所附旁证 · 未核实，不参与审计',alJSON(r.evidence)):'')+r.cases.map(alCase).join('')+'</section>';
+}
+function alChange(entry){
+ const single=x=>Array.isArray(x)?(x.length===1?x[0]:null):x;
+ const row=single(entry.after)||single(entry.before);
+ const state=x=>single(x)?.engineering_status||'—';
+ const events=entry.coverage_events||[];
+ const groups=new Map();
+ for(const event of events){
+  const path=event.path.split('/'),key=event.code+'|'+path[2];
+  if(!groups.has(key))groups.set(key,{code:event.code,check:path[2]||event.path,nodes:[]});
+  if(path[3]==='nodes')groups.get(key).nodes.push(path[4]);
+ }
+ const fieldChanges=(entry.changes||[]).filter(x=>x.path.startsWith('/input/fields/'));
+ const value=(x,k)=>x[k+'_present']===false?'缺失':JSON.stringify(x[k])??'缺失';
+ return '<article class="alcase"><div class="alhead"><h4>'+esc(row?.case_id||'未能唯一配对')+' '+alTag(alLabel(entry.comparison))+'</h4>'+
+ '<small>'+esc(state(entry.before))+' → '+esc(state(entry.after))+'</small></div>'+
+ (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'?'<p>'+esc(alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
+ [...groups.values()].map(e=>'<p>'+alTag(alLabel(e.code),e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?'alok':'')+' '+esc(e.check)+(e.nodes.length?' · '+esc(e.nodes.join(' / ')):'')+'</p>').join('')+
+ fieldChanges.slice(0,4).map(x=>'<p><code>'+esc(x.path.slice(14).replaceAll('/','.'))+'</code>　'+esc(value(x,'before'))+' → '+esc(value(x,'after'))+'</p>').join('')+
+ alDetail('查看差异和证据引用',alJSON(entry))+'</article>';
+}
+function alComparison(){
+ const {before,after,data}=al.diff;
+ return '<section class="alcard"><div class="alhead"><h3>两轮对比</h3>'+alTag(data.comparable?'可对比':'可比范围受限',data.comparable?'':'alwarn')+'</div>'+
+ '<p>'+esc(alName(before))+' → '+esc(alName(after))+'</p>'+
+ (data.comparable?'':'<p>只对可比且已执行的判据判断异常消除。未配对、失败或失去覆盖的项目仍需核对。</p>')+
+ (data.evidence_changed?'<p>所附旁证有变化，需单独核实。</p>':'')+
+ (data.entries.map(alChange).join('')||'<p>没有可配对的审计结果。</p>')+'</section>';
+}
+function loopView(){
+ return '<div class="mcwork">'+head('自动审计','用已确认的案例做本地热审。输入、工程结论与判据覆盖分开记录。')+
+ '<div class="almsg '+(al.error?'albad':'')+'" id="alMsg" role="status">'+esc(al.message)+'</div>'+
+ '<div class="alwrap" id="alWork" '+(al.busy?'inert':'')+'><div>'+alInput()+alArchive()+'</div><div id="alResult">'+
+ (al.current?alResults(al.current)+(al.diff?alComparison():''):alEmpty())+'</div></div></div>';
+}
+function alCheck(){
+ const root=$('#alWork');if(!root)return;
+ const validId=k=>/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,127}$/u.test(al[k]);
+ const valid=alKeys.every(validId);
+ for(const k of alKeys){
+  const input=$('#al_'+k);
+  input.setAttribute('aria-invalid',String(!!al[k]&&!validId(k)));
+ }
+ $('#alApprove').disabled=!valid||!al.files.length||al.busy;
+ $('#alApprove').checked=al.approved;
+ $('#alRun').disabled=$('#alApprove').disabled||!al.approved;
+ if($('#alBase'))$('#alBase').disabled=al.base?.ref.run_id===al.current.ref.run_id;
+}
+function alInvalidate(){al.approved=false;al.attached=null}
+const alEncoder=new TextEncoder();
+async function alHash(bytes){
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+}
+function alDemo(i,tw){
+ const params={};
+ for(const [name,value,unit] of [['Pcu',10,'W'],['Pfe',1,'W'],['Peddy',1.5,'W'],['Ta',20,'C'],['Tref',20,'C'],['alpha',.004,'1/K'],['Rws',.5,'K/W'],['Rsa',2,'K/W']]){
+  params[name]={value,unit,palette:{method:'analytic'},source:'synthetic'};
+ }
+ return JSON.stringify({schema:'1.0',case_id:'SYN-'+'ABC'[i],params,limits:{Tw_max:155,temperature_type:'mean'},reported:tw===null?{}:{Tw:tw}},null,2);
+}
+function alFail(message){throw Object.assign(new Error(),{display:message})}
+async function alRead(files,round){
+ if(files.length>20)alFail('每批最多 20 案。');
+ const normal=53.333333333333336;
+ const source=round?(round===1?[50,50,null]:[normal,null,normal]).map((tw,i)=>new Blob([alDemo(i,tw)])):files;
+ const rows=[];
+ const reject=code=>rows.push({read_error:code,label:'读取失败 · '+alLabel(code)});
+ for(const file of source){
+  if(file.size>524288){reject('case_too_large');continue}
+  let bytes,text,label='待核实的输入';
+  try{bytes=await file.arrayBuffer()}
+  catch{reject('case_read_failed');continue}
+  try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
+  catch{reject('invalid_case_utf8');continue}
+  try{
+   const raw=JSON.parse(text.replace(/^\uFEFF/,''));
+   if(typeof raw?.case_id==='string')label=raw.case_id.slice(0,128);
+  }catch{label='JSON 待检查'}
+  rows.push({label,text,sha256:await alHash(bytes)});
+ }
+ const rejected=rows.filter(f=>f.read_error).length;
+ al.files=rows;
+ al.design_id=round?'SYN-THERMAL':'';al.version=round?'v'+round:'';al.point_id=round?'P1':'';
+ al.message=round?'已载入第 '+round+' 轮合成示例，尚未审计。':'已选择 '+rows.length+' 份输入，尚未审计。'+(rejected?' 其中 '+rejected+' 份读取失败，将按原序号单列。':'');
+}
+async function alPost(payload){
+ const body=JSON.stringify(payload);
+ if(alEncoder.encode(body).length>8388608)alFail(alMessages.audit_request_too_large);
+ const response=await fetch('/api/audit-loop',{method:'POST',headers:{'Content-Type':'application/json','X-MDCA-Request':'preview-v1'},body,redirect:'error'});
+ const data=await response.json();
+ if(!response.ok)alFail(alMessages[data.error]||'本机服务拒绝请求，请检查输入。');
+ return data;
+}
+async function alTask(fn){
+ if(al.busy)return;
+ al.busy=true;al.approved=false;al.error=false;al.message='正在本机处理…';
+ if(view===6){$('#alWork').inert=true;$('#alMsg').textContent=al.message;alCheck()}
+ try{await fn()}
+ catch(e){al.error=true;al.message=e.display||'未能完成操作。请检查本地服务和归档，重试前先核对最新一轮。'}
+ finally{
+  al.busy=false;
+  if(view===6)render();
+ }
+}
+async function alShow(r,base=al.base,diff=null){
+ al.current=r;al.diff=null;
+ al.history=[r,...al.history.filter(x=>x.ref.run_id!==r.ref.run_id)];
+ al.message='当前轮次 '+alName(r)+'，成功归档 '+r.counts.archived+' 案，失败 '+r.counts.failed+' 案。';
+ if(!base&&r.counts.archived){al.base=r;al.message+=' 已设为基准。'}
+ if(base&&base.ref.run_id!==r.ref.run_id){
+  try{
+   const data=diff|| (await alPost({action:'compare',before:base.ref,after:r.ref})).comparison;
+   al.diff={before:base,after:r,data};
+  }catch(e){al.error=true;al.message+=' 对比未完成。'+(e.display||'请核对两轮归档。')}
+ }
+}
+async function alOpen(ref){
+ const data=await alPost({action:'open',ref});
+ await alShow(data.run);
+}
+async function alReceipt(file){
+ if(file.size>1048576)alFail('请选择回执或 audit-loop.json。');
+ const bytes=await file.arrayBuffer();
+ let receipt;
+ try{receipt=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}
+ catch{alFail('无法读取回执，请选择有效 JSON。')}
+ if(!isRecord(receipt)||!/^[0-9a-f]{32}$/.test(receipt.run_id))alFail('回执缺少有效的轮次标识。');
+ const sha256=receipt.version===1?await alHash(bytes):receipt.sha256;
+ if(typeof sha256!=='string'||!/^[0-9a-f]{64}$/.test(sha256))alFail('回执缺少有效摘要。');
+ await alOpen({run_id:receipt.run_id,sha256});
+}
+function alSave(){
+ const ref=al.current.ref,a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(ref,null,2)],{type:'application/json'}));
+ a.download='MDCA-'+ref.run_id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function alReport(sequence){
+ const run=al.current,data=await alPost({action:'report',ref:run.ref,sequence});
+ al.message='已读取第 '+sequence+' 案报告。';
+ if(view!==6)return;
+ const item=normalize(data.report);
+ thermalEvidence(item);warnings(item);item.issues.forEach(x=>issueDetail(x,item));
+ ++loadId;bundle=null;batchFailures=[];statusFilter='all';view=0;
+ alInvalidate();
+ selectReport([item],alName(run));
+ window.scrollTo(0,0);
+}
+function loopBind(){
+ alCheck();
+ const bind=(id,fn)=>{const el=$('#'+id);if(el)el.onclick=fn};
+ bind('alPick',()=>$('#alFiles').click());
+ bind('alOpen',()=>$('#alReceipt').click());
+ $('#alFiles').onchange=e=>{
+  const files=[...e.target.files];if(files.length){alInvalidate();alTask(()=>alRead(files))}
+ };
+ $('#alReceipt').onchange=e=>{const f=e.target.files[0];if(f)alTask(()=>alReceipt(f))};
+ for(const i of [1,2])bind('alDemo'+i,()=>{alInvalidate();alTask(()=>alRead([],i))});
+ bind('alClear',()=>{
+  alInvalidate();al.files=[];al.design_id=al.version=al.point_id=al.message='';render();
+ });
+ for(const k of alKeys)$('#al_'+k).oninput=e=>{
+  al[k]=e.target.value;al.approved=false;alCheck();
+ };
+ if($('#alAttach'))$('#alAttach').onchange=e=>{al.attached=e.target.checked?alEvidence():null;al.approved=false;alCheck()};
+ $('#alApprove').onchange=e=>{al.approved=e.target.checked;alCheck()};
+ bind('alRun',()=>{
+  if(!al.approved||al.busy)return;
+  const body={action:'run',confirmed:true,design_id:al.design_id,version:al.version,point_id:al.point_id,
+   cases:al.files.map(({text,sha256,read_error})=>read_error?{read_error}:{text,sha256})};
+  if(al.attached){
+   if(JSON.stringify(al.attached)!==JSON.stringify(alEvidence())){
+    alInvalidate();al.error=true;al.message='旁证已变化，请重新核对。';render();return;
+   }
+   body.evidence=al.attached;
+  }
+  alTask(async()=>alShow((await alPost(body)).run));
+ });
+ bind('alReplay',()=>{
+  const base=al.current;
+  if(!confirm('确认重跑 '+alName(base)+' 的已归档输入并另存一轮？本次对比以该轮为准，不使用页面待审输入。'))return;
+  alTask(async()=>{
+   const data=await alPost({action:'replay',ref:base.ref,confirmed:true});
+   await alShow(data.run,base,data.comparison);
+  });
+ });
+ bind('alSave',alSave);
+ bind('alBase',()=>{al.base=al.current;al.diff=null;al.error=false;al.message='已将本轮设为后续对比的基准。';render()});
+ bind('alUnset',()=>{al.base=null;al.diff=null;al.message='已取消基准。';al.error=false;render()});
+ if($('#alHistory'))$('#alHistory').onchange=e=>{const ref=al.history[+e.target.value].ref;alTask(()=>alOpen(ref))};
+ for(const b of document.querySelectorAll('[data-al-report]'))b.onclick=()=>alTask(()=>alReport(+b.dataset.alReport));
+}
 function render(){
+ $('.localmark').textContent=mcLocal?(view===6?'本机归档':'本机服务'):'离线只读';
  $('#tabs').innerHTML=tabLabels.map((name,i)=>btn('view',i,i===view,name)).join('');
- $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor][view]();
- if(view===5)mcBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
+ $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor,loopView][view]();
+ if(view===5)mcBind();if(view===6)loopBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
 }
 function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
 document.addEventListener('click',e=>{
@@ -4462,7 +5108,7 @@ document.addEventListener('click',e=>{
  }
  if(k==='part'){pickPart(v);return refocus(k,v)}
  if(k==='issue'){issueSel=issueSel===+v?null:+v;overviewContent();return refocus(k,v)}
- if(k==='view')view=+v;
+ if(k==='view'){if(view===6&&+v!==6)alInvalidate();view=+v}
  if(k==='case'){caseIndex=+v;part=null;issueSel=firstIssue()}
  if(k==='round')round=+v;
  if(k==='cond')condition=+v;

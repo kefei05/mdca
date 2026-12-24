@@ -15,6 +15,7 @@ from stat import FILE_ATTRIBUTE_REPARSE_POINT
 
 from .motorcad import MotReadError, parse_mot
 from .motorcad_mapping import _has_declared_value as _declared, preview_mapping
+from .motorcad_native import ORIGIN_FIELDS, describe_result_origin
 from .motorcad_sources import Binding, GROUPS, restore_capture
 
 
@@ -59,10 +60,16 @@ _SHORT_TARGETS = {name.split(".")[1]: name for name in _RULES}
 _SCALE = {("kW", "W"): 3, ("mW", "W"): -3, ("Wb", "mWb"): 3, ("mV", "V"): -3,
           ("mA", "A"): -3, ("mOhm", "Ohm"): -3, ("1", "%"): 2}
 _SAME_UNIT = {"°C": "C", "℃": "C", "Ω": "Ohm", "N·m": "N.m", "mΩ": "mOhm"}
-_CONFLICT = {"model_hash_mismatch", "model_identity_mismatch", "operating_point_conflict",
+_CONFLICT = {"result_origin_conflict", "model_hash_mismatch", "model_identity_mismatch", "operating_point_conflict",
              "speed_conflict", "reference_temperature_conflict", "solution_analysis_conflict",
              "row_run_conflict"}
 _REQUEST = {
+    "export_recalculation_isolated": "独立归档导出重算，核对运行标识和重算证据引用。",
+    "result_origin_conflict": "核对既有解声明与导出重算证据的冲突。",
+    "result_origin_unknown": "补充结果的可核实来源证据。",
+    "result_origin_invalid": "核对结果来源声明的枚举值。",
+    "recalculation_unconfirmed": "补充导出是否重算的独立证据引用。",
+    "existing_solution_unverified": "补充该结果来自既有解的独立证据。",
     "missing_source": "提供同一模型及工况的独立结果或边界声明。",
     "model_hash_mismatch": "核对原模型及源结果清单的 SHA-256，按原工况重新绑定。",
     "model_unavailable": "提供可读取的原始 .mot 配置快照。",
@@ -185,6 +192,10 @@ def _converted(number: Decimal, unit: str, expected: str):
     return _number(str(result))
 
 
+def _origin_declarations(row):
+    return {key: row[key] for key in ORIGIN_FIELDS if key in row}
+
+
 def _candidate(row, source, binding, source_type, source_reasons):
     target = _SHORT_TARGETS.get(row["target"], row["target"])
     rule = _RULES.get(target)
@@ -207,6 +218,15 @@ def _candidate(row, source, binding, source_type, source_reasons):
     declared_binding = {key: row[key] for key in (*_BINDING_KEYS, *_RUN_FIELDS) if key in row}
     if declared_binding:
         result["declared_binding"] = declared_binding
+    origin = _origin_declarations(row)
+    if origin:
+        result["result_origin"] = describe_result_origin(origin)
+        reasons.extend(result["result_origin"]["reasons"])
+        conflict = _row_binding_conflict((row,), binding)
+        if conflict and conflict not in reasons:
+            reasons.append(conflict)
+        if _observed_speed_conflict((row,), binding) and "speed_conflict" not in reasons:
+            reasons.append("speed_conflict")
     if rule is None:
         reasons.append("supplementary_evidence")
         if not raw.strip():
@@ -356,10 +376,11 @@ def _fingerprints(model_hash, binding, sources, normalized_sha256):
 
 def _project_capture(capture, source, binding, model_hash, source_type):
     binding_reasons = _binding_reasons(binding, capture.binding, model_hash)
-    row_conflict = _row_binding_conflict(capture.rows, capture.binding)
+    ordinary_rows = tuple(row for row in capture.rows if not _origin_declarations(row))
+    row_conflict = _row_binding_conflict(ordinary_rows, capture.binding)
     if row_conflict and row_conflict not in binding_reasons:
         binding_reasons.append(row_conflict)
-    if _observed_speed_conflict(capture.rows, capture.binding):
+    if _observed_speed_conflict(ordinary_rows, capture.binding):
         binding_reasons.append("speed_conflict")
     issues = [*capture.issues, *binding_reasons]
     reasons = list(dict.fromkeys((*binding_reasons, *_source_reasons(binding),
@@ -367,7 +388,7 @@ def _project_capture(capture, source, binding, model_hash, source_type):
     rows = [_candidate(row, source, capture.binding, source_type, reasons)
             for row in capture.rows]
     has_data = any(row["value_original"].strip() and row["role"] in ("result", "boundary")
-                   and not row["evidence"].get("issue") for row in rows)
+                   and "result_origin" not in row and not row["evidence"].get("issue") for row in rows)
     source_available = has_data and not binding_reasons
     return ({**source, "binding": asdict(capture.binding), "issues": issues,
              "unconfirmed": reasons, "encoding": capture.encoding,

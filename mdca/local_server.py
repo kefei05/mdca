@@ -12,16 +12,27 @@ import socket
 from tempfile import TemporaryDirectory
 from threading import Lock, Timer
 from time import monotonic
+from urllib.parse import unquote
 import webbrowser
 
+from .audit_loop import AuditLoopError, MAX_REQUEST as MAX_AUDIT_REQUEST, MAX_RESPONSE as MAX_AUDIT_RESPONSE, audit_loop
 from .model_sessions import ModelSession, SessionError, SessionStore
 from .motorcad import MotReadError, parse_mot
 from .motorcad_mapping import MappingConfirmation, preview_mapping
+from .motorcad_native import ORIGIN_FIELDS, NativeCSVHashMismatch, preview_native_csv_bytes
 
 
 PAGE_ROUTE = "/mdca/"
 PREVIEW_ROUTE = "/api/motorcad/preview"
 SESSION_ROUTE = "/api/motorcad/session"
+RESULTS_ROUTE = "/api/motorcad/results"
+AUDIT_LOOP_ROUTE = "/api/audit-loop"
+AUDIT_ROOT = Path(__file__).resolve().parents[1] / "out" / "audit-runs"
+MAX_RESULT_BYTES = 2 * 1024 * 1024
+MAX_RESULT_LINES = 10_000
+MAX_RESULT_RESPONSE_BYTES = 16 * 1024 * 1024
+_MAX_RESULT_META_HEADER = 8192
+_RESULT_META_LIMITS = dict(zip(ORIGIN_FIELDS, (32, 128, 512)))
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SESSION_REQUEST_BYTES = 64 * 1024
 SOCKET_TIMEOUT = 10
@@ -44,6 +55,27 @@ def _unique_object(pairs):
     return result
 
 
+def _result_origin_meta(headers):
+    if not headers:
+        return {}
+    if (len(headers) != 1 or len(headers[0]) > _MAX_RESULT_META_HEADER
+            or not re.fullmatch(r"(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-Fa-f]{2})+", headers[0])):
+        raise ValueError("结果来源声明请求头格式无效")
+    try:
+        data = json.loads(unquote(headers[0], errors="strict"), object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError):
+        raise ValueError("结果来源声明无法解码") from None
+    if not isinstance(data, dict) or not data.keys() <= _RESULT_META_LIMITS.keys():
+        raise ValueError("结果来源声明字段无效")
+    for key, value in data.items():
+        if (type(value) is not str or len(value) > _RESULT_META_LIMITS[key]
+                or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", value)):
+            raise ValueError("结果来源声明值无效")
+    if data.get("result_origin", "unknown") not in ("unknown", "existing_solution", "export_recalculation"):
+        raise ValueError("结果来源声明枚举无效")
+    return data
+
+
 def _interrupt(connection: socket.socket) -> None:
     try:
         connection.shutdown(socket.SHUT_RDWR)
@@ -58,9 +90,11 @@ class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
     timeout = 0.5
 
-    def __init__(self, page: bytes):
+    def __init__(self, page: bytes, *, audit_root=AUDIT_ROOT):
         self.page = page
         self.sessions = SessionStore()
+        self.audit_root = audit_root
+        self.audit_lock = Lock()
         self._active: set[socket.socket] = set()
         self._lock = Lock()
         self._last_activity = monotonic()
@@ -221,7 +255,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request(require_origin=True):
             return
-        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE):
+        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE, RESULTS_ROUTE, AUDIT_LOOP_ROUTE):
             self._error(HTTPStatus.NOT_FOUND, "route_not_found")
             return
         if self.headers.get_all("X-MDCA-Request", []) != ["preview-v1"]:
@@ -230,6 +264,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
         try:
             if self.path == PREVIEW_ROUTE:
                 self._upload_preview()
+            elif self.path == RESULTS_ROUTE:
+                self._upload_results()
+            elif self.path == AUDIT_LOOP_ROUTE:
+                self._audit_action()
             else:
                 self._session_action()
         except SessionError as error:
@@ -253,6 +291,74 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_REQUEST, "incomplete_upload")
             return None
         return data
+
+    def _upload_results(self):
+        result_types = self.headers.get_all("X-MDCA-Result-Type", [])
+        if len(result_types) != 1 or result_types[0] not in ("SteadyState", "EMagnetic"):
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_result_type")
+            return
+        hashes = self.headers.get_all("X-MDCA-SHA256", [])
+        if len(hashes) != 1 or re.fullmatch(r"[0-9a-f]{64}", hashes[0]) is None:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_result_sha256")
+            return
+        try:
+            origin = _result_origin_meta(self.headers.get_all("X-MDCA-Origin-Meta", []))
+        except ValueError:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid_result_origin_meta")
+            return
+        data = self._read_body("application/octet-stream", MAX_RESULT_BYTES,
+                               "invalid_result_media_type", "result_upload_too_large")
+        if data is None:
+            return
+        # CRLF 只计一行，未以换行收尾的部分也要计入。
+        line_count = data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
+        if data and not data.endswith((b"\n", b"\r")):
+            line_count += 1
+        if line_count > MAX_RESULT_LINES:
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_line_limit_exceeded")
+            return
+        try:
+            preview = preview_native_csv_bytes(data, expected_sha256=hashes[0],
+                                               result_type=result_types[0], **origin)
+        except NativeCSVHashMismatch:
+            self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "result_hash_mismatch")
+            return
+        except ValueError:
+            self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_result_csv")
+            return
+        # 重复分区名和单元格可能使 JSON 远大于上传字节，分段编码后再决定响应。
+        body = bytearray()
+        encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+        for part in encoder.iterencode(preview):
+            encoded = part.encode("utf-8")
+            if len(body) + len(encoded) > MAX_RESULT_RESPONSE_BYTES:
+                self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_response_too_large")
+                return
+            body.extend(encoded)
+        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
+
+    def _audit_action(self):
+        data = self._read_body("application/json", MAX_AUDIT_REQUEST, "json_required", "audit_request_too_large")
+        if data is None:
+            return
+        try:
+            with self.server.audit_lock:
+                result = audit_loop(self.server.audit_root, data)
+            body = bytearray()
+            encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            for part in encoder.iterencode(result):
+                encoded = part.encode("utf-8")
+                if len(body) + len(encoded) > MAX_AUDIT_RESPONSE:
+                    self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "audit_response_too_large")
+                    return
+                body.extend(encoded)
+        except AuditLoopError as error:
+            self._error(error.status, error.code)
+            return
+        except Exception:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_archive_failed")
+            return
+        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
 
     def _session_token(self, *, upload: bool = False) -> str | None:
         headers = self.headers.get_all("X-MDCA-Session", [])
@@ -383,12 +489,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     headers=self._session_headers(token, session))
 
 
-def create_server() -> LocalServer:
+def create_server(*, audit_root=AUDIT_ROOT) -> LocalServer:
     """只改响应中的 CSP 文本，磁盘 HTML 保持原样。"""
     page = PAGE.read_bytes()
     if page.count(_OFFLINE_CSP) != 1:
         raise ValueError("离线页面的 CSP 标记不符合预期")
-    return LocalServer(page.replace(_OFFLINE_CSP, _LOCAL_CSP, 1))
+    return LocalServer(page.replace(_OFFLINE_CSP, _LOCAL_CSP, 1), audit_root=audit_root)
 
 
 def main(argv=None) -> int:

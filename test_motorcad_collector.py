@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from mdca.motorcad_collector import CollectionError, collect_bundle, preview_bundle, verify_bundle
+from mdca.motorcad_native import ORIGIN_FIELDS
 from mdca.motorcad_sources import (
     ApiRead, ApiSource, Binding, MotorCADAPIAdapter, OfflineAdapter, OfflineSource,
     SyntheticAdapter, SyntheticSource,
@@ -70,7 +71,8 @@ class CollectorAcceptance(unittest.TestCase):
             if uniform_format == "csv" or (uniform_format is None and group == "thermal"):
                 path = self.root / f"{group}.csv"
                 output = io.StringIO(newline="")
-                csv_file = csv.DictWriter(output, fieldnames=_COLUMNS)
+                origin_columns = tuple(key for key in ORIGIN_FIELDS if any(key in row for row in rows))
+                csv_file = csv.DictWriter(output, fieldnames=_COLUMNS + origin_columns)
                 csv_file.writeheader()
                 csv_file.writerows(rows)
                 data = output.getvalue().encode(thermal_encoding)
@@ -532,6 +534,60 @@ assert isinstance(SessionStore(), SessionStore)
         self.assertIn("unsupported_api_response", report)
         self.assertIn("unsupported_api_read", report)
         self.assertNotIn("api_read_failed", report)
+
+    def test_explicit_result_origins_are_isolated_and_rebuilt(self):
+        original = self.rows["thermal"][0]
+        self.rows["thermal"] = [
+            dict(original, field="Recalculation", result_origin="export_recalculation",
+                 value="80.00", recalculation_run_id="synthetic-new-run"),
+            dict(original, field="Unknown", result_origin="unknown", value="81", unit="invalid", point_id="other"),
+            dict(original, field="Existing claim", result_origin="existing_solution", value="82"),
+            dict(original, field="Conflicting claim", result_origin="existing_solution", value="83",
+                 recalculation_run_id="synthetic-new-run",
+                 recalculation_evidence_ref="synthetic-proof#recalculation"),
+        ]
+        for format in ("csv", "json"):
+            with self.subTest(format=format):
+                manifest, output = self._collect(self._offline(uniform_format=format), name=format)
+                self.assertEqual(verify_bundle(output, model_path=self.model), manifest)
+                preview = self._preview(output)
+                for source in self.rows["thermal"]:
+                    row = self._result(preview, source["field"])
+                    self.assertIsNone(row["normalized_value"])
+                    self.assertEqual(row["value_original"], source["value"])
+                unknown = self._result(preview, "Unknown")
+                self.assertIn("unit_mismatch", unknown["reasons"])
+                self.assertIn("operating_point_conflict", unknown["reasons"])
+                row = self._result(preview, "Recalculation")
+                self.assertIn("recalculation_evidence_ref", row["result_origin"]["missing"])
+                row = self._result(preview, "Conflicting claim")
+                self.assertIn("result_origin_conflict", row["reasons"])
+                self.assertFalse(row["result_origin"]["recalculation_record_complete"])
+
+    def test_live_zero_remains_unverified_and_only_getters_are_accessed(self):
+        accesses = []
+
+        class Connection:
+            def __getattr__(self, name):
+                accesses.append(name)
+                return lambda argument: 0
+
+        reads = [
+            ApiRead("Zero temperature", "C", "Tw", "winding_mean_temperature", "result",
+                    "get_node_temperature", 1, basis_ref="synthetic#measurement"),
+            ApiRead("Zero scalar", "", "", "", "result", "get_variable", "synthetic-scalar"),
+        ]
+        for method in ("export_results", "save_results", "do_steady_state_analysis",
+                       "do_magnetic_calculation"):
+            reads.append(ApiRead(method, "", "", "", "result", method, "synthetic"))
+        adapter = MotorCADAPIAdapter(Connection(), [ApiSource("thermal", self.binding, reads)])
+        _, output = self._collect(adapter)
+        self.assertEqual(accesses, ["get_node_temperature", "get_variable"])
+        row = self._result(self._preview(output), "Zero temperature")
+        self.assertEqual(row["value_original"], "0")
+        self.assertIsNone(row["normalized_value"])
+        self.assertIn("live_verification_required", row["reasons"])
+
 
     def test_existing_bundle_cannot_be_replaced(self):
         _, output = self._collect()

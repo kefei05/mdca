@@ -7,15 +7,23 @@ import json
 from pathlib import Path
 import socket
 from threading import Thread
+from urllib.parse import quote
 import unittest
 from unittest.mock import patch
 
 from mdca import local_server
 from mdca.motorcad import parse_mot
 from mdca.motorcad_mapping import preview_mapping
+from mdca.motorcad_native import preview_native_csv_bytes
 
 
 MODEL = b"[Miscellaneous]\r\nShaft_Speed=6000\r\n[Through_Vent]\nShaft_Speed=3000\n"
+
+
+RESULT_CSV = (
+    '驱动\r\n"合成;字段";"跨行\r\n原值";V;\r\n'
+    "电磁\r\n矢量图\r\n等效电路\r\n"
+).encode("utf-8-sig")
 
 
 class LocalServerTest(unittest.TestCase):
@@ -54,6 +62,83 @@ class LocalServerTest(unittest.TestCase):
                 conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
                 return stream.read()
+
+    def result_request(self, body=RESULT_CSV, **overrides):
+        headers = {"X-MDCA-Result-Type": "EMagnetic", "X-MDCA-SHA256": sha256(body).hexdigest()}
+        headers.update(overrides)
+        return self.request(path=local_server.RESULTS_ROUTE, body=body, **headers)
+
+    def test_results_match_native_preview_without_model_session_or_temporary_file(self):
+        origin = {"result_origin": "existing_solution", "recalculation_run_id": "合成运行",
+                  "recalculation_evidence_ref": "合成日志#L2"}
+        with patch("mdca.local_server.TemporaryDirectory", side_effect=AssertionError), \
+                patch("mdca.local_server.parse_mot", side_effect=AssertionError), \
+                patch.object(self.server.sessions, "get", side_effect=AssertionError):
+            default_status, default_headers, default_body = self.result_request()
+            status, headers, body = self.result_request(
+                **{"X-MDCA-Origin-Meta": quote(json.dumps(origin, ensure_ascii=False), safe="")})
+        self.assertEqual((default_status, status), (200, 200))
+        self.assertEqual(default_headers["Cache-Control"], "no-store")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        self.assertEqual(json.loads(default_body)["result_origin"]["status"], "unknown")
+        preview = json.loads(body)
+        self.assertEqual(preview, preview_native_csv_bytes(
+            RESULT_CSV, expected_sha256=sha256(RESULT_CSV).hexdigest(), result_type="EMagnetic", **origin,
+        ))
+        self.assertFalse(preview["result_origin"]["recalculation_record_complete"])
+        self.assertIn("result_origin_conflict", preview["result_origin"]["reasons"])
+
+    def test_results_reject_invalid_headers_or_metadata_without_echoing(self):
+        examples = [
+            ({"Host": "private.invalid"}, 403, "local_origin_required"),
+            ({"Origin": None}, 403, "local_origin_required"),
+            ({"X-MDCA-Request": None}, 403, "preview_header_required"),
+            ({"X-MDCA-Result-Type": "private"}, 400, "invalid_result_type"),
+            ({"X-MDCA-SHA256": sha256(RESULT_CSV).hexdigest().upper()}, 400, "invalid_result_sha256"),
+            ({"Content-Type": "text/csv"}, 415, "invalid_result_media_type"),
+            ({"X-MDCA-SHA256": "0" * 64}, 422, "result_hash_mismatch"),
+        ]
+        invalid_metadata = [
+            "%FF", "%6", "", quote('{"result_origin":"private","result_origin":"unknown"}', safe=""),
+            quote('{"status":"existing_solution"}', safe=""),
+            quote('{"result_origin":"private"}', safe=""),
+            quote('{"recalculation_run_id":3}', safe=""),
+            quote(json.dumps({"recalculation_run_id": "x" * 129}), safe=""),
+            quote(json.dumps({"recalculation_evidence_ref": "\nprivate"}), safe=""),
+            quote(json.dumps({"recalculation_evidence_ref": "\ud800"}), safe=""),
+            quote('["unknown"]', safe=""),
+        ]
+        examples.extend(({"X-MDCA-Origin-Meta": value}, 400, "invalid_result_origin_meta")
+                        for value in invalid_metadata)
+        for metadata, expected_status, code in examples:
+            with self.subTest(code=code, metadata=metadata):
+                status, headers, body = self.result_request(**metadata)
+                self.assertEqual(status, expected_status)
+                self.assertEqual(json.loads(body), {"error": code})
+                self.assertEqual(headers["Cache-Control"], "no-store")
+        raw_headers = (f"POST {local_server.RESULTS_ROUTE} HTTP/1.1\r\nHost: {self.server.host}\r\n"
+                       f"Origin: {self.server.origin}\r\nX-MDCA-Request: preview-v1\r\n"
+                       "X-MDCA-Result-Type: EMagnetic\r\nX-MDCA-Result-Type: EMagnetic\r\n"
+                       "Content-Length: 0\r\n\r\n")
+        self.assertIn(b'{"error": "invalid_result_type"}', self.raw(raw_headers.encode("ascii")))
+
+    def test_results_reject_invalid_csv_and_enforce_independent_budgets(self):
+        def check(body, expected_status, code, **headers):
+            status, _, response = self.result_request(body, **headers)
+            self.assertEqual(status, expected_status)
+            self.assertEqual(json.loads(response), {"error": code})
+
+        check(b"\xff", 422, "invalid_result_csv")
+        check(RESULT_CSV, 422, "invalid_result_csv", **{"X-MDCA-Result-Type": "SteadyState"})
+        check(RESULT_CSV, 413, "result_upload_too_large",
+              **{"Content-Length": str(local_server.MAX_RESULT_BYTES + 1)})
+        exact = RESULT_CSV + b"\r" * (local_server.MAX_RESULT_LINES - RESULT_CSV.count(b"\n"))
+        self.assertEqual(self.result_request(exact)[0], 200)
+        with patch("mdca.local_server.preview_native_csv_bytes", side_effect=AssertionError):
+            check(exact + b"x", 413, "result_line_limit_exceeded")
+        with patch("mdca.local_server.MAX_RESULT_RESPONSE_BYTES", 64):
+            check(RESULT_CSV, 413, "result_response_too_large")
 
     def test_page_csp_response_only_and_fixed_routes(self):
         original = local_server.PAGE.read_bytes()

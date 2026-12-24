@@ -11,6 +11,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
+from .motorcad_native import ORIGIN_FIELDS
+
 
 GROUPS = ("electromagnetic", "thermal", "losses")
 _ROW_FIELDS = ("field", "value", "unit", "target", "basis", "role")
@@ -132,7 +134,7 @@ def _parse_record(values: dict, evidence: dict) -> dict:
     if not isinstance(values, dict) or any(key not in values for key in _ROW_FIELDS):
         raise ValueError("缺少长表字段")
     row = {}
-    for key in _ROW_FIELDS + _OPTIONAL_FIELDS:
+    for key in _ROW_FIELDS + _OPTIONAL_FIELDS + ORIGIN_FIELDS:
         if key == "value" or key not in values:
             continue
         value = values[key]
