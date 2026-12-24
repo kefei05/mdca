@@ -35,9 +35,11 @@ jobs:
 
       - name: 独立热审预期与回归检测
         run: |
-          python -B -m unittest test_verification test_verification_cases
+          python -B -m unittest test_verification test_verification_cases test_design_compare
           python -B verify_mdca.py --out-dir out/verification
 
       - name: 合成录入和离线验收页
         if: matrix.python-version == '3.12'
-        run: python -B verify_gui.py
+        run: |
+          python -B verify_gui.py
+          python -B verify_design_gui.py

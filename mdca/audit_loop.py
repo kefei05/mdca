@@ -10,6 +10,7 @@ import re
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
 
+from .design_compare import compare_designs
 from .motorcad_native import ORIGIN_FIELDS, describe_result_origin
 from .replay import (AuditConfig, AuditInput, ReplayError, archive_run, compare_runs,
                      load_manifest, replay_run)
@@ -255,7 +256,7 @@ def _finish(root, directory, metadata):
     return _load(root, {"run_id": directory.name, "sha256": digest})
 
 
-def _load(root, ref):
+def _load(root, ref, *, retain_inputs=False):
     directory = root / ref["run_id"]
     try:
         if not _local_kind(directory, S_ISDIR):
@@ -277,10 +278,10 @@ def _load(root, ref):
                 or _digest(manifest_data) != metadata["manifest_sha256"]):
             raise _mismatch()
         manifest = load_manifest(directory)
-        if manifest["run_id"] != ref["run_id"]:
+        if manifest["run_id"] != ref["run_id"] or manifest != _decode(manifest_data):
             raise _mismatch()
         cases_by_entry = _check_metadata(metadata, manifest)
-        reports = {}
+        reports, inputs = {}, {}
         for row in manifest["entries"]:
             seq = row["sequence"]
             case = cases_by_entry[seq]
@@ -307,6 +308,8 @@ def _load(root, ref):
                     if (original.get("case_id") != case["case_id"] or original.get("schema") != SCHEMA_VERSION
                             or link["sha256"] != case["input_sha256"]):
                         raise _mismatch()
+                    if retain_inputs:
+                        inputs[seq] = original
                 if slot == "report":
                     report = _decode(artifact)
                     if report.get("case_id") != case["case_id"]:
@@ -314,7 +317,8 @@ def _load(root, ref):
                     if row["archive_status"] == "archived":
                         reports[seq] = report
         summary = _summary(ref, metadata, manifest, reports)
-        return {"directory": directory, "metadata": metadata, "summary": summary, "reports": reports}
+        return {"directory": directory, "metadata": metadata, "summary": summary, "reports": reports,
+                "inputs": inputs, "manifest": manifest}
     except (OSError, KeyError, IndexError, TypeError, ValueError, AttributeError, RecursionError):
         raise _mismatch() from None
 
@@ -481,6 +485,42 @@ def _compare_response(left, right):
     return _safe_value({**summaries, "comparison": comparison}, pointers=True)
 
 
+def _design_items(items):
+    if not isinstance(items, list) or not 2 <= len(items) <= 4:
+        raise _invalid()
+    selected = []
+    for item in items:
+        if not isinstance(item, dict) or item.keys() != {"ref", "sequence"}:
+            raise _invalid()
+        sequence = item["sequence"]
+        if type(sequence) is not int or not 1 <= sequence <= 20:
+            raise _invalid()
+        selected.append((_ref(item["ref"]), sequence))
+    if len({(ref["run_id"], ref["sha256"], sequence) for ref, sequence in selected}) != len(selected):
+        raise AuditLoopError(HTTPStatus.BAD_REQUEST, "duplicate_design_selection")
+    return selected
+
+
+def _design_comparison(root, items, request):
+    runs, cases, identities = {}, [], set()
+    for ref, sequence in items:
+        key = ref["run_id"], ref["sha256"]
+        if key not in runs:
+            runs[key] = _load(root, ref, retain_inputs=True)
+        run = runs[key]
+        summaries = run["summary"]["cases"]
+        if sequence > len(summaries):
+            raise _invalid()
+        identity = ref["run_id"], summaries[sequence - 1]["case_id"]
+        if identity[1] is not None:
+            if identity in identities:
+                raise AuditLoopError(HTTPStatus.BAD_REQUEST, "duplicate_design_selection")
+            identities.add(identity)
+        cases.append((run, sequence))
+    result = compare_designs(cases, request["context"], request["scoring"])
+    return _safe_value({"comparison": result}, pointers=True)
+
+
 def audit_loop(root, data):
     """执行明确限定的本地请求，只读取服务生成的归档引用。"""
     try:
@@ -492,6 +532,7 @@ def audit_loop(root, data):
         "run": {"action", "confirmed", *_IDENTITY_KEYS, "cases"},
         "open": {"action", "ref"}, "replay": {"action", "ref", "confirmed"},
         "compare": {"action", "before", "after"}, "report": {"action", "ref", "sequence"},
+        "compare_designs": {"action", "items", "context", "scoring"},
     }
     if not isinstance(action, str) or action not in keys:
         raise _invalid()
@@ -503,10 +544,13 @@ def audit_loop(root, data):
     refs = {key: _ref(request[key]) for key in ("ref", "before", "after") if key in request}
     if action == "report" and (type(request["sequence"]) is not int or not 1 <= request["sequence"] <= 20):
         raise _invalid()
+    designs = _design_items(request["items"]) if action == "compare_designs" else None
     try:
         directory = _archive_root(root, create=action == "run")
         if action == "run":
             return {"run": _start(directory, request)["summary"]}
+        if action == "compare_designs":
+            return _design_comparison(directory, designs, request)
         if action == "compare":
             left = _load(directory, refs["before"])
             right = _load(directory, refs["after"])

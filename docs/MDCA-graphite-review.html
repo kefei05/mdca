@@ -632,7 +632,7 @@ dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-rad
  .wlocal .top{display:block;padding:0;margin-bottom:11px}
  .wlocal .hero{padding:9px 14px}.wlocal .intro h1{display:block;font-size:13px}.wlocal .intro .mark{font-size:16px}
  .wlocal .top .localmark{top:13px;right:15px;font-size:11px;display:flex}
- .wlocal .tabs{display:grid!important;grid-template-columns:1.16fr repeat(3,1fr) .5fr;gap:0;border-top:1px solid #ffffff22}
+ .wlocal .tabs{display:grid!important;grid-template-columns:1.16fr repeat(4,1fr) .5fr;gap:0;border-top:1px solid #ffffff22}
  .wlocal .tabs>button,.wlocal .tabs .wrefs>summary{min-height:39px;padding:0 3px;font-size:13px;grid-column:auto}
  .wlocal .wrefs{margin:0}.wlocal .wrefs>summary span{display:none}
  .w39 .wgroup h3{display:block}.w39 .wgroup h3 small{display:block;margin-top:2px}
@@ -666,6 +666,128 @@ dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-rad
 .wpaste .wptable td small+small{display:block}
 .w39 .wbar button{white-space:nowrap}
 @media(max-width:380px){.w39 .wbar button{font-size:12px;padding-inline:6px}}
+/* P4.1 只读设计对比工作台 */
+.pc41{--pc-line:#d4dfea;--pc-blue:#15559f;--pc-muted:#51667f;--pc-head:#f4f7fb;
+ font-size:14px;line-height:1.55;color:#192f49;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pc41 *{box-sizing:border-box}
+.pc41 :is(p,h2,h3,h4){margin:0}
+.pc41 .wicon{width:18px;height:18px;flex:none}
+.pc41 .pcFlex,.pc41 .pcBar,.pc41 .pcHead,.pc41 .pcGroup,.pc41 .pcHead h2{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.pc41 .pcBar,.pc41 .pcHead{justify-content:space-between}
+.pc41 .pcHead{min-height:48px;padding:0 1px 12px}
+.pc41 h2{font-size:21px}.pc41 h3{font-size:15px;font-weight:650}
+.pc41 p,.pc41 small,.pcTip{color:var(--pc-muted);font-size:13px}
+.pc41 button,.pc41 input:not([type=checkbox]),.pc41 select{font:inherit;font-size:13px;border:1px solid #c2cfdf;background:white;color:#1d3b5e;border-radius:5px;min-height:34px;padding:6px 10px;cursor:pointer;max-width:100%;margin:0}
+.pc41 input:not([type=checkbox]),.pc41 select{width:100%;min-width:0}
+.pc41 input:not([type=checkbox]){cursor:text}
+.pc41 input[type=checkbox]{width:16px;height:16px;min-width:16px;accent-color:var(--pc-blue);margin:0}
+.pc41 button:disabled{opacity:.55;cursor:not-allowed}
+.pc41 button:not(:disabled):hover{background:#eef6ff;border-color:#82a6d3;color:#124985}
+.pc41 .pcMain,.pc41 .pcMain:not(:disabled):hover{background:#175ba8;border-color:#175ba8;color:white;font-weight:600}
+.pc41 :focus-visible{outline:2px solid #2471c6;outline-offset:2px}
+.pc41 .pcLink{font-weight:550;background:transparent;color:#1659a3;border:0;padding:1px 3px;min-height:24px}
+.pcLayout{display:grid;grid-template-columns:282px minmax(0,1fr);gap:14px;align-items:start}
+.pcPane{min-width:0;border-radius:8px;background:#fff;border:1px solid var(--pc-line);overflow:hidden}
+.pcAside{position:sticky;top:12px}
+.pcSideTop,.pcSetup,.pcSpacer{padding:14px}
+.pcAside .pcFlex{gap:6px;margin-top:10px}
+.pc41 #pcStatus{width:90px}.pc41 #pcFind{flex:1;width:0}
+.pc41 .pcCount{font:600 13px var(--mono);color:var(--pc-blue)}
+.pcItems{max-height:clamp(300px,62vh,740px);overflow:auto;scrollbar-width:thin}
+.pc41 .pcGroup{font-size:12px;background:#edf2f8;color:#486482;padding:7px 12px;font-weight:550;justify-content:space-between;border-block:1px solid var(--pc-line)}
+.pcItem{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:9px;padding:12px 13px;border-bottom:1px solid #e1e8f0;cursor:pointer}
+.pcItem:hover{background:#f3f8fd}.pcItem.on{background:#edf5ff;box-shadow:inset 3px 0 #3478c4}
+.pcItem b,.pcItem small{display:block}
+.pcItem small,.pc41 .pcCaption{font-size:12px;color:var(--pc-muted)}
+.pcPane .alpill{font-size:11px;padding:3px 6px;letter-spacing:0;white-space:normal;word-break:normal}
+.pcAside footer{padding:10px 13px;border-top:1px solid var(--pc-line);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--pc-muted)}
+.pcBody{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.pcPanel{min-width:0}
+.pc41 details{background:none;border:0;border-radius:0;padding:0;margin:0}
+.pc41 summary{font-size:14px;font-weight:600;color:#214d7f;cursor:pointer;min-height:24px}
+.pc41 .pcSetup{padding:0}.pcSetup>details{padding:9px 15px}.pcSetup>details>summary{padding-block:2px}
+.pcSetup>details+details,.pcSetup>.pcBar{border-top:1px solid var(--pc-line)}
+.pcSetup summary span{margin-left:10px;color:var(--pc-muted);font-weight:400;font-size:13px}
+.pcGrid{display:grid;grid-template-columns:1fr 1fr 1.3fr 1.3fr;gap:10px;margin-block:10px}
+.pcGrid label,.pcRule label{min-width:0;font-size:12px;color:var(--pc-muted)}
+.pcGrid input,.pcRule input:not([type=checkbox]),.pcRule select{display:block;margin-top:4px!important}
+.pcCheck{display:flex;align-items:center;gap:8px;font-size:13px}
+.pcSetup>.pcBar{padding:10px 16px;background:#fafcfe}
+.pc41 .pcRule{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:9px;margin:12px 0;align-items:center}
+.pc41 .pcRule .pcCheck{color:var(--ink);font-size:13px}
+.pcRule .pcCheck span{line-height:1.4}
+.pc41 #pcVersion{max-width:165px}
+.pc41 .pcNotice{font-size:13px;flex:1;min-width:min(230px,100%);color:var(--pc-muted)}
+.pc41 .bad{color:#ab233a}.pc41 .pcWarn{color:#8c4e0d}
+.pc41 .pcHint{padding:10px 15px;background:#fff6e7;border-top:1px solid #f3dfbe;font-size:13px;color:#85480a}
+.pc41 .pcTableTitle{padding:12px 16px;border-bottom:1px solid var(--pc-line)}
+.pc41 .pcTableTitle h3{font-size:16px}
+.pcScroll{overflow:auto;max-height:78vh;scrollbar-width:thin}
+.pc41 table{border:0;border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;margin:0;min-width:calc(154px + var(--n)*179px);font-size:13px;background:#fff}
+.pc41 table td,.pc41 table th{border:0;border-right:1px solid #e0e7ef;border-bottom:1px solid #e0e7ef;padding:9px 13px;color:#223a56;text-align:left;vertical-align:middle;white-space:normal;line-height:1.5}
+.pc41 table td:last-child,.pc41 table th:last-child{border-right:0}
+.pc41 tbody th,.pc41 thead th{background:var(--pc-head);font-weight:500}
+.pc41 table th:first-child{position:sticky;left:0;z-index:1;width:154px}
+.pc41 table thead th{position:sticky;top:0;z-index:2;background:#f0f4f9;vertical-align:top}
+.pc41 table thead th:first-child{z-index:3}
+.pc41 table thead th:nth-child(2){box-shadow:inset 0 3px #276ab3;background:#e8f2ff}
+.pc41 thead b{font-size:15px;display:block;margin-top:3px;color:#142f4a}
+.pc41 thead small,.pc41 tbody small{display:block;margin-top:2px;font:12px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--pc-muted)}
+.pc41 .pcFlag{font-size:12px;color:var(--pc-blue);display:flex;align-items:center;min-height:24px;gap:4px}
+.pc41 .pcFigure{font-family:var(--mono);font-size:15px;color:#162c44;font-weight:600;line-height:1.5}
+.pc41 .pcRisk,.pc41 .pcRisk .pcFigure{color:#aa2139}
+.pc41 .pcDelta{display:inline-block;margin-left:9px;padding:1px 5px;min-height:21px;font-family:var(--mono);font-size:12px;background:#eff5fc;border:1px solid #d8e5f5;color:#14549b;line-height:1.5}
+.pc41 .pcMeter{margin-top:6px;height:5px;background:#e6ebf1;max-width:190px;border-radius:2px}
+.pcMeter i{height:100%;display:block;background:#4688be;border-radius:2px}
+.pc41 .pcHighlight th,.pc41 .pcHighlight td{background:#f4fafc}
+.pcHighlight .pcFigure{font-size:18px;font-weight:650}
+.pcHighlight .pcRisk{background:#fff1ef}
+.pc41 .pcScore{font:600 19px var(--mono);color:#1b516d}
+.pc41 .pcCaption{display:block}
+.pc41 .pcBottom{border-top:1px solid var(--pc-line);padding:11px 15px}
+.pc41 .pcBlank{min-height:310px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:13px;padding:26px}
+.pc41 .pcBlank>svg{width:43px;height:43px;color:#3677b4;stroke-width:1.25}
+.pc41 .pcBlank h3{font-size:18px}
+.pc41 .pcBlank p{max-width:455px;line-height:1.8}
+.pc41 dialog{padding:0;border:1px solid var(--pc-line);background:white;color:var(--ink);border-radius:10px;max-height:86vh;max-width:min(800px,94vw);width:94vw;box-shadow:0 18px 65px #101d3450;overflow:auto}
+.pc41 dialog::backdrop{background:#192f4966}
+.pc41 dialog header{position:sticky;top:0;background:white;padding:12px 17px;border-bottom:1px solid var(--pc-line);z-index:1}
+.pc41 dialog h3{font-size:17px}.pc41 dialog h4{margin-bottom:6px}
+.pc41 dialog pre{font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word;background:#f2f6fa;padding:12px;max-height:275px;overflow:auto}
+.pc41 .pcSources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));padding:15px;gap:13px}
+.pcSources section{min-width:0;border:1px solid var(--pc-line);padding:14px;border-radius:6px}
+.pc41 .pcMobile{display:none}
+@media(max-width:1210px){
+ .wlocal .tabs>button{padding-inline:9px}.wlocal .intro h1{display:none}
+ .pcLayout{grid-template-columns:244px minmax(0,1fr)}
+ .pc41 .pcRule{grid-template-columns:1.3fr 1fr 1fr 1fr 1fr}
+ .pc41 .pcRule label{font-size:12px}
+ .pcItem{gap:5px;padding:10px}
+ .pc41 table td,.pc41 table th{padding:9px}
+}
+@media(min-width:800px) and (max-width:944px){.wlocal .tabs .wrefs>summary span{display:none}.wlocal .tabs>button{padding-inline:7px}}
+@media(max-width:980px){
+ .pcLayout{grid-template-columns:minmax(0,1fr)}
+ .pcAside{position:static}.pcItems{max-height:228px}
+ .pcGroup{grid-column:1/-1}
+ .pcItems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ .pc41 h2{font-size:18px}.pc41 .pcHead{gap:7px}
+ .pc41 .pcHead .pcFlex{gap:5px}.pc41 .pcHead button{padding:5px 7px}
+ .pcGrid,.pc41 .pcRule{grid-template-columns:1fr 1fr;gap:6px}
+ .pcRule .pcCheck{grid-column:1/-1}
+ .pc41 .pcMobile{display:block;width:100%;margin-top:6px}
+ .pc41 table{min-width:0;font-size:12px}.pc41 table th:first-child{width:25%}
+ .pc41 table th,.pc41 table td{padding:8px 6px}.pc41 thead b,.pc41 .pcFigure{font-size:13px}
+ .pc41 .pcHighlight .pcFigure{font-size:15px}.pc41 .pcDelta{margin:4px 0 0;display:block;max-width:100%}
+ .pc41 .pcHidden{display:none}.pc41 .pcTabDesc{display:none}
+ .pc41 .pcScroll{max-height:none}.pc41 .pcPanel{min-width:0}
+}
+@media(max-width:570px){.pcItems{display:block}.pc41 .pcHead{flex-wrap:wrap}.pc41 .pcCaption{font-size:11px}}
+@media(max-width:430px){.wlocal .tabs>button{font-size:11px;padding-inline:0}.wlocal .wrefs>summary:after{display:none}}
+
+.pc41 [hidden]{display:none!important}.pc41 .pcPane .pcHint+.pcScroll{border-top:1px solid var(--pc-line)}
 </style></head><body>
 <main class="shell">
 <header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div><span class="localmark">离线只读</span></div>
@@ -4011,7 +4133,7 @@ const kv=rr=>'<dl class="datas">'+rr.map(([l,r])=>'<dt>'+esc(l)+'</dt><dd>'+r+'<
 const head=(h,p)=>'<header class="section-head"><h2>'+esc(h)+'</h2>'+(p?'<p class="muted">'+p+'</p>':'')+'</header>';
 const tabLabels=['总览','预审示例','公式条件','补件示例','公式链','Motor-CAD'];
 const mcLocal=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/mdca/';
-if(mcLocal)tabLabels.push('自动审计','编制案例');
+if(mcLocal)tabLabels.push('自动审计','编制案例','方案对比');
 let view=mcLocal?7:0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
 const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
@@ -5213,7 +5335,7 @@ function alInput(){
  '<p>每个 JSON 一案，使用 schema 1.0。单案 ≤ 512 KiB，最多 20 案，请求合计 ≤ 8 MiB。</p>'+
  '<div class="alrow">'+btn('view',7,false,'编制案例')+alButton('alPick',n?'重新选择 JSON':'选择案例 JSON','mcopen')+
  '<input id="alFiles" type="file" accept=".json" multiple hidden>'+(n?alButton('alClear','清空输入','altext'):'')+'</div>'+
- '<div class="alrow"><small>合成示例</small>'+alButton('alDemo1','载入第一轮')+alButton('alDemo2','载入第二轮')+alButton('alOmit','默认值对照','altext')+'</div>'+
+ '<div class="alrow"><small>合成示例</small>'+alButton('alDemo1','载入第一轮')+alButton('alDemo2','载入第二轮')+alButton('alOmit','默认值对照','altext')+alButton('alDesigns','四案对比')+'</div>'+
  (n?'<hr><strong>'+n+' 个输入</strong><p>展开核对原文和 SHA-256。异常文件会单独记录。</p>'+
  al.files.map((f,i)=>alDetail((i+1)+' · '+f.label,f.read_error?'<p>仅记录读取失败，未提交原文。</p>':'<code>'+esc(f.sha256)+'</code>'+alJSON(f.text))).join(''):'')+
  basisGaps(al.files)+'<div class="alid">'+[['design_id','设计标识','关节电机-A'],['version','方案版本','v1'],['point_id','工况标识','额定点']].map(([k,title,hint])=>
@@ -5262,7 +5384,7 @@ function alResults(r){
  '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
  basisBatch(r)+(counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
  '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
- alButton('alSave','保存回执')+'</div>'+
+ alButton('alSave','保存回执')+btn('view',8,false,'方案对比')+'</div>'+
  alDetail('归档位置与摘要','<p><code>out/audit-runs/'+esc(r.ref.run_id)+'/audit-loop.json</code></p><code>SHA-256 · '+esc(r.ref.sha256)+'</code>')+
  (r.evidence?alDetail('所附旁证 · 未核实，不参与审计',alJSON(r.evidence)):'')+r.cases.map(alCase).join('')+'</section>';
 }
@@ -5338,7 +5460,7 @@ async function alRead(files,round){
  if(files.length>20)alFail('每批最多 20 案。');
  const normal=53.333333333333336;
  const omit=round==='omit';
- const source=round?(round===2?[normal,null,normal]:[50,50,null]).map((tw,i)=>new Blob([alDemo(i,tw,omit)])):files;
+ const source=round==='designs'?pcExamples():round?(round===2?[normal,null,normal]:[50,50,null]).map((tw,i)=>new Blob([alDemo(i,tw,omit)])):files;
  const rows=[];
  const reject=code=>rows.push({read_error:code,label:'读取失败 · '+alLabel(code)});
  for(const file of source){
@@ -5360,6 +5482,9 @@ async function alRead(files,round){
  const rejected=rows.filter(f=>f.read_error).length;
  al.files=rows;
  al.design_id=round?'SYN-THERMAL':'';al.version=omit?'v1-omit':round?'v'+round:'';al.point_id=round?'P1':'';
+ if(round==='designs'){
+  al.version='S1';al.message='四个合成方案 · 已载入，尚未送审。核对后归档，再点“方案对比”选择案例。';return;
+ }
  al.message=omit?'合成对照仅从第一轮 SYN-A 删除 Peddy，申报仍为 50 °C。请用第一轮作基准，确认后审计。':
   round?'已载入第 '+round+' 轮合成示例，尚未审计。':'已选择 '+rows.length+' 份输入，尚未审计。'+(rejected?' 其中 '+rejected+' 份读取失败，将按原序号单列。':'');
 }
@@ -5398,7 +5523,7 @@ async function alOpen(ref){
  const data=await alPost({action:'open',ref});
  await alShow(data.run);
 }
-async function alReceipt(file){
+async function alReceiptRef(file){
  if(file.size>1048576)alFail('请选择回执或 audit-loop.json。');
  const bytes=await file.arrayBuffer();
  let receipt;
@@ -5407,7 +5532,10 @@ async function alReceipt(file){
  if(!isRecord(receipt)||!/^[0-9a-f]{32}$/.test(receipt.run_id))alFail('回执缺少有效的轮次标识。');
  const sha256=receipt.version===1?await alHash(bytes):receipt.sha256;
  if(typeof sha256!=='string'||!/^[0-9a-f]{64}$/.test(sha256))alFail('回执缺少有效摘要。');
- await alOpen({run_id:receipt.run_id,sha256});
+ return {run_id:receipt.run_id,sha256};
+}
+async function alReceipt(file){
+ await alOpen(await alReceiptRef(file));
 }
 function alSave(){
  const ref=al.current.ref,a=document.createElement('a');
@@ -5434,6 +5562,7 @@ function loopBind(){
   const files=[...e.target.files];if(files.length){alInvalidate();alTask(()=>alRead(files))}
  };
  $('#alReceipt').onchange=e=>{const f=e.target.files[0];if(f)alTask(()=>alReceipt(f))};
+ bind('alDesigns',pcLoadSamples);
  bind('alOmit',()=>{alInvalidate();alTask(()=>alRead([],'omit'))});
  for(const i of [1,2])bind('alDemo'+i,()=>{alInvalidate();alTask(()=>alRead([],i))});
  bind('alClear',()=>{
@@ -5634,7 +5763,7 @@ function wfIcon(id){
  return '<svg class="wicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+wfPaths[id]+'"/></svg>';
 }
 function wfNav(){
- const steps=[[5,'file','Motor-CAD'],[7,'grid','编制案例'],[6,'box','自动审计'],[0,'report','报告查看']];
+ const steps=[[5,'file','Motor-CAD'],[7,'grid','编制案例'],[6,'box','自动审计'],[8,'layers','方案对比'],[0,'report','报告查看']];
  return steps.map(([v,icon,label])=>'<button type="button" data-action="view" data-v="'+v+'" aria-pressed="'+(view===v)+'">'+wfIcon(icon)+label+'</button>').join('')+
  '<details class="wrefs"><summary class="'+(view>0&&view<5?'active':'')+'">'+wfIcon('book')+'<span>示例与公式</span></summary><div>'+
  [1,2,3,4].map(i=>btn('view',i,i===view,tabLabels[i])).join('')+'</div></details>';
@@ -6061,12 +6190,386 @@ function drBind(){
   else if(b.id==='drSave'&&drCurrent())drSave();
  };
 }
+// P4.1 只选择本机已归档案例。差值、事件和分数全部来自只读后端。
+const pcMeasures={
+ margin_K:['绕组上限裕量','K'],model_C:['复算温度','°C'],tw_C:['申报温度','°C'],
+ limit_C:['绕组上限','°C'],residual_K:['温度残差','K'],abs_residual_K:['绝对残差','K'],Pcu_W:['参考态铜耗','W']
+};
+const pcRules=['margin_K','abs_residual_K'];
+const pcState={runs:[],items:[],find:'',status:'',point:'',result:null,request:0,waiting:false,notice:'',error:false,
+ showContext:false,showScore:false,mobile:1,fields:{},checked:{}};
+const pcReasonMap={
+ missing_declaration:'未申报',invalid_declaration:'申报无效',rejected_declaration:'申报被拒收',peer_context_conflict:'方案间口径冲突',context_missing:'待核实共同工况',context_invalid:'工况声明有误',archive_unavailable:'归档不可用',
+ point_id_conflict:'工况标识不同',speed_conflict:'转速不符',torque_conflict:'负载不符',cooling_conflict:'冷却条件不符',
+ steady_conflict:'稳态条件不符',ambient_conflict:'环境温度不同',current_conflict:'电流声明不符',node_conflict:'温度口径不同',
+ audit_build_conflict:'内核版本不同',audit_config_conflict:'审计配置不同',unit_conflict:'单位冲突',
+ method_conflict:'方法或口径冲突',load_case_conflict:'负载口径冲突',node_basis_unavailable:'温度口径未核实',
+ duplicate_case_identity:'案例重复',basis_unavailable:'缺少取值依据',score_rules_invalid:'核对方向、标尺和权重',
+ score_config_invalid:'评分设置无效',case_not_pass:'仅 PASS 可评分',evidence_gap:'存在证据缺口',
+ default_assumption:'有默认假设',metric_unavailable:'缺少指标',metric_out_of_scale:'指标超出标尺',
+ insufficient_eligible_cases:'需参考案与至少一个对照案均可评分',negative_margin:'复算温度超过上限',
+ anomaly_added:'新增异常',anomaly_resolved:'异常消除',coverage_gained:'新增覆盖',coverage_lost:'失去覆盖',
+ basis_weakened:'依据减少，需复核',measurement_basis_changed:'计量口径不同',conflict:'口径冲突',
+ measured:'实测',analytic:'解析计算',analytic_scaled:'解析修正',fem:'有限元',fem_transient:'瞬态有限元',design_target:'设计目标',literature:'文献',convention:'约定值',
+ unverified_input:'存在未经核实的输入',input_not_converged:'存在未收敛的输入',
+ mean:'平均温度',hotspot:'热点温度',peak:'峰值温度',unknown:'口径未知'
+};
+const pcLabel=v=>Object.hasOwn(pcReasonMap,v)?pcReasonMap[v]:alLabel(v);
+const pcReasons=rows=>[...new Set((rows||[]).map(r=>pcLabel(r?.code??r)+(r?.path?' · '+r.path:'')))].join('；');
+const pcCaseKey=(run,c)=>run.ref.run_id+':'+c.sequence;
+const pcBadge=s=>alTag(s||'未知',s==='PASS'?'alok':s==='BLOCK'?'albad':'alwarn');
+const pcSmall=v=>'<small>'+esc(v)+'</small>';
+function pcExamples(){
+ return [[0,50.2],[2.25,55.05],[1.5,50],[1.5,null]].map(([loss,tw],i)=>{
+  const doc=JSON.parse(alDemo(i,tw));doc.case_id='SYN-'+'ABCD'[i];doc.params.Peddy.value=loss;
+  return new Blob([JSON.stringify(doc,null,2)]);
+ });
+}
+function pcLoadSamples(){
+ if(al.busy||dr.busy)return;
+ if(al.files.length&&!confirm('载入四个合成案例将替换待审输入。已保存的归档不变。'))return;
+ pcLeave();alInvalidate();view=6;render();window.scrollTo(0,0);alTask(()=>alRead([],'designs'));
+}
+function pcRuns(){
+ return [...new Map([...pcState.runs,...al.history].map(r=>[r.ref.run_id,r])).values()];
+}
+function pcChoices(){
+ return pcRuns().flatMap(r=>r.cases.map(c=>({r,c,key:pcCaseKey(r,c)})));
+}
+function pcCatalog(){
+ const p=pcState,needle=p.find.toLowerCase().trim(),all=pcChoices();
+ let last='',html='';
+ for(const {r,c,key} of all){
+  const ok=c.archive_status==='archived',on=p.items.some(x=>x.key===key);
+  if((p.status&&p.status!==(ok?c.engineering_status:'failed'))||(p.point&&r.point_id!==p.point)||
+      ![r.version,r.design_id,c.case_id,r.point_id,r.ref.run_id].join(' ').toLowerCase().includes(needle))continue;
+  if(last!==r.ref.run_id){
+   last=r.ref.run_id;
+   html+='<div class="pcGroup"><span>'+esc(r.design_id+' / '+r.version)+'</span><span>'+esc(last.slice(0,8))+'</span></div>';
+  }
+  html+='<label class="pcItem'+(on?' on':'')+'"><input type="checkbox" data-pc-item="'+esc(key)+'" '+
+   (on?'checked ':'')+(!ok||!on&&p.items.length>=4?'disabled':'')+'><span><b>'+esc(c.case_id||'未识别输入')+'</b>'+
+   pcSmall(ok?'#'+c.sequence+' · '+r.point_id+' · 必审 '+c.required_executed+'/'+c.required_total:alLabel(c.failure?.code))+
+   '</span>'+pcBadge(ok?c.engineering_status:'归档失败')+'</label>';
+ }
+ return html||'<div class="pcSpacer pcTip">'+(all.length?'没有符合筛选条件的案例。':'暂无归档。打开回执或完成一次自动审计。')+'</div>';
+}
+function pcLibrary(){
+ const p=pcState,points=[...new Set(pcRuns().map(r=>r.point_id))];
+ return '<aside class="pcPane pcAside"><div class="pcSideTop"><div class="pcBar"><h3>本机归档</h3><span class="pcCount">已选 '+p.items.length+' / 4</span></div>'+
+ '<div class="pcFlex"><input id="pcFind" type="search" aria-label="查找归档" placeholder="案例、版本或设计" value="'+esc(p.find)+'">'+
+ '<select id="pcStatus" aria-label="按工程状态筛选">'+[['','全部状态'],['PASS','PASS'],['BLOCK','BLOCK'],['INCOMPLETE','INCOMPLETE'],['failed','失败']].map(([v,name])=>'<option value="'+v+'" '+(p.status===v?'selected':'')+'>'+name+'</option>').join('')+'</select></div>'+
+ '<div class="pcFlex"><select id="pcPoint" aria-label="按工况筛选"><option value="">全部工况</option>'+points.map(v=>'<option '+(p.point===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></div></div>'+
+ '<div id="pcList" class="pcItems">'+pcCatalog()+'</div><footer>可跨轮选择 2–4 案<button id="pcReset" class="pcLink">取消选择</button></footer></aside>';
+}
+function pcField(id,title,hint,numeric=false){
+ return '<label>'+title+'<input data-pcf="'+id+'" autocomplete="off" '+(numeric?'inputmode="decimal"':'')+
+ ' placeholder="'+hint+'" value="'+esc(pcState.fields[id]||'')+'"></label>';
+}
+function pcTick(id,title){
+ return '<label class="pcCheck"><input type="checkbox" data-pcc="'+id+'" '+(pcState.checked[id]?'checked':'')+'><span>'+title+'</span></label>';
+}
+function pcSettings(){
+ const p=pcState,active=p.result?.context?.status==='confirmed',ctx=p.result?.context?.value;
+ const summary=active&&ctx?ctx.speed_rpm+' rpm · '+ctx.torque_Nm+' N·m · '+ctx.cooling+' · '+ctx.evidence:'未核对时只列原值、状态和证据';
+ const score=p.result?.scoring,configured=score?.status==='configured';
+ return '<section class="pcPane pcSetup"><details id="pcContext" '+(p.showContext?'open':'')+'><summary>共同工况<span id="pcScope">'+esc(summary)+'</span></summary>'+
+ '<div class="pcGrid">'+pcField('speed_rpm','转速 / rpm','输入转速',true)+pcField('torque_Nm','负载转矩 / N·m','输入转矩',true)+
+ pcField('cooling','冷却方式及边界','按相同口径填写')+pcField('evidence','工况证据编号','脱敏记录编号')+'</div>'+
+ pcTick('confirmed','我已核对所选方案为同一稳态工况，转速、负载、冷却边界和温度节点口径可比。')+'</details>'+
+ '<details id="pcScales" '+(p.showScore?'open':'')+'><summary>工程师评分<span id="pcPolicy">'+
+ (configured?esc(score.version)+' · '+score.rules.length+' 个指标':'可选，勾选指标后填写方向、标尺和权重')+'</span></summary>'+
+ pcRules.map(k=>'<div class="pcRule">'+pcTick(k,pcMeasures[k].join(' / '))+
+ '<label>方向<select data-pcf="'+k+'_direction">'+[['','请选择'],['higher','越高越好'],['lower','越低越好']].map(([v,name])=>'<option value="'+v+'" '+(p.fields[k+'_direction']===v?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
+ pcField(k+'_low','标尺下界','下界',true)+pcField(k+'_high','标尺上界','上界',true)+pcField(k+'_weight','权重','0 至 1',true)+'</div>').join('')+
+ '<div class="pcBar"><div id="pcVersion">'+pcField('version','评分规则版本','如 R1')+'</div><p>标尺内线性映射为 0–100 分，权重合计为 1。缺项或越界暂停评分。</p></div></details>'+
+ '<div class="pcBar"><div class="pcNotice'+(p.error?' bad':'')+'" id="pcNotice" role="status">'+esc(p.notice||'选择方案后，第一项固定为参考案。')+'</div>'+
+ '<button id="pcRun" class="pcMain" '+(p.items.length<2||p.waiting?'disabled':'')+'>核对并对比</button></div></section>';
+}
+function pcSelected(){
+ const p=pcState;
+ if(!p.items.length)return '';
+ return '<div class="pcFlex">'+p.items.map(({c,r},i)=>'<button data-pc-remove="'+i+'" aria-label="移除 '+esc(c.case_id+' '+r.version)+'">'+
+ (i===0?'参考 · ':'')+esc(c.case_id+' / '+r.version)+' ×</button>').join('')+'</div>';
+}
+function pcBlank(){
+ const p=pcState;
+ return '<section class="pcPane pcBlank">'+wfIcon('layers')+'<h3>'+(p.waiting?'正在读取归档':p.items.length>=2?'重新核对所选方案':'从归档中选择 2–4 个案例')+'</h3>'+
+ '<p>固定一个参考案，核对绕组温度、设计裕量和判据覆盖。原审计报告保持不变。</p>'+
+ (p.items.length<2?'<div class="pcFlex">'+btn('view',6,false,'去自动审计')+'<button id="pcSamples" class="pcMain">载入四案示例</button></div><p>示例需要先在自动审计中确认归档。</p>':'')+'</section>';
+}
+function pcView(){
+ const p=pcState;
+ return '<div class="pc41"><div class="pcHead"><h2>'+wfIcon('layers')+'方案对比</h2><div class="pcFlex">'+
+ '<button id="pcReceipt">打开回执</button><input hidden id="pcFile" type="file" accept=".json">'+
+ '<button id="pcExport" '+(p.result&&!p.waiting?'':'disabled')+'>导出对比 JSON</button></div></div>'+
+ '<div class="pcLayout">'+pcLibrary()+'<div class="pcBody">'+pcSelected()+pcSettings()+
+ '<div id="pcOutput" class="pcPanel">'+(p.result?pcMatrix(p.result):pcBlank())+'</div></div></div>'+
+ '<dialog id="pcDialog" aria-labelledby="pcTitle"></dialog></div>';
+}
+function pcNum(v){
+ if(!Number.isFinite(v))return '—';
+ return String(Number(v.toPrecision(9)));
+}
+function pcIssues(c){
+ return [...new Set([...(c.anomalies||[]).map(pcLabel),...(c.checks||[]).flatMap(t=>
+  t.reason&&t.status!=='NOT_APPLICABLE'&&t.status!=='EXECUTED'?[String(t.check||t.check_id||'').split('_')[0]+' · '+pcLabel(t.reason)]:[])])];
+}
+function pcEvents(c){
+ const seen=new Set();
+ for(const e of c.events||[]){
+  if(e.code==='basis_weakened'&&e.after==='not_used')continue;
+  const key=(e.check_id||'').split('_')[0];
+  if(e.node&&c.events.some(x=>!x.node&&x.code===e.code&&x.check_id===e.check_id))continue;
+  seen.add([key,e.node||e.field,pcLabel(e.code),e.finding_code&&pcLabel(e.finding_code)].filter(Boolean).join(' · '));
+ }
+ return [...seen].map(x=>'<div>'+esc(x)+'</div>').join('');
+}
+function pcMetric(c,k,i,span){
+ const m=c.metrics[k],v=m?.value,d=c.deltas[k];
+ const delta=i&&Number.isFinite(d)?'<button class="pcDelta" data-pc-delta="'+i+':'+k+'" title="核对两侧原值与来源">'+
+  (d>0?'+':'')+esc(pcNum(d))+'</button>':'';
+ if(!Number.isFinite(v))return '—'+pcSmall(pcReasons(m?.reason?[m.reason]:[])||'未生成');
+ return '<div class="'+(k==='margin_K'&&v<0?'pcRisk':'')+'"><span class="pcFigure" title="'+esc(v)+'">'+esc(pcNum(v))+'</span>'+delta+
+ (k==='margin_K'&&v<0?pcSmall('复算超限 · 负裕量'):'')+
+ (k==='margin_K'&&span>0?'<div class="pcMeter"><i style="width:'+Math.min(100,Math.max(v,0)*100/span)+'%"></i></div>':'')+'</div>';
+}
+function pcMatrix(data){
+ const p=pcState,rows=data.cases;
+ const span=rows.slice(1).every(c=>c.comparability.status==='comparable')?Math.max(0,...rows.map(c=>c.metrics.margin_K?.value||0)):0;
+ const blocked=rows.slice(1).filter(c=>c.comparability.status!=='comparable');
+ const hidden=i=>i>0&&i!==p.mobile?'pcHidden':'';
+ const row=(name,content,cls='')=>'<tr class="'+cls+'"><th scope="row">'+name+'</th>'+rows.map((c,i)=>'<td class="'+hidden(i)+'">'+content(c,i)+'</td>').join('')+'</tr>';
+ const header=rows.map((c,i)=>'<th scope="col" class="'+hidden(i)+'"><div class="pcBar">'+
+ (i?'<button class="pcLink" data-pc-base="'+i+'">设为参考</button>':'<span class="pcFlag">'+wfIcon('layers')+'参考案</span>')+
+ '<button class="pcLink" data-pc-report="'+i+'">报告 ↗</button></div><b>'+esc(c.case_id)+'</b>'+
+ pcSmall(c.design_id+' / '+c.design_version)+pcSmall(c.point_id+' · '+c.ref.run_id.slice(0,8)+' #'+c.sequence)+'</th>').join('');
+ const reason=pcReasons([...(data.context.reasons||[]),...(data.scoring.reasons||[])]);
+ return '<section class="pcPane"><div class="pcBar pcTableTitle"><h3>热审对照 · '+rows.length+' 案</h3><span class="pcTip">差值 = 当前案 − 参考案，点击差值核对原值</span>'+
+ (rows.length>2?'<select class="pcMobile" aria-label="窄屏对照方案" id="pcSwitch">'+rows.slice(1).map((c,i)=>'<option value="'+(i+1)+'" '+(i+1===p.mobile?'selected':'')+'>'+esc(c.case_id+' / '+c.design_version+' · '+c.ref.run_id.slice(0,8)+' #'+c.sequence)+'</option>').join('')+'</select>':'')+'</div>'+
+ (reason||blocked.length?'<div class="pcHint">'+esc(reason||(blocked.length+' 案对比受限，请核对各列原因。'))+'</div>':'')+
+ '<div class="pcScroll" tabindex="0" role="region" aria-label="方案数据"><table style="--n:'+rows.length+'"><thead><tr><th scope="col">核对项'+pcSmall('单位见首列')+'</th>'+header+'</tr></thead><tbody>'+
+ row('工程判定',c=>pcBadge(c.engineering_status)+(c.failure?pcSmall(alLabel(c.failure.code)):'')+
+  (c.metrics.margin_K?.value<0?'<small class="bad">存在负裕量</small>':''))+
+ row('比较条件',(c,i)=>'<span class="'+(c.comparability.status==='incomparable'?'pcWarn':'')+'">'+
+  (i===0?'参考案':c.comparability.status==='comparable'?(Number.isFinite(c.metrics.margin_K.value)?'可比':'仅可比有效项'):'不可比')+'</span>'+pcSmall(pcReasons(c.comparability.reasons)))+
+ (data.scoring.status!=='not_requested'?row('按权重计分',c=>c.score.status==='scored'?'<span class="pcScore">'+esc(pcNum(c.score.total))+'</span>'+
+  c.score.contributions.map(x=>pcSmall(pcMeasures[x.metric]?.[0]+' '+pcNum(x.standard_score)+' × '+pcNum(x.weight)+' = '+pcNum(x.contribution))).join(''):
+  '<span class="pcWarn">暂停</span>'+pcSmall([...new Set(c.score.reasons.map(r=>pcLabel(r.code)))].join('；'))):'')+
+ row('必审完整执行',c=>'<b>'+esc(c.required_executed)+' / '+esc(c.required_total)+'</b>'+
+ pcSmall('全部判据 · 部分 '+c.coverage.partial+' · 未执行 '+c.coverage.not_executed+' · 不适用 '+c.coverage.not_applicable))+
+ Object.keys(pcMeasures).map(k=>row(pcMeasures[k][0]+pcSmall(pcMeasures[k][1]),(c,i)=>pcMetric(c,k,i,span),k==='margin_K'?'pcHighlight':'')).join('')+
+ row('温度口径',c=>esc(pcLabel(c.temperature_type||'unknown'))+pcSmall('申报来源 · '+(c.reported_method?pcLabel(c.reported_method):'未核实')))+
+ row('异常与未审',c=>esc(pcIssues(c).join('；')||'见判据明细'))+
+ row('相对参考案',(c,i)=>!i?'—':pcEvents(c)||
+ (c.comparability.status==='comparable'?'无变化事件':'—'))+
+ row('取值依据',c=>{
+  const missing=[...new Set((c.input_basis||[]).filter(b=>b.source==='default').map(b=>b.field))];
+  const risk=(c.risks||[]).filter(r=>r.code!=='negative_margin');
+  return (risk.length?'<span class="pcWarn">'+esc(pcReasons(risk))+'</span>':'')+(missing.length?'<span class="pcWarn">默认 '+esc(missing.join('、'))+'</span>':risk.length?'':c.evidence?.complete?'已记录':'待补证据');
+ })+
+ row('来源与证据',(c,i)=>'<button class="pcLink" data-pc-trace="'+i+'">查看明细</button>')+
+ '</tbody></table></div><div class="pcBottom pcTip">上限裕量 = 绕组温度上限 − 复算温度。工程判定沿用原报告，评分只按所填规则计算。</div></section>';
+}
+
+function pcModal(title,html){
+ const box=$('#pcDialog');
+ box.innerHTML='<header class="pcBar"><h3 id="pcTitle">'+esc(title)+'</h3><button type="button">关闭</button></header>'+html;
+ box.querySelector('button').onclick=()=>box.close();
+ box.showModal();
+}
+function pcCheckSummary(c){
+ const checks=c.checks.map(row=>{
+  const nodes=Object.entries(row.nodes||{}).filter(([,r])=>r.required||r.declared).map(([name,r])=>
+   name+' '+pcLabel(r.status)+(r.reason&&r.status!=='EXECUTED'?' · '+pcLabel(r.reason):''));
+  const missing=row.missing_fields||[];
+  return '<p><b>'+esc(row.check.split('_')[0]+' · '+pcLabel(row.status))+'</b> '+
+   esc(row.reason?pcLabel(row.reason):'')+pcSmall(nodes.join('；'))+
+   (missing.length?pcSmall('待补 '+missing.join('、')):'')+'</p>';
+ }).join('');
+ return '<p>申报来源 · '+esc(c.reported_method?pcLabel(c.reported_method):'未核实')+pcSmall('I1 复算 · '+(c.metrics.model_C.value==null?'无有效值':c.metrics.model_C.path))+'</p>'+checks+pcSmall(pcIssues(c).join('；'))+
+  alDetail('判据、来源与变化记录',alJSON({判据:c.checks,未审及异常:c.issues,证据:c.evidence,取值依据:c.input_basis,指标:c.metrics,变化:c.events,计分:c.score}));
+}
+function pcTrace(i,key){
+ const data=pcState.result;
+ if(!data)return;
+ const cases=key?[data.cases[0],data.cases[i]]:[data.cases[i]];
+ const title=key?pcMeasures[key].join(' / ')+' · 原值核对':'来源、执行与未审原因';
+ const detail=cases.map((c,n)=>{
+  const m=key?c.metrics[key]:null;
+  return '<section><h4>'+esc((key&&n===0?'参考 · ':'')+c.case_id+' / '+c.design_version)+'</h4>'+
+   '<p>'+esc(c.design_id+' · '+c.point_id+' · #'+c.sequence)+'</p>'+
+   (m?'<div class="pcFigure">'+esc(m.value??'—')+' '+esc(m.unit)+'</div>'+
+    (key==='margin_K'?'<p>上限 '+esc(c.metrics.limit_C.value)+' °C − 复算 '+esc(c.metrics.model_C.value)+' °C</p>':'')+
+    (n===1?'<p>相对参考案 '+esc(c.deltas[key])+' '+esc(m.unit)+'</p>':'')+
+    alJSON(m):pcCheckSummary(c))+
+    alDetail('归档引用',alJSON(c.ref))+'</section>';
+ }).join('');
+ pcModal(title,'<div class="pcSources">'+detail+'</div>');
+}
+function pcPayload(){
+ const p=pcState,f=p.fields;
+ const num=id=>{
+  const text=(f[id]||'').trim();
+  if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)||!Number.isFinite(Number(text)))return null;
+  const value=Number(text);
+  if(value===0&&/[1-9]/.test(text.split(/e/i,1)[0]))return null;
+  return value;
+ };
+ const context=p.checked.confirmed?{speed_rpm:num('speed_rpm'),torque_Nm:num('torque_Nm'),cooling:(f.cooling||'').trim(),evidence:(f.evidence||'').trim(),steady:true}:null;
+ const rules=pcRules.filter(k=>p.checked[k]).map(k=>({metric:k,direction:f[k+'_direction']||'',
+  low:num(k+'_low'),high:num(k+'_high'),weight:num(k+'_weight')}));
+ return {action:'compare_designs',items:p.items.map(x=>({ref:x.r.ref,sequence:x.c.sequence})),
+  context,scoring:rules.length?{version:(f.version||'').trim(),rules}:null};
+}
+// 选案和编辑都令旧响应失效。所有异步入口共用同一个序号。
+function pcLeave(){
+ const p=pcState;
+ p.request++;
+ if(p.waiting){p.notice='已停止等待旧请求。';p.waiting=false}
+}
+function pcRefresh(){
+ if(view!==8)return;
+ const top=$('#pcList')?.scrollTop||0;
+ render();$('#pcList').scrollTop=top;
+}
+function pcInvalidate(scope){
+ pcLeave();
+ const p=pcState;
+ p.result=null;p.error=false;
+ p.notice='设置已变化，请重新核对。';
+ if(scope){
+  p.checked.confirmed=false;
+  const tick=$('[data-pcc="confirmed"]');if(tick)tick.checked=false;
+ }
+ $('#pcScope').textContent=p.checked.confirmed?'声明待校验':'未确认共同工况';
+ $('#pcPolicy').textContent=pcRules.some(k=>p.checked[k])?'规则待校验':'可选';
+ $('#pcOutput').innerHTML=pcBlank();
+ $('#pcNotice').textContent=p.notice;$('#pcNotice').classList.remove('bad');
+ $('#pcExport').disabled=true;$('#pcRun').disabled=p.items.length<2;
+}
+async function pcCompare(){
+ const p=pcState;
+ if(p.items.length<2||view!==8)return;
+ const id=++p.request;
+ p.waiting=true;p.result=null;p.error=false;p.notice='正在重新核对本机归档…';
+ const payload=pcPayload();
+ pcRefresh();
+ try{
+  const {comparison:d}=await alPost(payload);
+  if(p.request!==id||view!==8)return;
+  if(!Array.isArray(d?.cases)||d.cases.length!==payload.items.length||d.cases.some((c,i)=>{
+   const item=payload.items[i];
+   return c.ref?.run_id!==item.ref.run_id||c.ref.sha256!==item.ref.sha256||c.sequence!==item.sequence;
+  }))alFail('对比响应与所选归档不符，请重新打开回执。');
+  p.result=d;
+  const pairs=d.cases.slice(1).filter(c=>c.comparability.status==='comparable').length;
+  p.notice=d.context.status==='missing'?'已列原值。确认共同工况后再计算差值。':
+   d.context.status==='invalid'?'请核对工况信息和证据编号。':pairs+' / '+(p.items.length-1)+' 个方案与参考案口径一致，仅对有效值求差。';
+  p.showContext=d.context.status!=='confirmed';p.showScore=d.scoring.status==='invalid';
+  if(d.scoring.status==='invalid')p.notice+=' 评分设置有误，暂不计分。';
+ }catch(e){
+  if(p.request!==id)return;
+  p.error=true;p.notice=e.display||'无法读取对比结果，请核对归档和本机服务。';
+ }finally{if(p.request===id){p.waiting=false;pcRefresh()}}
+}
+function pcPick(items,keepScope=false){
+ const p=pcState;
+ pcLeave();p.items=items;p.mobile=1;p.result=null;p.error=false;
+ if(!keepScope)p.checked.confirmed=false;
+ if(p.items.length>=2){pcCompare();return}
+ p.notice=p.items.length?'已固定参考案，再选择一个方案。':'选择方案后，第一项固定为参考案。';
+ pcRefresh();
+}
+async function pcAsync(task){
+ const p=pcState,id=++p.request;
+ p.waiting=true;p.error=false;p.notice='正在读取本机归档…';pcRefresh();
+ try{
+  const apply=await task();
+  if(view===8&&id===p.request)apply();
+ }catch(e){
+  if(id===p.request){p.result=null;p.error=true;p.notice=e.display||'读取归档失败，请核对回执。'}
+ }finally{if(id===p.request){p.waiting=false;pcRefresh()}}
+}
+function pcReport(i){
+ const item=pcState.items[i],previous=pcState.result;
+ if(!item||!previous)return;
+ pcState.result=null;
+ pcAsync(async()=>{
+  const r=await alPost({action:'report',ref:item.r.ref,sequence:item.c.sequence});
+  const c=normalize(r.report);
+  if(c.case_id!==item.c.case_id)alFail('档案与所选案例不符。');
+  return ()=>{
+   ++loadId;bundle=null;batchFailures=[];statusFilter='all';view=0;alInvalidate();
+   selectReport([c],alName(item.r));window.scrollTo(0,0);pcState.result=previous;pcState.notice='返回后可继续对比原选择。';
+  };
+ });
+}
+function pcBind(){
+ const p=pcState,root=$('.pc41');
+ const catalog=()=>{$('#pcList').innerHTML=pcCatalog()};
+ $('#pcFind').oninput=e=>{p.find=e.target.value;catalog()};
+ $('#pcPoint').onchange=e=>{p.point=e.target.value;catalog()};
+ $('#pcStatus').onchange=e=>{p.status=e.target.value;catalog()};
+ $('#pcReset').onclick=()=>{p.find=p.point=p.status='';pcPick([])};
+ $('#pcContext').ontoggle=e=>{if(e.target.isConnected)p.showContext=e.target.open};
+ $('#pcScales').ontoggle=e=>{if(e.target.isConnected)p.showScore=e.target.open};
+ $('#pcRun').onclick=pcCompare;
+ $('#pcReceipt').onclick=()=>$('#pcFile').click();
+ $('#pcFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  pcAsync(async()=>{
+   const {run}=await alPost({action:'open',ref:await alReceiptRef(file)});
+   return ()=>{p.runs=[run,...p.runs.filter(r=>r.ref.run_id!==run.ref.run_id)];p.find=p.status=p.point='';p.notice='已打开 '+alName(run)+'，请在归档列表选案。'};
+  });
+ };
+ $('#pcExport').onclick=()=>{
+  if(!p.result||p.waiting)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(p.result,null,2)],{type:'application/json'}));
+  a.download='MDCA-compare-'+p.result.cases[0].ref.run_id.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+ root.oninput=e=>{
+  const input=e.target,k=input.dataset.pcf;
+  if(!k)return;
+  p.fields[k]=input.value;
+  pcInvalidate(['speed_rpm','torque_Nm','cooling','evidence'].includes(k));
+ };
+ root.onchange=e=>{
+  const t=e.target,d=t.dataset;
+  if(d.pcf&&p.fields[d.pcf]!==t.value){root.oninput(e);return}
+  if(d.pcItem){
+   const ref=pcChoices().find(x=>x.key===d.pcItem);
+   if(!ref||ref.c.archive_status!=='archived')return;
+   const others=p.items.filter(x=>x.key!==d.pcItem);
+   if(t.checked&&others.length>=4){t.checked=false;return}
+   pcPick(t.checked?[...others,ref]:others);
+  }else if(d.pcc){p.checked[d.pcc]=t.checked;pcInvalidate(false)}
+  else if(t.id==='pcSwitch'){
+   p.mobile=Number(t.value);
+   $('#pcOutput').innerHTML=pcMatrix(p.result);$('#pcSwitch')?.focus({preventScroll:true});
+  }
+ };
+ root.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const d=b.dataset;
+  if(b.id==='pcSamples')pcLoadSamples();
+  if(d.pcRemove!=null)pcPick(p.items.filter((x,i)=>i!==Number(d.pcRemove)));
+  if(d.pcBase!=null){
+   const i=Number(d.pcBase);pcPick([p.items[i],...p.items.filter((x,j)=>j!==i)],true);
+  }
+  if(d.pcDelta){const [i,k]=d.pcDelta.split(':');pcTrace(+i,k)}
+  if(d.pcTrace!=null)pcTrace(+d.pcTrace);
+  if(d.pcReport!=null)pcReport(+d.pcReport);
+ };
+}
+
 function render(){
  $('.localmark').textContent=mcLocal?(view===6?'本机归档':'本机服务'):'离线只读';
  document.body.classList.toggle('wlocal',mcLocal);
  $('#tabs').innerHTML=mcLocal?wfNav():[0,1,2,3,4,5].map(i=>btn('view',i,i===view,tabLabels[i])).join('');
- $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor,loopView,drView][view]();
- if(view===5)mcBind();if(view===6)loopBind();if(view===7)drBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
+ $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor,loopView,drView,pcView][view]();
+ if(view===5)mcBind();if(view===6)loopBind();if(view===7)drBind();if(view===8)pcBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
 }
 function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
 document.addEventListener('click',e=>{
@@ -6087,7 +6590,8 @@ document.addEventListener('click',e=>{
  if(k==='part'){pickPart(v);return refocus(k,v)}
  if(k==='issue'){issueSel=issueSel===+v?null:+v;overviewContent();return refocus(k,v)}
  if(k==='view'){
-  if(dr.busy||+v===7&&(al.busy||mcBusy||mrBusy))return;
+  if(dr.busy||(+v===7||+v===8)&&(al.busy||mcBusy||mrBusy))return;
+  if(view===8&&+v!==8)pcLeave();
   if(view===6&&+v===0&&al.current?.cases.length===1&&al.current.cases[0].archive_status==='archived'){
    if(!al.busy)alTask(()=>alReport(al.current.cases[0].sequence));
    return;
