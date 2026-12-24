@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +16,7 @@ from time import monotonic
 from urllib.parse import unquote
 import webbrowser
 
+from .audit_draft import compile_draft, parse_paste, read_request
 from .audit_loop import AuditLoopError, MAX_REQUEST as MAX_AUDIT_REQUEST, MAX_RESPONSE as MAX_AUDIT_RESPONSE, audit_loop
 from .model_sessions import ModelSession, SessionError, SessionStore
 from .motorcad import MotReadError, parse_mot
@@ -27,6 +29,7 @@ PREVIEW_ROUTE = "/api/motorcad/preview"
 SESSION_ROUTE = "/api/motorcad/session"
 RESULTS_ROUTE = "/api/motorcad/results"
 AUDIT_LOOP_ROUTE = "/api/audit-loop"
+AUDIT_DRAFT_ROUTE = "/api/audit-draft"
 AUDIT_ROOT = Path(__file__).resolve().parents[1] / "out" / "audit-runs"
 MAX_RESULT_BYTES = 2 * 1024 * 1024
 MAX_RESULT_LINES = 10_000
@@ -255,7 +258,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request(require_origin=True):
             return
-        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE, RESULTS_ROUTE, AUDIT_LOOP_ROUTE):
+        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE, RESULTS_ROUTE, AUDIT_LOOP_ROUTE, AUDIT_DRAFT_ROUTE):
             self._error(HTTPStatus.NOT_FOUND, "route_not_found")
             return
         if self.headers.get_all("X-MDCA-Request", []) != ["preview-v1"]:
@@ -268,6 +271,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self._upload_results()
             elif self.path == AUDIT_LOOP_ROUTE:
                 self._audit_action()
+            elif self.path == AUDIT_DRAFT_ROUTE:
+                self._draft_action()
             else:
                 self._session_action()
         except SessionError as error:
@@ -335,6 +340,54 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_response_too_large")
                 return
             body.extend(encoded)
+        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
+
+    def _draft_action(self):
+        data = self._read_body("application/json", MAX_AUDIT_REQUEST, "json_required", "audit_request_too_large")
+        if data is None:
+            return
+        try:
+            request = read_request(data)
+            if "model_sha256" in request:
+                token = self._session_token()
+                revision = self._revision(required=True)
+                if request["action"] == "run":
+                    # 锁顺序固定为 audit_lock、会话锁。
+                    snapshot = self.server.sessions.current_for_audit(token, revision)
+                else:
+                    snapshot = nullcontext(self.server.sessions.get(token, revision))
+            else:
+                if self.headers.get_all("X-MDCA-Session") or self.headers.get_all("If-Match"):
+                    raise AuditLoopError(HTTPStatus.BAD_REQUEST, "unexpected_model_binding")
+                snapshot = nullcontext()
+            if request["action"] == "paste":
+                result = parse_paste(request["text"])
+            elif request["action"] == "preview":
+                with snapshot as session:
+                    result = compile_draft(request, session)
+            else:
+                with self.server.audit_lock, snapshot as session:
+                    draft = compile_draft(request, session)
+                    if not draft["ready"]:
+                        raise AuditLoopError(HTTPStatus.CONFLICT, "draft_not_ready")
+                    if draft["sha256"] != request["sha256"]:
+                        raise AuditLoopError(HTTPStatus.CONFLICT, "draft_hash_mismatch")
+                    formal = {key: request[key] for key in ("design_id", "version", "point_id")}
+                    formal.update(action="run", confirmed=True,
+                                  cases=[{"text": draft["text"], "sha256": draft["sha256"]}])
+                    result = audit_loop(self.server.audit_root, json.dumps(formal).encode("utf-8"))
+            body = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            if len(body) > MAX_AUDIT_RESPONSE:
+                self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "audit_response_too_large")
+                return
+        except SessionError:
+            raise
+        except AuditLoopError as error:
+            self._error(error.status, error.code)
+            return
+        except Exception:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_draft_failed")
+            return
         self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
 
     def _audit_action(self):

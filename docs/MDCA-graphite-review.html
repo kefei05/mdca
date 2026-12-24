@@ -377,6 +377,295 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 @media(max-width:920px){.alwrap{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.alcard{padding:14px}.alstat{grid-template-columns:repeat(2,1fr)}.alhead{gap:6px}.tabs button[data-v="6"]{grid-column:1/-1}}
 .alcard input[aria-invalid=true]{border-color:var(--red);background:#fff5f6}
+/* 热审 取值依据与两轮变化 */
+.basis37{--bf:#edf4fc;--bc:#24518b;--bl:#cedff3;color:var(--ink);font-size:13px;overflow-wrap:anywhere}
+.basis37.review{--bf:#fff6e6;--bc:#84420b;--bl:#efce99}
+.basis37.unknown{--bf:#f3f6f9;--bc:#4c617b;--bl:#dbe3ed}
+details.basis37,.alcard details.basis37,.basis37.change{background:var(--bf);border:1px solid var(--bl);padding:0;border-radius:7px;margin:9px 0 0;min-width:0}
+.basis37 summary,.alcard .basis37 summary{display:list-item;text-align:left;color:var(--bc);font-size:13px;font-weight:600;padding:8px 12px;cursor:pointer;line-height:1.55}
+.basis37 summary::marker{font-size:11px}
+.basis37 .bvgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;padding:10px 12px;border-top:1px solid var(--bl);background:#fff}
+.basis37 .bvgrid:last-child{border-radius:0 0 7px 7px}
+.basis37 .bvgrid small,.basis37 .bvgrid code{font-size:12px;display:block;color:var(--mute);margin:0 0 3px;line-height:1.5}
+.basis37 .bvgrid code{margin:3px 0 0;white-space:normal;padding:0;background:none}
+.basis37 .bvgrid strong{font-weight:600;font-variant-numeric:tabular-nums}
+.basis37 .bvgrid .bvsource{color:var(--bc)}
+.basis37.change,.basis37.prefill{padding:10px 12px;color:var(--bc);background:var(--bf)}
+.basis37.change>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:5px}
+.basis37.change>div b{font-family:var(--mono);min-width:4em}
+.basis37.prefill{border-left:3px solid var(--bl);margin:10px 0;border-radius:4px;line-height:1.6}
+.basis37.prefill span{display:block}
+.basis37 .bvnote{padding:0 12px 8px;color:var(--bc)}
+@media(max-width:660px){.basis37 .bvgrid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:15px}}
+/* 单案编制。字段与依据并列，状态区跟随滚动。 */
+.d38{font-size:14px;overflow-wrap:anywhere}
+.d38 h3,.d38 p,.d38 h4{margin:0}
+.d38 p,.d38 small{color:var(--mute);font-size:13px;line-height:1.55}
+.d38 code{font:12px/1.45 var(--mono);color:var(--mute);white-space:normal}
+.d38 .dbar,.d38 .dtitle{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.d38 .dtitle{justify-content:space-between;gap:10px;margin-bottom:12px}
+.d38 .dtitle h2{font-size:21px;letter-spacing:-.02em;margin:0}
+.d38 .dcard{background:white;border:1px solid var(--line);border-radius:9px;padding:16px;min-width:0}
+.d38 .dids{display:grid;grid-template-columns:1fr 1fr .82fr 1fr 1fr;gap:12px}
+.d38 .dids label{display:grid;gap:5px;font-weight:550;font-size:13px}
+.d38 .dids label,.d38 .dids input,.d38 .dids select{min-width:0;width:100%}
+.d38 .dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(273px,.39fr);gap:14px;align-items:start;margin-top:14px}
+.d38 .dmain,.d38 .drail{display:grid;gap:12px;min-width:0}
+.d38 .drail{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;scrollbar-width:thin}
+.d38 h3{font-size:16px;letter-spacing:.01em}
+.d38 h3 span{display:inline-block;font:600 13px var(--mono);color:var(--accent);margin-right:8px}
+.d38 .dgroup>p{margin:4px 0 12px}
+.d38 .dline{display:grid;grid-template-columns:1.12fr 1.1fr 1.25fr 1.1fr 1.55fr;gap:7px;align-items:center;padding:10px 0;border-top:1px solid #e3eaf3;font-size:13px;min-width:0}
+.d38 .dhead{padding:6px 0;background:#f5f8fc;border-top:0;color:#52637e;font-size:12px;font-weight:600}
+.d38 .dline:last-child{padding-bottom:0}
+.d38 .dline b{font-weight:600}
+.d38 .dline>*{min-width:0}
+.d38 .dline code{display:block}
+.d38 .dline input,.d38 .dline select,.d38 .dids input,.d38 .dids select{font:inherit;font-weight:400;padding:6px 7px;min-height:34px;width:100%;border-color:#c8d5e5}
+.d38 .dnum{display:flex;align-items:center;border-radius:5px;border:1px solid #c8d5e5;overflow:hidden;background:white}
+.d38 .dnum input{border:0;min-height:32px;font-variant-numeric:tabular-nums}
+.d38 .dnum input:focus-visible{outline:none}
+.d38 .dnum:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.d38 .dnum span{font-size:12px;color:#445773;padding-right:7px;white-space:nowrap}
+.d38 .dnum.locked,.d38 .dnum.locked input{background:#f4f7fc;color:#24466f}
+.d38 .dspan{grid-column:4/-1}
+.d38 .dproof{grid-column:2/-1;line-height:1.6;font-size:12px;color:#3f567c}
+.d38 .dproof code{display:inline}
+.d38 .dgap{border-left:3px solid #dc912d;padding-left:8px}
+.d38 .derror,.d38 .derror code{color:var(--red)}
+.d38 .dnotice{background:#edf4ff;color:#244e89;border-radius:6px;padding:10px 13px;margin:10px 0}
+.d38 .dnotice:empty{display:none}
+.d38 .dnotice.bad{color:#982132;background:#fff0ef}
+.d38 .drail h3{margin-bottom:8px}
+.d38 .drail progress{width:100%;height:8px;accent-color:var(--accent);margin:9px 0;display:block}
+.d38 .drail .dcount{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.d38 .dcount strong{font-variant-numeric:tabular-nums;font-size:20px}
+.d38 .drail button.full{width:100%;font-weight:600;margin:10px 0 5px}
+.d38 .drail button.djump{color:var(--accent);font-size:12px;padding:3px 7px;min-height:26px;background:#f7faff}
+.d38 .drail .dhelp{margin-top:9px;padding-top:10px;border-top:1px solid var(--line)}
+.d38 .dlist{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;max-height:195px;overflow:auto}
+.d38 .drail .dwarn{background:#fff5e4;color:#874409;padding:9px;border-radius:5px;margin:9px 0 0}
+.d38 .dpreview{padding:12px 0 0}
+.d38 .dpreview pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 var(--mono);background:#f4f7fb;padding:10px;max-height:245px;overflow:auto}
+.d38 .dpreview summary{cursor:pointer;color:var(--accent)}
+.d38 .drail input[type=checkbox]{flex:0 0 auto}
+.d38 .dguide{padding-top:8px}
+.d38 .dguide summary{cursor:pointer;color:var(--accent);font-size:13px}
+.d38 .dguide p{margin-top:6px}
+.d38 .dline [aria-invalid=true]{border-color:#bd4e35}
+.d38 .dcsv{display:grid;gap:6px;margin-top:8px}
+.d38 .dcsv div{padding:7px 9px;background:#f2f6fc;border-radius:5px;font-size:12px}
+.d38 button{font-size:13px}
+.d38 [inert]{opacity:.72}
+@media(max-width:1110px){.d38 .dgrid{grid-template-columns:minmax(0,1fr)}.d38 .drail{position:static;max-height:none;overflow:visible;grid-template-columns:repeat(2,minmax(0,1fr))}.d38 .drail .dstatus{order:-1}}
+@media(max-width:760px){
+ .d38 .dids,.d38 .dline{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .d38 .dids label:last-child,.d38 .dspan,.d38 .dproof,.d38 .dline>div:first-child{grid-column:1/-1}
+ .d38 .drail{grid-template-columns:minmax(0,1fr)}.d38 .dline code{display:inline;margin-left:7px}
+ .d38 .dline{gap:8px;padding:14px 0}.d38 .dhead{display:none}
+ .d38 .dcard{padding:13px}.d38 .dtitle h2{font-size:19px}
+}
+@media(max-width:560px){.tabs button[data-v="7"]{grid-column:1/3}.tabs button[data-v="6"]{grid-column:3/4}}
+/* P3.9 本地工作台。离线报告沿用原布局。 */
+.wicon{width:17px;height:17px;flex:none;vertical-align:middle}
+body.wlocal{background:#edf1f6;color:#17273f}
+.wlocal .shell{max-width:1690px;padding-inline:22px}
+.wlocal .top{display:flex;align-items:center;gap:34px;padding:0 22px;margin:0 -22px 14px;background:#132d4c;color:white;min-height:54px;box-shadow:0 1px 4px #18315226;position:relative;z-index:6}
+.wlocal .hero,.wlocal .intro{display:flex;align-items:center;gap:12px;flex:none}
+.wlocal .hero{margin:0}
+.wlocal .intro .mark{display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:white;letter-spacing:.035em;padding:0;font:750 19px system-ui}
+.wlocal .intro .mark:before{content:"";width:20px;height:20px;border-radius:50%;background:radial-gradient(circle,#132d4c 19%,#fff 20% 35%,#132d4c 36% 46%,transparent 47%),repeating-conic-gradient(#d9ecff 0 20deg,#5684b4 20deg 30deg);border:1px solid #b7d9fd;box-shadow:0 0 0 2px #ffffff1a}
+.wlocal .intro h1{font-size:14px;font-weight:500;letter-spacing:.03em;color:#cbdaeb;padding-left:12px;border-left:1px solid #ffffff45;line-height:1.1}
+.wlocal .localmark{position:absolute;right:23px;top:17px;color:#d3e3f6;font-size:12px;line-height:20px}
+.wlocal .localmark:before{width:6px;height:6px;background:#54d7aa;box-shadow:0 0 0 3px #2c605f}
+.wlocal .tabs{display:flex!important;align-items:stretch;margin:0;padding:0;gap:1px;border:0;overflow:visible;flex:1;min-width:0}
+.wlocal .tabs>button,.wlocal .wrefs>summary{display:flex;gap:7px;justify-content:center;align-items:center;flex:none;padding:0 17px;margin:0;border:0;border-radius:0;background:none;min-height:54px;font-size:14px;font-weight:500;letter-spacing:.01em;color:#d5e1f0;cursor:pointer}
+.wlocal .tabs>button:hover,.wlocal .tabs .wrefs>summary:hover{background:#1c3b5d;color:white}
+.wlocal .tabs>button[aria-pressed=true],.wlocal .wrefs>summary.active{color:white;background:#254d7a;box-shadow:inset 0 -3px #64bbff;font-weight:640}
+.wlocal .tabs :focus-visible{outline:2px solid #7fc6ff;outline-offset:-3px}
+.wlocal .wrefs{position:relative;margin:0 101px 0 auto;padding:0;border:none;background:transparent}
+.wlocal .wrefs>summary{font-size:13px;gap:6px}
+.wrefs>summary:after{content:'';width:5px;height:5px;border-bottom:1px solid;border-right:1px solid;transform:rotate(45deg) translateY(-2px)}
+.wrefs>summary::-webkit-details-marker{display:none}
+.wrefs>div{position:absolute;top:100%;right:0;z-index:7;background:white;padding:4px;border:1px solid #cdd6e3;box-shadow:0 8px 20px #1c2c4423;min-width:148px}
+.wlocal .wrefs div button{display:block;color:var(--ink);border:0;text-align:left;width:100%;padding:7px 11px}
+.wlocal .wrefs div button[aria-pressed=true]{color:var(--accent);background:#e3efff}
+.wlocal .pane{margin-top:0;padding-top:0}
+.w39{--wd:#d5deea;--wb:#205eae;--wt:#233951;--fg:#51647e;--wh:#f6f8fb}
+.w39 .wtitle,.w39 .wtitle>div,.w39 .wbar,.w39 .whdr,.wpaste header,.wpaste footer,.wpaste .wpformat,.wpaste h2{display:flex;align-items:center;gap:9px}
+.w39 .wtitle{justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.w39 .wtitle h2{font-size:21px;line-height:1.4;margin:0;letter-spacing:.01em}
+.w39 #wfStage{display:flex;gap:6px}
+.w39 .wbadge,.w39 .wsample{padding:2px 7px;font-size:12px;border-radius:4px;color:#475c79;background:#e1e7f0;line-height:1.55}
+.w39 .wsample{color:#794815;background:#ffedcd}
+.w39 .wbar button,.w39 .dhelp button,.wpaste button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;min-height:32px;border-radius:4px;padding:5px 11px}
+.w39 #wfPaste{color:#164f95;border-color:#afc4df;font-weight:600}
+.w39 .wbar #drClear{background:none;color:var(--fg);border-color:transparent}
+.w39 .wbody{display:grid;grid-template-columns:clamp(181px,15.4%,220px) minmax(0,1fr) clamp(264px,21%,318px);gap:13px;align-items:start}
+.w39 .wleft,.w39 .wright,.w39 .wcenter{display:grid;min-width:0;gap:12px;grid-template-columns:minmax(0,1fr)}
+.w39 .wleft,.w39 .wright{position:sticky;top:9px;max-height:calc(100vh - 18px);overflow:auto;scrollbar-width:thin}
+.w39 .wbox,.w39 .dcard{border:1px solid var(--wd);background:white;border-radius:6px;min-width:0;box-shadow:0 1px 2px #112d4a06;overflow:hidden}
+.w39 .wbox.drail{display:block;position:static;overflow:visible;max-height:none}
+.w39 .wbox .whdr,.w39 .dcard h3,.w39 .dstatus h3{line-height:1.4;color:#243b57;font-size:14px;font-weight:650;padding:11px 14px;border-bottom:1px solid #dee5ef;letter-spacing:0}
+.w39 .whdr .wicon{color:#416897}
+.w39 .whdr small{margin-left:auto;font-size:12px;color:#607089;font-weight:400}
+.w39 #wfTree{padding:6px}
+.w39 #wfTree button,.w39 #wfFilter{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;border:none;padding:6px 8px;text-align:left;font-size:13px;color:#263d5a}
+.w39 #wfTree button[aria-current=true]{color:#154f9b;background:#e6f0fd;font-weight:650}
+.w39 .windex{display:grid;place-items:center;border-radius:3px;background:#edf1f6;color:#516885;font:12px var(--mono);width:21px;height:21px}
+.w39 .done .windex{color:#0c7762;background:#e2f4ed}
+.w39 #wfTree small{font:12px var(--mono);margin-left:auto}
+.w39 #wfFilter{width:100%;border-top:1px solid #e1e7ee;padding:9px 16px;color:var(--wb);border-radius:0}
+.w39 .dcard{padding:0 13px 12px}
+.w39 .dcard h3{margin:0 -13px 10px}
+.w39 .wleft p,.w39 .drail p,.w39 .wexpl p,.w39 .dnotice{font-size:12px;line-height:1.65;color:#50627b}
+.w39 .dhelp{padding-top:8px}
+.w39 .dhelp button{width:100%;color:var(--wb);padding-inline:3px;background:#f7fbff;border-color:#c5d6ec}
+.w39 .wleft .djump{font-size:12px;padding:3px 6px;min-height:26px;color:var(--wb)}
+.w39 .wleft .dwarn{font-size:12px;background:#fff4df;color:#7b4613;padding:6px}
+.w39 .wleft .dcsv>div{padding:8px;background:#f4f7fb}
+.w39 .wleft .dcsv .derror{color:#a73826}
+.w39 .whelp{padding:10px 14px;font-size:13px}
+.w39 .whelp summary{cursor:pointer;color:var(--wb)}
+.w39 .whelp p{margin-top:7px}
+.w39 .dstatus{padding:0 14px 12px}
+.w39 .dstatus h3{margin:0 -14px 9px}
+.w39 .dcount strong{font:650 17px var(--mono);color:#254872}
+.w39 .drail progress{height:6px;border:0;accent-color:#296bbb;margin:6px 0 10px}
+.w39 progress::-webkit-progress-bar{background:#e6edf6;border-radius:5px}
+.w39 progress::-webkit-progress-value{border-radius:5px;background:#2773c3}
+.w39 .drail .djump{font-size:12px;border-radius:4px;text-align:left;border-color:#cfdded;color:#264f83}
+.w39 .drail button.full{margin:10px 0 4px;min-height:35px;border-radius:4px}
+.w39 .drail .mcopen{background:#135bac;border-color:#135bac}
+.w39 .dnotice{background:#edf5ff;color:#285382;margin:9px 0 0;padding:7px 9px}
+.w39 .dnotice.bad{color:#982132;background:#fff1ee}
+.w39 .dpreview,.w39 .alcheck{font-size:13px}
+.w39 .winspect .wrotor{width:100%;height:158px;display:block;margin:8px auto 0}
+.w39 .wexpl{padding:9px 13px 14px}
+.w39 .wexpl b{font-size:13px;margin-right:4px}
+.w39 .wexpl p{margin-top:4px}
+.w39 .dids{gap:10px;padding:11px 14px 14px}
+.w39 .dids label{font-size:12px;font-weight:550;color:#405573}
+.w39 .dids input,.w39 .dids select{font-size:13px;color:#192d48;border-radius:4px;min-height:33px;padding:4px 7px}
+.w39 .dids [aria-invalid=true]{border-color:#ba5c36;background:#fff8f0}
+.w39 .dline{grid-template-columns:minmax(145px,1.29fr) 1fr 1.3fr 1fr 1.32fr;gap:0;margin:0;padding:0;border-top:1px solid #e1e7ef;font-size:13px;min-height:36px}
+.w39 .dline>div:first-child{padding:6px 10px 6px 14px;display:flex;gap:6px;align-items:center;justify-content:space-between;min-height:35px;color:#263e5b}
+.w39 .dline b{font-weight:520}
+.w39 .dline code{font:12px var(--mono);color:#586f8d;display:inline}
+.w39 .dline input,.w39 .dline select,.w39 .dnum{border:1px solid transparent;border-radius:2px;font-size:13px;color:#1a314e;padding:5px 7px;min-width:0;min-height:33px;background:transparent}
+.w39 .dline>select,.w39 .dline>input,.w39 .dnum,.w39 .dspan{border-left:1px solid #e3e9f2}
+.w39 .dnum{padding:0;border-block:0}
+.w39 .dnum input{font:13px var(--mono);text-align:right}
+.w39 .dnum span{color:#5c728f;padding:0 8px 0 2px;font:12px var(--mono)}
+.w39 .dnum.locked{background:#eff4f9}
+.w39 .dspan{font-size:12px;color:#445d79}
+.w39 .dline:not(.dhead):hover{background:#f5f9fe}
+.w39 .dline.wselected,.w39 .dline:focus-within{background:#ecf4ff;box-shadow:inset 3px 0 #2877c6}
+.w39 .dline input:focus,.w39 .dline select:focus{outline:none;border-color:#2469bf;background:white;box-shadow:inset 0 0 0 .5px #2469bf}
+.w39 .dline .dnum:focus-within{outline:0}
+.w39 .dline.wmissing>div:first-child code{color:#985111}
+.w39 .dline.dgap{box-shadow:inset 3px 0 #dc8038}
+.w39 .dproof{padding:4px 9px 6px}
+.w39 .wgroup h3{display:flex;align-items:center;gap:13px;min-height:34px;font-size:13px;color:#25466c;padding:6px 14px;background:#f0f5fb;border-top:1px solid #d3deea}
+.w39 .wgroup h3 small{font-size:12px;font-weight:400;color:#5b6f89}
+.w39 .dhead{background:white;border:none;color:#40526c;font-weight:600;font-size:12px}
+.w39 .dhead span{padding:9px 11px}
+.w39 .dhead span:first-child{padding-left:14px}
+.w39 .wfoot{display:flex;gap:15px;font-size:12px;color:#586980;flex-wrap:wrap}
+.w39 #wfEmpty{padding:20px;text-align:center;font-size:13px}
+.w39 [hidden],.wpaste [hidden]{display:none!important}
+.w39 .wbody[inert]{opacity:.65}
+dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-radius:8px;padding:0;width:min(800px,96vw);max-width:96vw;max-height:92vh;box-shadow:0 18px 60px #051b3845}
+.wpaste::backdrop{background:#10233c6b}
+.wpaste header,.wpaste footer{background:#f6f9fd;padding:12px 18px;justify-content:space-between;flex-wrap:wrap}
+.wpaste header{border-bottom:1px solid var(--line)}
+.wpaste footer{border-top:1px solid var(--line);position:sticky;bottom:0}
+.wpaste h2{font-size:17px;margin:0}
+.wpaste header button,.wpaste #wpExample{border:none;background:none;color:var(--accent);padding:2px 5px}
+.wpaste .wpcontent{padding:14px 18px 10px}
+.wpaste p{margin:0 0 6px;font-size:13px}
+.wpaste summary{color:var(--accent);cursor:pointer;font-size:13px}
+.wpaste .wpformat{justify-content:space-between;flex-wrap:wrap;gap:3px;margin:0 0 3px}
+.wpaste code{font:12px var(--mono);color:#455e81}
+.wpaste textarea{display:block;width:100%;min-height:108px;resize:vertical;padding:10px;font:13px/1.6 var(--mono);tab-size:12;border:1px solid #abbfd7;color:#1d3655;border-radius:4px;white-space:pre;overflow:auto;margin-bottom:8px}
+.wpaste textarea:focus{outline:2px solid #3175cb;outline-offset:-1px}
+.wpaste #wpMsg{flex:1 1 200px;color:#4a5d77;font-size:13px}
+.wpaste .wptable{overflow:auto;max-height:305px;margin-top:10px;border:1px solid #d2dde9;border-radius:5px}
+.wpaste table{border-collapse:collapse;min-width:586px;width:100%;font-size:13px;table-layout:fixed}
+.wpaste td,.wpaste th{padding:7px;text-align:left;vertical-align:middle;line-height:1.5;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.wpaste thead th{position:sticky;top:0;background:#edf3fa;z-index:1}
+.wpaste th:last-child{width:12%}.wpaste th:nth-child(4){width:27%}
+.wpaste td small{display:block;font-size:11px;color:#526884}
+.wpaste .wpissues{display:grid;gap:4px;margin-top:8px}
+.wpaste .wpissues button{color:#9b3529;background:#fff7f2;border:1px solid #f3d6be;text-align:left;justify-content:flex-start}
+.wpaste .wpover{display:flex;align-items:center;gap:7px;color:#844512;background:#fff5db;font-size:13px;padding:9px;margin-top:10px}
+.wpaste .wpblocked{color:#a7292e}.wpaste .wpreplace{color:#965609}.wpaste .wpnew{color:#087160}
+@media(max-width:1290px){
+ .wlocal .shell{padding-inline:14px}.wlocal .top{margin-inline:-14px;padding-inline:14px;gap:17px}
+ .wlocal .tabs>button{padding-inline:11px}
+ .w39 .wbody{gap:9px;grid-template-columns:176px minmax(0,1fr) 245px}
+ .w39 .dline{grid-template-columns:145px minmax(99px,1fr) 1.18fr minmax(93px,1fr) 1.26fr}
+ .w39 .dline>div:first-child{padding-inline:9px}
+ .w39 .dline select,.w39 .dline input{padding-inline:4px}
+ .w39 .dids{gap:6px;padding:9px}
+}
+@media(max-width:1149px){
+ .w39 .wbody{grid-template-columns:minmax(0,1fr) 253px}
+ .w39 .wleft{display:flex;align-items:start;gap:8px;position:static;grid-column:1/-1;flex-wrap:wrap;max-height:none;overflow:visible}
+ .w39 .wleft>.wbox:first-child,.w39 #wfTree{display:flex;align-items:center;padding:0;flex-wrap:wrap}
+ .w39 #wfTree button,.w39 #wfFilter{width:auto;gap:5px;padding:6px 8px;border:none;min-height:36px}
+ .w39 .wleft .whdr,.w39 .wleft .dcard h3,.w39 .wleft .dcard:not(.hasfile) p{display:none}
+ .w39 .wleft .dcard:not(.hasfile){padding:0}.w39 .wleft .dcard.hasfile{order:3;width:100%;padding:10px 13px}
+ .w39 .wleft .dhelp,.w39 .whelp{padding:0;border:0;margin:0}.w39 .whelp summary{padding:8px}.w39 .whelp[open]{width:100%;padding:8px}
+ .w39 .wleft .dcard:not(.hasfile) button{min-height:36px;border:0;padding:4px 12px}
+ .w39 .dcsv{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+}
+@media(max-width:1000px){
+ .wlocal .top{gap:12px}.wlocal .intro h1{display:none}
+ .wlocal .tabs>button{padding-inline:9px;font-size:13px}
+ .w39 .wbody{grid-template-columns:minmax(0,1fr)}
+ .w39 .wright{grid-template-columns:repeat(2,minmax(0,1fr));position:static;max-height:none;overflow:visible}
+ .w39 .drail.wbox{grid-template-columns:1fr}
+ .w39 .dline{grid-template-columns:minmax(159px,1.2fr) 1fr 1.2fr 1fr 1.24fr}
+}
+@media(max-width:799px){
+ .wlocal .top{display:block;padding:0;margin-bottom:11px}
+ .wlocal .hero{padding:9px 14px}.wlocal .intro h1{display:block;font-size:13px}.wlocal .intro .mark{font-size:16px}
+ .wlocal .top .localmark{top:13px;right:15px;font-size:11px;display:flex}
+ .wlocal .tabs{display:grid!important;grid-template-columns:1.16fr repeat(3,1fr) .5fr;gap:0;border-top:1px solid #ffffff22}
+ .wlocal .tabs>button,.wlocal .tabs .wrefs>summary{min-height:39px;padding:0 3px;font-size:13px;grid-column:auto}
+ .wlocal .wrefs{margin:0}.wlocal .wrefs>summary span{display:none}
+ .w39 .wgroup h3{display:block}.w39 .wgroup h3 small{display:block;margin-top:2px}
+}
+@media(max-width:760px){
+ .wlocal .shell{padding-inline:10px}.wlocal .top{margin-inline:-10px}
+ .w39 .wtitle h2{font-size:18px}.w39 .wtitle .wbar{gap:5px}.w39 .wbar button{padding:4px 8px;font-size:12px}
+ .w39 .wleft>.wbox:first-child,.w39 #wfTree{width:100%}.w39 #wfTree{display:grid;grid-template-columns:1fr 1fr}
+ .w39 #wfFilter{width:100%;border-top:1px solid var(--line);justify-content:center}
+ .w39 .wleft{gap:6px}
+ .w39 .dline{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:9px 12px}
+ .w39 .dline>div:first-child{padding:0;min-height:20px}
+ .w39 .dline>select,.w39 .dline>input,.w39 .dnum,.w39 .dspan input{border:1px solid #c8d5e5;border-radius:4px;background:white}
+ .w39 .dline .dproof{padding:0}.w39 .dline:last-child{padding-bottom:9px}.w39 .dhead{display:none}
+ .w39 .wfoot{display:none}
+ .w39 .wright{grid-template-columns:minmax(0,1fr)}
+ .w39 .dline select,.w39 .dline input{font-size:14px}
+ .w39 .dline code{margin:0}
+ .wpaste footer,.wpaste header,.wpaste .wpcontent{padding:10px}.wpaste .wpformat code{font-size:11px}.wpaste #wpMsg{flex-basis:100%}
+}
+@media(max-width:600px){
+ .wlocal .tabs>button .wicon{display:none}
+ .wlocal .tabs>button,.wlocal .tabs .wrefs>summary{font-size:12px}
+ .wlocal .intro{gap:8px}.wlocal .intro h1{padding-left:7px}
+}
+.w39 .wraw{font-size:12px;margin:6px 0;background:#f1f6fd;color:#3c5777;padding:6px 8px;overflow-wrap:anywhere;max-height:100px;overflow:auto}
+.w39 .wraw code{color:#164f95}
+.wpaste #wpTemplate{background:transparent;color:var(--accent);border:none;font-size:13px}
+.wpaste .wpformat button{white-space:nowrap}
+.wpaste .wptable td small:first-of-type{display:inline-block;margin:0 0 0 5px;white-space:nowrap}
+.wpaste .wptable td small+small{display:block}
+.w39 .wbar button{white-space:nowrap}
+@media(max-width:380px){.w39 .wbar button{font-size:12px;padding-inline:6px}}
 </style></head><body>
 <main class="shell">
 <header class="top"><div class="hero"><div class="intro"><span class="mark">MDCA</span><h1>电机数据审计</h1></div><span class="localmark">离线只读</span></div>
@@ -3722,8 +4011,8 @@ const kv=rr=>'<dl class="datas">'+rr.map(([l,r])=>'<dt>'+esc(l)+'</dt><dd>'+r+'<
 const head=(h,p)=>'<header class="section-head"><h2>'+esc(h)+'</h2>'+(p?'<p class="muted">'+p+'</p>':'')+'</header>';
 const tabLabels=['总览','预审示例','公式条件','补件示例','公式链','Motor-CAD'];
 const mcLocal=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.pathname==='/mdca/';
-if(mcLocal)tabLabels.push('自动审计');
-let view=mcLocal?5:0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
+if(mcLocal)tabLabels.push('自动审计','编制案例');
+let view=mcLocal?7:0,caseIndex=0,part=null,issueSel=0,condition=0,tKind='all',round=0,groupIndex=0;
 const isRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
 function normalize(r){
@@ -3842,10 +4131,88 @@ function thermalStrip(e){
     (Number.isFinite(u)?'<span>申报不确定度 <b>'+esc(u)+' K</b></span>':'')+'</div>';
  }).join('');
 }
+// 热审取值及其来源只读后端证据。旧报告不根据字段缺失反推当时的计算。
+const basisChecks={I1_thermal_kcl:'I1',I2_implied_resistance:'I2'};
+const basisFields={Peddy:'涡流损耗',Tref:'铜耗参考温度',alpha:'铜电阻温度系数'};
+const basisSources={explicit:'显式申报',default:'采用默认值',rejected:'输入被拒收',not_used:'未采用',unknown:'依据未知'};
+const basisReasons={effective_origin_unknown:'来源无法确定',invalid_number:'数值不合法',invalid_type:'类型不合法',thermal_nodes_unreviewed:'存在未审热节点',missing_input:'缺少申报',invalid_unit:'单位不符',dependency_rejected:'依赖被拒收',missing_fields:'缺少字段',not_executed:'未执行',no_steady_state:'无稳定解'};
+const basisNumber=(v,u)=>Number.isFinite(v)?String(v)+(typeof u==='string'&&u?' '+(u==='C'?'°C':u):''):'—';
+const basisSource=r=>typeof r?.source==='string'&&Object.hasOwn(basisSources,r.source)?basisSources[r.source]:'依据未知';
+function basisRows(items,check){
+ return Object.keys(basisFields).map(field=>{
+  const matches=Array.isArray(items)?items.filter(x=>x?.check===check&&x.field===field):[];
+  return matches.length===1?matches[0]:{field,source:'unknown'};
+ });
+}
+function basisPanel(items,full=false){
+ const panels=Object.keys(basisChecks).map(k=>basisTable(basisRows(items,k),full));
+ if(panels[0]===panels[1])return panels[0].replace('<!--check-->','I1 / I2');
+ return panels.map((html,i)=>html.replace('<!--check-->',Object.values(basisChecks)[i])).join('');
+}
+function basisTable(rows,full){
+ const defaults=rows.filter(r=>r.source==='default'),unknown=rows.filter(r=>basisSource(r)===basisSources.unknown);
+ const rejected=rows.filter(r=>r.source==='rejected');
+ const tags=[];
+ if(defaults.length)tags.push('默认取值 '+defaults.map(r=>r.field+' '+basisNumber(r.effective,r.unit)).join('、'));
+ if(rejected.length)tags.push('拒收 '+rejected.map(r=>r.field).join('、'));
+ if(unknown.length)tags.push(unknown.length===rows.length?'取值依据未知':'依据未知 '+unknown.map(r=>r.field).join('、'));
+ if(!tags.length)tags.push(rows.every(r=>r.source==='explicit')?'3 项均为显式申报':'含未采用的参数');
+ const review=defaults.length||rejected.length;
+ const title=tags.join(' / ');
+ const note=defaults.length?'请核对默认值是否适用，必要时补齐原始申报。':unknown.length?'报告未提供完整的来源记录，请回查原始输入和计算依据。':'';
+ return '<details class="basis37 '+(review?'review':unknown.length?'unknown':'')+'" '+(full&&review?'open':'')+'><summary><!--check--> · '+esc(title)+'</summary>'+
+ (note?'<div class="bvnote">'+note+'</div>':'')+rows.map(r=>{
+  const source=basisSource(r);
+  const used=['explicit','default','unknown'].includes(r.source);
+  const reason=typeof r.reason==='string'&&r.reason!=='declared_input'?r.reason:'';
+  const declared=r.source==='default'&&r.declared==null?'未申报':basisNumber(r.declared,r.declared_unit??(reason==='invalid_unit'?'原单位未知':r.unit));
+  return '<div class="bvgrid"><div><b>'+basisFields[r.field]+'</b><code>'+esc(r.path||r.field)+'</code></div>'+
+   '<div><small>申报值</small>'+esc(declared)+'</div>'+
+   '<div><small>实际采用</small><strong>'+esc(used?basisNumber(r.effective,r.unit):'—')+'</strong></div>'+
+   '<div><b class="'+(r.source==='explicit'?'':'bvsource')+'">'+esc(source)+'</b>'+(reason?'<code title="'+esc(reason)+'">'+esc(Object.hasOwn(basisReasons,reason)?basisReasons[reason]:reason)+'</code>':'')+'</div></div>';
+ }).join('')+'</details>';
+}
+function basisGaps(files){
+ const missing=files.flatMap((f,i)=>f.missing?.length?['第 '+(i+1)+' 案 · '+f.missing.join('、')]:[]);
+ return missing.length?'<div class="basis37 review prefill"><b>请核对未申报的参数</b>'+
+  missing.map(s=>'<span>'+esc(s)+'</span>').join('')+'热审可能使用默认值。实际采用情况见审计报告。</div>':'';
+}
+function basisBatch(r){
+ const defaults=r.cases.filter(c=>Array.isArray(c.input_basis)&&c.input_basis.some(x=>x?.source==='default'));
+ if(!defaults.length)return '';
+ const pass=defaults.filter(c=>c.engineering_status==='PASS').length;
+ return '<div class="basis37 review prefill"><b>'+defaults.length+' 案使用默认值</b>'+
+  (pass?'，其中 '+pass+' 案为 PASS。':'。')+'请逐案核对取值依据。</div>';
+}
+function basisComparison(entry){
+ const known=Array.isArray(entry.basis_changes);
+ const comparable=!entry.engineering_comparability||entry.engineering_comparability==='comparable';
+ const fmt=r=>{
+  const show=comparable&&(r?.source==='explicit'||r?.source==='default')&&Number.isFinite(r.effective);
+  return esc(basisSource(r)+(show?' '+basisNumber(r.effective,r.unit):''));
+ };
+ const restricted=new Set(),covered=new Set(),fields=new Set(),panels=new Map();
+ for(const [check,name] of Object.entries(basisChecks)){
+  const changes=known?entry.basis_changes.filter(x=>x?.check===check&&Object.hasOwn(basisFields,x.field)):[];
+  const weak=changes.some(x=>x.kind==='weakened');
+  const uncertain=!known||changes.some(x=>x.kind==='unknown');
+  if(weak||uncertain)restricted.add(check);
+  if(!changes.length)continue;
+  for(const x of changes)fields.add(x.field);
+  covered.add(check);
+  const title=weak?'依据减少，需复核':uncertain?'取值依据不完整':'取值依据变化';
+  const panel='<div class="basis37 change '+(restricted.has(check)?'review':'')+'"><b><!--check--> '+title+'</b>'+
+   (weak?' · 请先核实默认值是否适用。':'')+
+   changes.map(x=>'<div><b>'+esc(x.field)+'</b><span>'+fmt(x.before)+'</span> → <span>'+fmt(x.after)+'</span></div>').join('')+'</div>';
+  panels.set(panel,panels.has(panel)?panels.get(panel)+' / '+name:name);
+ }
+ return {restricted,covered,fields,html:[...panels].map(([html,name])=>html.replace('<!--check-->',name)).join('')};
+}
 function engineeringSummary(c){
  const e=c.engineering_audit,cv=e.coverage;
  const pending=e.checks.filter(x=>cv.required_unreviewed.includes(x.check)||(x.required&&x.status==='PARTIAL'));
- return verdict(e,c.case_id,c.audit?.overall_status)+thermalStrip(e)+'<nav class="jump"><a href="#checks">判据与未审原因 ↓</a><a href="#original">输入原值 ↓</a><a href="data:text/csv;base64,77u/Y2FzZV9pZCxzb3VyY2VfdHlwZSxUd19tYXhbQ10sdGVtcGVyYXR1cmVfdHlwZSxQY3VbV10sUGN1LnZlcmlmaWVkLFBmZVtXXSxQZmUudmVyaWZpZWQsVGFbQ10sVGEudmVyaWZpZWQsTl9yZWZbdHVybnNdLE5fcmVmLnZlcmlmaWVkLE5fY29pbFt0dXJuc10sTl9jb2lsLnZlcmlmaWVkLFJfcmVmW09obV0sUl9yZWYudmVyaWZpZWQsUl9waGFzZVtPaG1dLFJfcGhhc2UudmVyaWZpZWQsUl9waGFzZS53aW5kaW5nX2NvbnN0cmFpbnQNCg==" download="MDCA-预审空表.csv">下载预审空表</a></nav>'+
+ return verdict(e,c.case_id,c.audit?.overall_status)+thermalStrip(e)+
+ (e.checks.some(x=>x.check==='I1_thermal_kcl')?basisPanel(e.input_basis,true):'')+'<nav class="jump"><a href="#checks">判据与未审原因 ↓</a><a href="#original">输入原值 ↓</a><a href="data:text/csv;base64,77u/Y2FzZV9pZCxzb3VyY2VfdHlwZSxUd19tYXhbQ10sdGVtcGVyYXR1cmVfdHlwZSxQY3VbV10sUGN1LnZlcmlmaWVkLFBmZVtXXSxQZmUudmVyaWZpZWQsVGFbQ10sVGEudmVyaWZpZWQsTl9yZWZbdHVybnNdLE5fcmVmLnZlcmlmaWVkLE5fY29pbFt0dXJuc10sTl9jb2lsLnZlcmlmaWVkLFJfcmVmW09obV0sUl9yZWYudmVyaWZpZWQsUl9waGFzZVtPaG1dLFJfcGhhc2UudmVyaWZpZWQsUl9waGFzZS53aW5kaW5nX2NvbnN0cmFpbnQNCg==" download="MDCA-预审空表.csv">下载预审空表</a></nav>'+
  (pending.length||cv.required_nodes_unreviewed?.length?'<aside class="caution"><b>尚需核对</b> '+esc(cv.required_nodes_unreviewed?.join('、'))+
  pending.map(x=>'<div>'+code(x.check)+' · '+label(x.status)+' · '+reason(x)+'</div>').join('')+'</aside>':'');
 }
@@ -4008,10 +4375,10 @@ function toolbar(){
   '<option value="'+i+'" '+(i===caseIndex?'selected':'')+'>'+esc(optionLabel(c,i))+'</option>').join('')+'</select><button id="reset">返回示例</button>':
   ['同温双候选','热审通过','缺少温度','AI01 · 旧版','joint-A · 旧版'].map((t,i)=>btn('case',i,i===caseIndex,t)).join('');
  const folder='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8Z"/></svg>';
- const source=localName?'<b>本地文件</b><span>'+esc(localName)+'</span>':'<b>内置合成示例</b><span>尚未载入报告，点击“打开报告 JSON”选择本地文件。</span>';
+ const source=localName?'<b>本地文件</b><span>'+esc(localName)+'</span>':(mcLocal&&al.current?'<b>内置合成示例</b><span>要看本轮结果，请在自动审计中选择相应案例。</span>'+btn('view',6,false,'返回本轮结果'):'<b>内置合成示例</b><span>尚未载入报告，点击“打开报告 JSON”选择本地文件。</span>');
  return '<div class="sourceBar '+(localName?'fileSource':'demoSource')+'">'+source+'</div><div class="bar tools">'+controls+
  '<button id="open">'+folder+' 打开报告 JSON</button><input hidden type="file" accept=".json" id="file"></div>'+
- '<div role="status" class="hint '+(notice?'danger':'')+'">'+esc(notice||(localName?'本页仅显示已选文件。每次打开一个文件，批量请选聚合报告或批次 audit.json。其他页签为教学示例。':'合成示例 · 可打开 audit.json、query-bundle 聚合报告及 locate / explain 查询 JSON。'))+'</div>'+batchNav()+bundleNav()+failureList();
+ '<div role="status" class="hint '+(notice?'danger':'')+'">'+esc(notice||(localName?'本页仅显示已选文件。每次打开一个文件，批量请选聚合报告或批次 audit.json。':'合成示例 · 可打开 audit.json、query-bundle 聚合报告及 locate / explain 查询 JSON。'))+'</div>'+batchNav()+bundleNav()+failureList();
 }
 
 function selectReport(list,name,i=0){
@@ -4161,6 +4528,7 @@ async function mcAction(action,extra={}){
   if(data.revision!==Number(JSON.parse(next.tag))||!Array.isArray(next.ids))throw Error();
   if(data.preview.file_sha256!==mcDoc.file_sha256&&action!=='state')throw Error();
   if(data.preview.file_sha256!==mcDoc.file_sha256)mrReset();
+  drSyncModel(prev,next,data.preview);
   mcSession=next;mcDoc=data.preview;mcFilter='';
   mcFeedback={confirm:'声明已核对，请查看字段状态。',revoke:'已撤销并重算。',revalidate:'已重新校验。',state:'已同步当前状态。'}[action];
  }catch{mcFeedback='状态尚未核实，请同步状态或重新启动服务。'}
@@ -4191,6 +4559,7 @@ const mrTypes={
 const mrFiles=new Map(),mrPageSize=40;
 let mrActive='model',mrBusy=false,mrNotice='',mrFailed=false;
 function mrReset(){
+ drDetach(true,'all');
  mrFiles.clear();mrActive='model';mrNotice='';mrFailed=false;
 }
 function mrSlots(){
@@ -4289,6 +4658,7 @@ async function mrRead(key,file,old=null,meta={}){
    mrMessage('已取消更换，保留原表。');return;
   }
   const state=old||{key,buffer,sha,section:'',query:'',page:0,line:rows[0].line,target:'',open:false};
+  if(!old||old.sha!==sha||JSON.stringify(old.origin)!==JSON.stringify(data.result_origin))drDetach(false,key);
   state.rows=rows;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
   mrFiles.set(key,state);mrActive=key;mcFeedback='';
   if($('#mcNotice'))$('#mcNotice').textContent='';
@@ -4341,7 +4711,7 @@ function mrView(body,item){
  $('#mrApply').onclick=()=>mrRead(item.key,null,item,item.draft);
  $('#mrRemove').onclick=()=>{
   if(!confirm('从本页移除这份结果和来源声明？原文件保持不变。'))return;
-  mrFiles.delete(item.key);mrActive=mrFiles.keys().next().value||'model';mrMessage('已从本页移除。');mrUpdate();
+  drDetach(false,item.key);mrFiles.delete(item.key);mrActive=mrFiles.keys().next().value||'model';mrMessage('已从本页移除。');mrUpdate();
  };
  const q=$('#mrSearch'),section=$('#mrSection');
  q.value=item.query;section.value=item.section;
@@ -4411,7 +4781,7 @@ function motor(){
  const local=mcLocal;
  return '<div class="mcwork">'+head(local?'Motor-CAD · 证据核对':'Motor-CAD · 映射预览',
   local?'选择模型或已有结果表，可单独查看，也可并排核对。仅读取本机文件，不启动仿真。':'打开已有映射预览。直接选择模型或原生 CSV，请使用 Start-MDCA.cmd 启动本地服务。')+
-  (local?'<div class="alroute"><span class="muted">核对后可随单案附上模型摘要与所选结果行。</span>'+btn('view',6,false,'进入自动审计 →')+'</div>'+mrShell():'')+'<span class="mrnotice" id="mcNotice" role="status"></span>'+
+  (local?'<div class="alroute"><span class="muted">核对后可随单案附上模型摘要与所选结果行。</span>'+btn('view',7,false,'编制热审案例 →')+btn('view',6,false,'进入自动审计 →')+'</div>'+mrShell():'')+'<span class="mrnotice" id="mcNotice" role="status"></span>'+
   '<article id="mcPanel" class="panel padding'+(mcDoc?'':' mrstart')+'" style="margin-top:12px">'+
   (mcDoc?'':local?'<div><strong>从一份文件开始</strong><p>模型用于核对配置。结果请选用已存档的原生 CSV，每份不超过 2 MiB。重新导出稳态表可能触发计算。</p></div>':'')+
   '<div class="mcbar">'+mcTools()+'<button id="mcOpen" '+(mcSession?'hidden':'')+'>打开预览 JSON</button><input hidden type="file" id="mcFile" accept=".json"><button id="mcSave" disabled>导出确认草稿</button></div>'+
@@ -4482,7 +4852,7 @@ function mcBind(){
    mcValidate(d);
    if(isModel&&!d.targets.some(t=>t.candidates.length)){error='未识别到可映射的电机字段，请核对模型。';throw Error()}
    if(mcDoc)mrReset();
-   mcSession=next;mcDoc=d;mcIndex=0;mcFilter='';mcDraft.clear();mcRefresh('');
+   drDetach(true);mcSession=next;mcDoc=d;mcIndex=0;mcFilter='';mcDraft.clear();mcRefresh('');
   }catch{if(id===mcTicket){mcFeedback='未载入。'+error+(mcDoc?'仍显示上一份预览。':'');if($('#mcNotice'))$('#mcNotice').textContent=mcFeedback}}
   finally{mcBusy=false;if($('#mcBody'))$('#mcBody').inert=false;mrUpdate()}
  };
@@ -4841,12 +5211,12 @@ function alInput(){
  const ev=alEvidence(),n=al.files.length;
  return '<section class="alcard"><div class="alhead"><h3>待审输入</h3>'+alTag('热审 · I1 / I2')+'</div>'+
  '<p>每个 JSON 一案，使用 schema 1.0。单案 ≤ 512 KiB，最多 20 案，请求合计 ≤ 8 MiB。</p>'+
- '<div class="alrow">'+alButton('alPick',n?'重新选择 JSON':'选择案例 JSON','mcopen')+
+ '<div class="alrow">'+btn('view',7,false,'编制案例')+alButton('alPick',n?'重新选择 JSON':'选择案例 JSON','mcopen')+
  '<input id="alFiles" type="file" accept=".json" multiple hidden>'+(n?alButton('alClear','清空输入','altext'):'')+'</div>'+
- '<div class="alrow"><small>合成示例</small>'+alButton('alDemo1','载入第一轮')+alButton('alDemo2','载入第二轮')+'</div>'+
+ '<div class="alrow"><small>合成示例</small>'+alButton('alDemo1','载入第一轮')+alButton('alDemo2','载入第二轮')+alButton('alOmit','默认值对照','altext')+'</div>'+
  (n?'<hr><strong>'+n+' 个输入</strong><p>展开核对原文和 SHA-256。异常文件会单独记录。</p>'+
  al.files.map((f,i)=>alDetail((i+1)+' · '+f.label,f.read_error?'<p>仅记录读取失败，未提交原文。</p>':'<code>'+esc(f.sha256)+'</code>'+alJSON(f.text))).join(''):'')+
- '<div class="alid">'+[['design_id','设计标识','关节电机-A'],['version','方案版本','v1'],['point_id','工况标识','额定点']].map(([k,title,hint])=>
+ basisGaps(al.files)+'<div class="alid">'+[['design_id','设计标识','关节电机-A'],['version','方案版本','v1'],['point_id','工况标识','额定点']].map(([k,title,hint])=>
  '<label>'+title+'<input id="al_'+k+'" value="'+esc(al[k])+'" placeholder="'+hint+'" maxlength="128" autocomplete="off"></label>').join('')+'</div>'+
  '<p>三项均必填。以字母、汉字或数字开头，可含点、下划线和连字符。跨轮用同一案例标识配对。</p>'+
  (ev?'<label class="alcheck"><input type="checkbox" id="alAttach" '+(al.attached?'checked':'')+'>附上当前 Motor-CAD 旁证，保留未核实标记，不参与计算</label>'+
@@ -4877,6 +5247,7 @@ function alCase(c){
  (ok?'<div class="almeta"><b>必审完成 '+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
  (c.status_reasons.length?'<p>'+esc(c.status_reasons.map(alLabel).join(' · '))+'</p>':''):
  '<p>'+esc(c.failure?.stage)+' · '+esc(alLabel(c.failure?.code))+'</p>')+
+ (ok?basisPanel(c.input_basis):'')+
  alDetail(ok?'异常、未审原因与输入摘要':'失败记录与输入摘要',
  '<code>SHA-256 · '+esc(c.input_sha256||'无')+'</code>'+(c.status_reasons.length?'<p>原始原因码 · '+esc(c.status_reasons.join(' · '))+'</p>':'')+c.issues.map(x=>'<p><b>'+esc(x.check_id)+'</b> · '+esc(alLabel(x.status))+' · '+esc(alLabel(x.reason))+'</p>').join('')+
  (c.failure?alJSON(c.failure):''))+'</article>';
@@ -4889,7 +5260,7 @@ function alResults(r){
  (r.replayed_from?'<p>重跑自 '+esc(r.replayed_from.run_id.slice(0,8))+'</p>':'')+
  '<div class="alstat">'+[['PASS',alCount(r,'PASS'),'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],['必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
  '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
- (counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
+ basisBatch(r)+(counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
  '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
  alButton('alSave','保存回执')+'</div>'+
  alDetail('归档位置与摘要','<p><code>out/audit-runs/'+esc(r.ref.run_id)+'/audit-loop.json</code></p><code>SHA-256 · '+esc(r.ref.sha256)+'</code>')+
@@ -4899,19 +5270,25 @@ function alChange(entry){
  const single=x=>Array.isArray(x)?(x.length===1?x[0]:null):x;
  const row=single(entry.after)||single(entry.before);
  const state=x=>single(x)?.engineering_status||'—';
- const events=entry.coverage_events||[];
+ const events=entry.coverage_events||[],basis=basisComparison(entry);
  const groups=new Map();
  for(const event of events){
   const path=event.path.split('/'),key=event.code+'|'+path[2];
   if(!groups.has(key))groups.set(key,{code:event.code,check:path[2]||event.path,nodes:[]});
   if(path[3]==='nodes')groups.get(key).nodes.push(path[4]);
  }
- const fieldChanges=(entry.changes||[]).filter(x=>x.path.startsWith('/input/fields/'));
+ const fieldChanges=(entry.changes||[]).filter(x=>x.path.startsWith('/input/fields/')&&!basis.fields.has(x.path.replace(/^\/input\/fields\/params\//,'')));
  const value=(x,k)=>x[k+'_present']===false?'缺失':JSON.stringify(x[k])??'缺失';
  return '<article class="alcase"><div class="alhead"><h4>'+esc(row?.case_id||'未能唯一配对')+' '+alTag(alLabel(entry.comparison))+'</h4>'+
  '<small>'+esc(state(entry.before))+' → '+esc(state(entry.after))+'</small></div>'+
  (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'?'<p>'+esc(alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
- [...groups.values()].map(e=>'<p>'+alTag(alLabel(e.code),e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?'alok':'')+' '+esc(e.check)+(e.nodes.length?' · '+esc(e.nodes.join(' / ')):'')+'</p>').join('')+
+ basis.html+[...groups.values()].map(e=>{
+  const review=e.code==='anomaly_resolution_needs_review'||(e.code==='anomaly_resolved'&&basis.restricted.has(e.check));
+  if(review&&basis.covered.has(e.check))return '';
+  const title=review?'异常消除待核实 · 缺少取值依据':alLabel(e.code);
+  const tone=review||e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?'alok':'';
+  return '<p>'+alTag(title,tone)+' '+esc(e.check)+(e.nodes.length?' · '+esc(e.nodes.join(' / ')):'')+'</p>';
+ }).join('')+
  fieldChanges.slice(0,4).map(x=>'<p><code>'+esc(x.path.slice(14).replaceAll('/','.'))+'</code>　'+esc(value(x,'before'))+' → '+esc(value(x,'after'))+'</p>').join('')+
  alDetail('查看差异和证据引用',alJSON(entry))+'</article>';
 }
@@ -4948,23 +5325,25 @@ async function alHash(bytes){
  const digest=await crypto.subtle.digest('SHA-256',bytes);
  return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function alDemo(i,tw){
+function alDemo(i,tw,omit=false){
  const params={};
  for(const [name,value,unit] of [['Pcu',10,'W'],['Pfe',1,'W'],['Peddy',1.5,'W'],['Ta',20,'C'],['Tref',20,'C'],['alpha',.004,'1/K'],['Rws',.5,'K/W'],['Rsa',2,'K/W']]){
   params[name]={value,unit,palette:{method:'analytic'},source:'synthetic'};
  }
+ if(omit&&i===0)delete params.Peddy;
  return JSON.stringify({schema:'1.0',case_id:'SYN-'+'ABC'[i],params,limits:{Tw_max:155,temperature_type:'mean'},reported:tw===null?{}:{Tw:tw}},null,2);
 }
 function alFail(message){throw Object.assign(new Error(),{display:message})}
 async function alRead(files,round){
  if(files.length>20)alFail('每批最多 20 案。');
  const normal=53.333333333333336;
- const source=round?(round===1?[50,50,null]:[normal,null,normal]).map((tw,i)=>new Blob([alDemo(i,tw)])):files;
+ const omit=round==='omit';
+ const source=round?(round===2?[normal,null,normal]:[50,50,null]).map((tw,i)=>new Blob([alDemo(i,tw,omit)])):files;
  const rows=[];
  const reject=code=>rows.push({read_error:code,label:'读取失败 · '+alLabel(code)});
  for(const file of source){
   if(file.size>524288){reject('case_too_large');continue}
-  let bytes,text,label='待核实的输入';
+  let bytes,text,missing=[],label='待核实的输入';
   try{bytes=await file.arrayBuffer()}
   catch{reject('case_read_failed');continue}
   try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
@@ -4972,13 +5351,17 @@ async function alRead(files,round){
   try{
    const raw=JSON.parse(text.replace(/^\uFEFF/,''));
    if(typeof raw?.case_id==='string')label=raw.case_id.slice(0,128);
+   if(raw?.schema==='1.0'&&isRecord(raw.params)&&!raw.engineering_audit&&!raw.audit){
+    missing=Object.keys(basisFields).filter(k=>!Object.hasOwn(raw.params,k));
+   }
   }catch{label='JSON 待检查'}
-  rows.push({label,text,sha256:await alHash(bytes)});
+  rows.push({label,text,missing,sha256:await alHash(bytes)});
  }
  const rejected=rows.filter(f=>f.read_error).length;
  al.files=rows;
- al.design_id=round?'SYN-THERMAL':'';al.version=round?'v'+round:'';al.point_id=round?'P1':'';
- al.message=round?'已载入第 '+round+' 轮合成示例，尚未审计。':'已选择 '+rows.length+' 份输入，尚未审计。'+(rejected?' 其中 '+rejected+' 份读取失败，将按原序号单列。':'');
+ al.design_id=round?'SYN-THERMAL':'';al.version=omit?'v1-omit':round?'v'+round:'';al.point_id=round?'P1':'';
+ al.message=omit?'合成对照仅从第一轮 SYN-A 删除 Peddy，申报仍为 50 °C。请用第一轮作基准，确认后审计。':
+  round?'已载入第 '+round+' 轮合成示例，尚未审计。':'已选择 '+rows.length+' 份输入，尚未审计。'+(rejected?' 其中 '+rejected+' 份读取失败，将按原序号单列。':'');
 }
 async function alPost(payload){
  const body=JSON.stringify(payload);
@@ -5051,6 +5434,7 @@ function loopBind(){
   const files=[...e.target.files];if(files.length){alInvalidate();alTask(()=>alRead(files))}
  };
  $('#alReceipt').onchange=e=>{const f=e.target.files[0];if(f)alTask(()=>alReceipt(f))};
+ bind('alOmit',()=>{alInvalidate();alTask(()=>alRead([],'omit'))});
  for(const i of [1,2])bind('alDemo'+i,()=>{alInvalidate();alTask(()=>alRead([],i))});
  bind('alClear',()=>{
   alInvalidate();al.files=[];al.design_id=al.version=al.point_id=al.message='';render();
@@ -5086,14 +5470,608 @@ function loopBind(){
  if($('#alHistory'))$('#alHistory').onchange=e=>{const ref=al.history[+e.target.value].ref;alTask(()=>alOpen(ref))};
  for(const b of document.querySelectorAll('[data-al-report]'))b.onclick=()=>alTask(()=>alReport(+b.dataset.alReport));
 }
+// P3.8 草稿只在本页保存。正式案例由本地服务校验和生成。
+const drSections=[
+ ['损耗与边界','核对三相铜耗的温度基准，并确认铁耗是否已含涡流分量。',[
+  ['params.Pcu','三相铜耗','W'],['params.Pfe','定子铁耗','W'],['params.Peddy','涡流损耗','W','0'],
+  ['params.Ta','环境温度','C']]],
+ ['热网络','热阻须有独立依据。接受默认假设时，保留原字段未申报的事实。',[
+  ['params.Tref','参考温度','C','20'],['params.alpha','铜温度系数','1/K','0.00393'],
+  ['params.Rws','绕组至定子热阻','K/W'],['params.Rsa','定子至环境热阻','K/W']]],
+ ['申报与限值','请区分绕组平均温度与热点。补充节点后，相关依据不足会记录为未审。',[
+  ['reported.Tw','绕组温度','C'],['limits.Tw_max','绕组限温','C'],
+  ['reported.Ts','定子温度','C',null,true],['reported.Tr','转子温度','C',null,true]]]
+];
+const drFields=drSections.flatMap(s=>s[2]);
+const drMethods={analytic:'解析计算',fem:'有限元',measured:'实测',design_target:'设计要求',literature:'文献',convention:'约定',analytic_scaled:'解析缩放',fem_transient:'瞬态有限元'};
+const drIds=[['case_id','案例 ID','SYN-01'],['design_id','设计标识','关节电机-A'],['version','方案版本','v1'],['point_id','工况标识','额定点']];
+function drEmpty(){
+ return {case_id:'',design_id:'',version:'',point_id:'',temperature_type:'',fields:{},preview:null,approved:false,issues:[],notice:'',error:false,busy:false};
+}
+let dr=drEmpty();
+function drForget(){
+ dr.preview=null;dr.approved=false;dr.issues=[];dr.notice='';dr.error=false;
+}
+function drSyncModel(prev,next,doc){
+ // 同步状态和原样复核保留草稿。修订号变化后仍须重新校验。
+ if(!Object.values(dr.fields).some(row=>row.mode==='mapped'))return;
+ if(prev.token!==next.token||JSON.stringify(prev.ids)!==JSON.stringify(next.ids)||
+    JSON.stringify(mcDoc.targets)!==JSON.stringify(doc.targets)){
+  drDetach(true);
+ }else if(prev.tag!==next.tag){
+  wfInvalidate([]);dr.notice='模型已重新校验，当前选值未变。请重新校验草稿。';
+ }
+}
+function drDetach(model,table){
+ // 更换模型、撤销确认或更换结果表后，不能把旧引用降级成手填值。
+ const removed=[];
+ for(const [key,r] of Object.entries(dr.fields)){
+  if((model&&r.mode==='mapped')||(r.csv&&(table==='all'||r.csv.result_type===table))){
+   delete dr.fields[key];removed.push(key);
+  }
+ }
+ if(removed.length){
+  wfInvalidate(removed);dr.error=true;dr.notice='来源已变化，关联字段已清空。请重新选择并核对。';
+ }
+}
+const drValue=k=>dr.fields[k]||{mode:'manual',value:'',method:'',evidence:''};
+const drUnit=u=>u==='C'?'°C':u;
+const drTarget=k=>mcSession&&mcDoc?.targets.find(t=>t.target===k);
+function drSelected(k){
+ const t=drTarget(k);
+ return t?.status==='confirmed'&&t.selected?t.selected:null;
+}
+function drOptions(set,val){
+ return Object.entries(set).map(([id,title])=>'<option value="'+esc(id)+'"'+(id===val?' selected':'')+'>'+esc(title)+'</option>').join('');
+}
+function drCSV(){
+ const available=[];
+ for(const item of mrFiles.values()){
+  const row=item.rows.find(r=>r.line===item.line);
+  if(!row||row.fields.field&&!row.fields.field.value.trim())continue;
+  const o=item.origin.declarations;
+  available.push({result_type:item.key,sha256:item.sha,line:row.line,field:mrField(row),value:row.fields.value.value,unit:row.fields.unit.value,
+   result_origin:o.result_origin||'unknown',recalculation_run_id:o.recalculation_run_id||'',recalculation_evidence_ref:o.recalculation_evidence_ref||''});
+ }
+ return available;
+}
+function drOrigin(x){
+ const o=mrFiles.get(x.result_type)?.origin;
+ if(!o)return {blocked:true,note:'原表已移除'};
+ const blocked=o.reasons.includes('result_origin_conflict')||o.reasons.includes('result_origin_invalid')||
+  x.result_origin==='existing_solution'&&!!(x.recalculation_run_id||x.recalculation_evidence_ref);
+ const status=o.status==='export_recalculation'?'导出重算 · 已隔离':
+  o.status==='existing_solution_declared'?'声明已有解 · 待核实':'来源未知';
+ const parts=[status];
+ if(x.recalculation_run_id)parts.push('重算编号 '+x.recalculation_run_id);
+ if(x.recalculation_evidence_ref)parts.push('重算日志 '+x.recalculation_evidence_ref);
+ if(o.missing.length)parts.push('待补充'+o.missing.map(k=>mrMissing[k]||k).join('、'));
+ if(blocked)parts.push('来源声明与重算记录不一致，不能转录');
+ return {blocked,note:parts.join(' · '),warn:blocked||o.status==='export_recalculation'};
+}
+function drOriginNote(x){
+ const o=drOrigin(x);
+ return '<span class="'+(o.warn?'derror':'')+'">'+esc(o.note)+'</span>';
+}
+function drCSVNumber(value){
+ if(value.length>128||!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(value))return false;
+ const n=Number(value);
+ return Number.isFinite(n)&&(n!==0||!/[1-9]/.test(value.split(/[eE]/)[0]));
+}
+function drCanTranscribe(x,unit){return x.unit===unit&&drCSVNumber(x.value)&&!drOrigin(x).blocked}
+function drModes(key,unit,def,r){
+ const selected=drSelected(key),m={manual:'手动填写'};
+ if(selected)m.mapped='模型已确认';
+ if(def!=null)m.assumption='接受默认值';
+ for(const x of drCSV())if(drCanTranscribe(x,unit))m['csv-'+x.result_type]='转录 '+(x.result_type==='SteadyState'?'热表':'电磁')+' L'+x.line;
+ if(r.csv)m.attached='已转录 L'+r.csv.line;
+ return m;
+}
+function drRow(field){
+ const [key,title,unit,def,optional]=field,short=key.split('.')[1],r=drValue(key);
+ const mapped=r.mode==='mapped',assume=r.mode==='assumption',selected=drSelected(key);
+ const raw=mapped?selected?.raw_value:assume?def:r.value;
+ const src=mapped?selected?.source:null,csv=r.csv;
+ const id='dr'+short;
+ const input=(part,value,tip,attr='')=>'<input data-prop="'+part+'" autocomplete="off" aria-label="'+title+' · '+tip+'" placeholder="'+tip+'" value="'+esc(value??'')+'" '+attr+'>';
+ const ro=mapped||assume||csv;
+ const help=dr.issues.filter(x=>x.field===key).map(x=>esc(x.message||x.code)).join(' · ');
+ return '<div id="'+id+'" class="dline'+(help?' dgap':'')+'" data-key="'+key+'"><div><b>'+title+'</b><code>'+short+(optional?' · 选填':'')+'</code></div>'+
+  '<select data-prop="mode" aria-label="'+title+' · 数据来源">'+drOptions(drModes(key,unit,def,r),csv?'attached':r.mode)+'</select>'+
+  '<div class="dnum'+(ro?' locked':'')+'">'+input('value',raw,'数值','inputmode="decimal" '+(ro?'readonly':''))+'<span>'+drUnit(unit)+'</span></div>'+
+  (mapped?'<div class="dspan">'+(src?'<b>模型行 '+esc(src.line_number)+'</b> · 工况代号 '+esc(selected.evidence?.operating_point||'待核对'):'来源已失效')+'</div>':
+   (assume?'<div class="dspan">'+input('evidence',r.evidence,'填写接受该假设的依据','')+'</div>':
+    '<select data-prop="method" aria-label="'+title+' · 方法">'+drOptions({'':'选择方法',...drMethods},r.method)+'</select>'+
+    input('evidence',r.evidence,'证据编号或出处','')))+
+  (src?'<div class="dproof">['+esc(src.section)+'] <code>'+esc(src.key)+'</code> · 原值 '+esc(selected.raw_value)+' '+esc(selected.unit)+' · 证据索引 '+esc((selected.evidence?.evidence_refs||[]).join('、')||'见确认记录')+'</div>':'')+
+  (csv?'<div class="dproof">人工转录 · '+esc(csv.result_type)+' L'+csv.line+' · '+esc(csv.field)+' · '+drOriginNote(csv)+' · 未独立核实</div>':'')+
+  (assume?'<div class="dproof">保留未申报状态，取值依据标记为默认值。</div>':'')+
+  (help?'<div class="dproof derror">'+help+'</div>':'')+'</div>';
+}
+function drPayload(){
+ const fields={};
+ let mapped=false;
+ for(const [key,,,def] of drFields){
+  const r=dr.fields[key];if(!r)continue;
+  if(r.mode==='mapped'){fields[key]={mode:'mapped'};mapped=true}
+  else if(r.mode==='assumption'&&def!=null)fields[key]={mode:r.mode,evidence:r.evidence.trim()};
+  else if(r.value.trim()||r.method||r.evidence.trim()||r.csv){
+   fields[key]={mode:'manual',value:r.value.trim(),unit:r.unit,method:r.method,evidence:r.evidence.trim()};
+   if(r.csv)fields[key].csv=r.csv;
+  }
+ }
+ const payload={case_id:dr.case_id.trim(),design_id:dr.design_id.trim(),version:dr.version.trim(),point_id:dr.point_id.trim(),temperature_type:dr.temperature_type,fields};
+ if(mapped)payload.model_sha256=mcDoc?.file_sha256||'';
+ return payload;
+}
+function drMissing(){
+ const list=[];
+ for(const [key,title,,,optional] of drFields){
+  const r=drValue(key);
+  if(r.mode==='mapped'){if(!drSelected(key))list.push([key,title]);continue}
+  if(optional&&!r.value.trim()&&!r.evidence.trim()&&!r.method&&!r.csv)continue;
+  if(!r.evidence.trim()||r.mode!=='assumption'&&(!r.value.trim()||!r.method))list.push([key,title]);
+ }
+ return list;
+}
+// 本机工作流。离线文件仍使用原来的报告与参考视图。
+const wfPaths={
+ file:'M4 5h6l2 2h8v13H4z M4 10h16',
+ grid:'M3 4h18v16H3z M3 9h18 M3 14h18 M9 9v11',
+ box:'M3 4h18v5H3z M5 9v11h14V9 M10 13h4',
+ report:'M5 3h10l4 4v14H5z M14 3v6h5 M9 17v-3 M12 17v-6 M15 17v-4',
+ book:'M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1v14',
+ paste:'M8 5H5v16h14V5h-3 M9 3h6v4H9z M9 11h6 M9 15h6',
+ funnel:'M3 5h18l-7 8v5l-4 2v-7z',
+ check:'M5 12l4 4 10-10',
+ info:'M12 8h.01 M11 12h1v5h1 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ layers:'M2 8l10-5 10 5-10 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
+ play:'M8 5v14l11-7z',
+ close:'M6 6l12 12 M6 18L18 6',
+ angle:'M9 5l7 7-7 7'
+};
+function wfIcon(id){
+ return '<svg class="wicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+wfPaths[id]+'"/></svg>';
+}
+function wfNav(){
+ const steps=[[5,'file','Motor-CAD'],[7,'grid','编制案例'],[6,'box','自动审计'],[0,'report','报告查看']];
+ return steps.map(([v,icon,label])=>'<button type="button" data-action="view" data-v="'+v+'" aria-pressed="'+(view===v)+'">'+wfIcon(icon)+label+'</button>').join('')+
+ '<details class="wrefs"><summary class="'+(view>0&&view<5?'active':'')+'">'+wfIcon('book')+'<span>示例与公式</span></summary><div>'+
+ [1,2,3,4].map(i=>btn('view',i,i===view,tabLabels[i])).join('')+'</div></details>';
+}
+const wfIds=[...drIds,['temperature_type','温度口径']];
+const wfHints={
+ Pcu:'核对三相总铜耗。注明温度基准、端部损耗和交流附加损耗的范围。',
+ Pfe:'核对定子齿部和轭部铁耗之和，注明是否已包含涡流损耗。',
+ Peddy:'核对涡流分量是否已计入铁耗。显式填 0 与接受默认假设需分别留据。',
+ Ta:'核对热网络的环境边界。冷却液入口温度与环境温度可能不同。',
+ Tref:'填写铜耗或电阻所用的参考温度。温升与绝对温度需区分。',
+ alpha:'核对导体材料、参考温度和适用范围。输入单位为 1/K。',
+ Rws:'绕组到定子的等效热阻。请提供独立的热网络或试验依据。',
+ Rsa:'定子到环境的等效热阻。核对冷却方式与当前工况是否一致。',
+ Tw:'填写同一工况下的稳态绕组温度。平均或热点需与限温口径一致。',
+ Tw_max:'按设计要求或绝缘等级填写正数限温，核对平均或热点口径。',
+ Ts:'选填。核对定子节点与稳态结果。已申报但缺少核对依据的节点会记录为未审。',
+ Tr:'选填。核对转子、磁钢和温度节点的对应关系，并提供必要的支路依据。'
+};
+let wfKey='params.Pcu',wfGaps=false;
+function wfIdErrors(){
+ return wfIds.filter(([k])=>{
+  const v=dr[k].trim();
+  if(k==='temperature_type')return !v;
+  return !(k==='case_id'?/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/:/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,127}$/u).test(v);
+ });
+}
+function wfState(){
+ const gaps=drMissing(),ids=wfIdErrors(),errors=new Set(dr.issues.map(x=>x.field));
+ const needed=new Set([...ids,...gaps].map(x=>x[0]));
+ for(const f of errors)needed.add(f);
+ const groups=[['标识与工况',wfIds],...drSections.map(([title,,fields])=>[title,fields.filter(f=>!f[4])])];
+ return {gaps,ids,needed,errors,groups};
+}
+function wfTree(){
+ const {groups,needed}=wfState();
+ const extra=drFields.filter(f=>f[4]&&needed.has(f[0])).length;
+ return groups.map(([name,rows],i)=>{
+  const miss=rows.filter(([k])=>needed.has(k)),n=rows.length;
+  const warn=i===3&&extra;
+  return '<button type="button" data-part-index="'+i+'" aria-current="'+(i===wfGroup())+'" class="'+(miss.length||warn?'':'done')+'">'+
+   '<span class="windex">'+(miss.length||warn?String(i+1).padStart(2,'0'):wfIcon('check'))+'</span>'+
+   '<span>'+name+'</span><small>'+(n-miss.length)+'/'+n+'</small></button>';
+ }).join('');
+}
+function wfGroup(){return 1+drSections.findIndex(s=>s[2].some(x=>x[0]===wfKey))}
+function wfLabel(key){
+ return [...wfIds,...drFields].find(x=>x[0]===key)?.[1]||'草稿';
+}
+function wfDiagram(key){
+ const n=key.split('.')[1];
+ const active=({Ta:'Ta',Rsa:'Ts',Ts:'Ts',Pfe:'Ts',Peddy:'Ts',Tr:'Tr'})[n]||'Tw';
+ const copper=active==='Tw'?'#d88928':'#92a7c0';
+ const slots=Array.from({length:12},(_,i)=>'<g transform="rotate('+i*30+' 82 82)"><path d="M74 26Q82 24 90 26L88 47H76Z" fill="#fff" stroke="#6683a4"/><path d="M76.5 28Q82 27 87.5 28L86 44H78Z" fill="'+copper+'"/><path d="M82 28v16M77 33h10M77 39h10" stroke="#fff" opacity=".8" stroke-width=".8"/></g>').join('');
+ const rotor=Array.from({length:8},(_,i)=>'<g transform="rotate('+i*45+' 82 82)"><rect x="73" y="54" width="18" height="5" rx="1" fill="#627fa2"/><circle cx="82" cy="63" r="2.2" fill="white"/></g>').join('');
+ const labels=[['Ta',91,8,17],['Ts',122,32,48],['Tw',126,82,85],['Tr',98,99,127]];
+ return '<svg aria-hidden="true" class="wrotor" viewBox="0 0 232 160"><g stroke="#6e8bad"><circle cx="82" cy="82" r="69" fill="#abc0d6"/><circle cx="82" cy="82" r="64" fill="'+(active==='Ts'?'#9fc6f9':'#dce7f1')+'"/><circle cx="82" cy="82" r="34" fill="white"/><circle cx="82" cy="82" r="30" fill="'+(active==='Tr'?'#9fc6f9':'#c7d7e7')+'"/></g>'+
+ slots+rotor+'<circle cx="82" cy="82" r="11" fill="#fff" stroke="#6382a4"/><path d="M76 82h12M82 76v12" stroke="#91a4bb"/>'+
+ labels.map(([label,x,y,z])=>'<g fill="'+(active===label?'#125db1':'#506783')+'"><path d="M'+x+' '+y+'L154 '+y+'L172 '+z+'H189" fill="none" stroke="currentColor" style="color:'+(active===label?'#125db1':'#7089a3')+'"/><circle cx="'+x+'" cy="'+y+'" r="3.2" stroke="#fff"/><text x="196" y="'+(z+4)+'" font-size="13" font-weight="650">'+label+'</text></g>').join('')+'</svg>';
+}
+function wfInspector(){
+ const f=drFields.find(x=>x[0]===wfKey);
+ const key=f?wfKey:'params.Pcu',info=key.split('.')[1];
+ if(!f)return '<div class="whdr">'+wfIcon('info')+'标识说明</div><div class="wexpl"><b>'+esc(wfLabel(wfKey))+'</b><p>案例 ID 以英文字母或数字开头，最多 64 个字符。其余标识可用汉字，最多 128 个字符。可包含点、下划线和连字符。比较方案时请保持同一案例、设计及工况。</p></div>';
+ const row=drValue(key),raw=row.mode==='mapped'?drSelected(key)?.raw_value:row.mode==='assumption'?f[3]:row.value;
+ const readable=raw?'<div class="wraw">当前值 <code>'+esc(raw)+' '+esc(drUnit(f[2]))+'</code></div>':'';
+ return '<div class="whdr">'+wfIcon('info')+'字段说明</div>'+wfDiagram(key)+
+ '<div class="wexpl"><b>'+esc(wfLabel(key))+'</b> <code>'+esc(key)+'</code>'+readable+'<p>'+wfHints[info]+'</p></div>';
+}
+function drSources(){
+ const targets=drFields.filter(([k])=>drSelected(k));
+ const csv=drCSV();
+ return '<section class="dcard'+(mcSession||csv.length?' hasfile':'')+'"><h3>数据来源</h3>'+
+ (mcSession?'<p>当前模型有 '+targets.length+' 项已确认的热审字段。</p>'+(targets.length?'<p class="dwarn">请填写确认时的原工况标识。预览中的 op-1 等为脱敏代号。</p>':'')+'<code>'+esc(mcDoc.file_sha256.slice(0,16))+'…</code>'+
+ (targets.length?'<div class="dlist">'+targets.map(([k,title])=>'<button class="djump" data-map="'+k+'">'+title+' · L'+drSelected(k).source.line_number+'</button>').join('')+'</div>':''):
+ '<p>可直接手填或粘贴表格。引用模型字段前，请先确认工况和依据。</p>')+
+ (csv.length?'<div class="dcsv">'+csv.map(x=>'<div><b>'+esc(x.field)+'</b> · L'+x.line+'<br>'+esc(x.value)+' '+esc(x.unit)+' · '+esc(x.result_type)+'<br>'+drOriginNote(x)+' · '+(drOrigin(x).blocked?'请返回结果表核对':!drCSVNumber(x.value)?'原数值不可用，仅供对照':drFields.some(f=>drCanTranscribe(x,f[2]))?'可人工转录':'缺原值或单位写法不符，仅供对照')+'</div>').join('')+'</div><p>仅接受与目标单位代码完全相同的行。温度代码为 C，损耗为 W。转录后请补充方法和依据。</p>':'')+
+ '<div class="dhelp">'+btn('view',5,false,'核对模型与结果表')+'</div></section>';
+}
+
+function drStatus(){
+ const gaps=drMissing(),assumptions=drFields.filter(([k])=>drValue(k).mode==='assumption');
+ const required=drFields.filter(f=>!f[4]),filled=required.filter(([k])=>!gaps.some(([f])=>f===k)).length;
+ const ready=!!dr.preview;
+ const ids=wfIdErrors();
+ const pending=[...ids,...gaps].filter(([k])=>!dr.issues.some(e=>e.field===k));
+ const go=(key,title)=>'<button class="djump" data-goto="'+esc(key)+'">'+esc(title)+'</button>';
+ return '<h3>送审前核对</h3><div class="dcount"><small>必填参数已填写</small><strong>'+filled+' / '+required.length+'</strong></div>'+
+  '<progress aria-label="必填项填写进度" max="'+required.length+'" value="'+filled+'"></progress>'+
+  (pending.length?'<p>点击下方项目，核对标识或补齐数据。</p><div class="dlist">'+pending.map(([k,t])=>go(k,t)).join('')+'</div>':'')+
+  (assumptions.length?'<p class="dwarn">接受默认假设 · '+assumptions.map(([k,,u,v])=>k.split('.')[1]+' '+v+' '+drUnit(u)).join('、')+'</p>':'')+
+  (dr.issues.length?'<div class="dlist">'+dr.issues.map(x=>go(x.field,(drFields.find(f=>f[0]===x.field)?.[1]||x.field)+' · '+(x.message||x.code))).join('')+'</div>':'')+
+  '<div role="status" class="dnotice'+(dr.error?' bad':'')+'">'+esc(dr.notice)+'</div>'+
+  '<button class="full '+(ready?'':'mcopen')+'" id="drPreview">'+(ready?'重新校验':'校验草稿')+'</button>'+
+  (ready?'<div class="dpreview"><details><summary>查看正式输入与依据</summary>'+alJSON(dr.preview.text)+'</details>'+
+   '<p class="dhelp">输入 SHA-256</p><code>'+esc(dr.preview.sha256)+'</code></div>'+
+   '<label class="alcheck"><input id="drConfirm" type="checkbox" '+(dr.approved?'checked':'')+'>我已核对工况、数值、来源和所列假设，同意本机审计并保存快照。</label>'+
+   '<button class="full mcopen" id="drRun" '+(dr.approved?'':'disabled')+'>确认送审并归档</button>'+
+   '<button class="full" id="drSave">下载案例 JSON</button>':
+   '<p>校验只检查输入。送审后才会归档。</p>');
+}
+function drView(){
+ const bar=(id,icon,text)=>'<button id="'+id+'" type="button">'+wfIcon(icon)+text+'</button>';
+ return '<div class="mcwork d38 w39"><div class="wtitle"><div><h2>热审案例</h2><span id="wfStage">'+wfStage()+'</span></div>'+
+  '<div class="wbar">'+bar('wfPaste','paste','粘贴表格')+bar('drDemo','play','载入合成示例')+alButton('drClear','清空')+'</div></div>'+
+  '<div id="drBody" class="wbody" '+(dr.busy?'inert':'')+'>'+
+  '<aside class="wleft"><section class="wbox"><div class="whdr">'+wfIcon('layers')+'案例结构</div><div id="wfTree">'+wfTree()+'</div>'+
+  '<button id="wfFilter" aria-pressed="'+wfGaps+'">'+wfIcon('funnel')+'只看待补项</button></section>'+drSources()+
+  '<details class="wbox whelp"><summary>录入说明</summary><p>用同一案例 ID、设计和工况对比不同版本。案例 ID 以英文字母或数字开头，标识中可用点、下划线和连字符。</p><p>先脱敏再录入。每个手填值都需要方法和可回查的证据编号。校验通过后可以下载案例。</p></details></aside>'+
+  '<div class="wcenter"><section class="wbox wmeta" id="wfPart0"><div class="whdr">标识与工况<small>单案 · 热平衡 I1 / I2</small></div><div class="dids">'+
+  drIds.map(([key,label,hint])=>'<label>'+label+'<input data-ident="'+key+'" autocomplete="off" placeholder="'+hint+'" value="'+esc(dr[key])+'"></label>').join('')+
+  '<label>温度口径<select data-ident="temperature_type">'+drOptions({'':'请选择',mean:'绕组平均温度',hotspot:'绕组热点温度'},dr.temperature_type)+'</select></label></div></section>'+
+  '<section class="wbox wtable"><div class="dline dhead" aria-hidden="true"><span>参数</span><span>数据来源</span><span>数值 / 单位</span><span>取值方法</span><span>证据编号或出处</span></div>'+
+  drSections.map(([title,hint,fields],i)=>'<section class="wgroup" id="wfPart'+(i+1)+'"><h3>'+title+'<small>'+hint+'</small></h3>'+fields.map(drRow).join('')+'</section>').join('')+
+  '<div id="wfEmpty" hidden>没有待补参数。<button type="button" id="wfAll">显示全部参数</button></div></section>'+
+  '<div class="wfoot"><span>↵&nbsp; Enter 同列下一项</span><span>Tab 逐格移动</span><span>刷新会清空草稿</span></div></div>'+
+  '<aside class="wright"><section class="drail wbox"><div id="drStatus" class="dstatus">'+drStatus()+'</div></section>'+
+  '<section class="wbox winspect" id="wfInfo">'+wfInspector()+'</section></aside></div></div>';
+}
+function wfStage(){
+ return (dr.demo?'<span class="wsample">曾载入合成示例</span>':'')+'<span class="wbadge">'+(dr.busy?'处理中':dr.preview?'已校验 · 待送审':dr.issues.length?'待修正':'草稿')+'</span>';
+}
+function wfUpdate(){
+ const state=wfState();
+ $('#wfStage').innerHTML=wfStage();
+ $('#wfTree').innerHTML=wfTree();
+ $('#wfFilter').setAttribute('aria-pressed',String(wfGaps));
+ for(const el of document.querySelectorAll('#drBody [data-ident]')){
+  const bad=state.ids.some(([k])=>k===el.dataset.ident);
+  el.setAttribute('aria-invalid',String(bad&&(!!el.value||dr.error)));
+ }
+ for(const line of document.querySelectorAll('.wgroup [data-key]')){
+  const k=line.dataset.key;
+  line.hidden=wfGaps&&!state.needed.has(k)&&!line.contains(document.activeElement);
+  line.classList.toggle('wmissing',state.needed.has(k));
+  line.classList.toggle('wselected',wfKey===k);
+ }
+ for(const group of document.querySelectorAll('.wgroup'))group.hidden=!group.querySelector('[data-key]:not([hidden])');
+ $('#wfEmpty').hidden=!!document.querySelector('.wgroup:not([hidden])');
+}
+function wfChoose(key){
+ if(key===wfKey)return;
+ wfKey=key;
+ $('#wfInfo').innerHTML=wfInspector();
+ for(const b of document.querySelectorAll('#wfTree button'))b.setAttribute('aria-current',String(+b.dataset.partIndex===wfGroup()));
+ for(const line of document.querySelectorAll('.wgroup [data-key]'))line.classList.toggle('wselected',key===line.dataset.key);
+}
+function drJump(key){
+ const field=drFields.find(x=>x[0]===key);
+ let input;
+ if(field){
+  const row=$('#dr'+key.split('.')[1]);
+  if(row.hidden){wfGaps=false;wfUpdate()}
+  const get=prop=>row.querySelector('[data-prop="'+prop+'"]:not([readonly])');
+  const reason=dr.issues.find(x=>x.field===key)?.code;
+  const item=drValue(key);
+  const prop=({invalid_value:'value',invalid_limit:'value',invalid_method:'method',missing_evidence:'evidence',mapping_point_mismatch:'point_id'})[reason];
+  input=prop==='point_id'?$('[data-ident="point_id"]'):prop&&get(prop)||
+   (!item.value.trim()&&get('value'))||(!item.method&&get('method'))||(!item.evidence.trim()&&get('evidence'))||get('mode');
+ }else input=document.querySelector('[data-ident="'+(wfIds.some(([k])=>k===key)?key:'case_id')+'"]');
+ input?.scrollIntoView({block:'center'});input?.focus({preventScroll:true});
+}
+function wfInvalidate(keys){
+ const keep=dr.issues.filter(x=>!keys.includes(x.field)&&!(keys.includes('point_id')&&x.code==='mapping_point_mismatch'));
+ drForget();dr.issues=keep;
+}
+function drChanged(key){
+ wfInvalidate([key]);wfKey=key;const keep=dr.issues;
+ $('#wfInfo').innerHTML=wfInspector();
+ for(const el of document.querySelectorAll('#drBody .dgap')){
+  if(keep.some(x=>x.field===el.dataset.key))continue;
+  el.classList.remove('dgap');el.querySelector('.dproof.derror')?.remove();
+ }
+ $('#drStatus').innerHTML=drStatus();wfUpdate();
+}
+function wfBind(body){
+ wfUpdate();
+ $('#wfPaste').disabled=dr.busy;
+ $('#wfPaste').onclick=wfOpenPaste;
+ $('#wfFilter').onclick=()=>{wfGaps=!wfGaps;wfUpdate()};
+ $('#wfAll').onclick=()=>{wfGaps=false;wfUpdate()};
+ $('#wfTree').onclick=e=>{
+  const b=e.target.closest('[data-part-index]');if(!b)return;
+  const i=+b.dataset.partIndex,state=wfState();
+  const rows=i?drSections[i-1][2]:wfIds;
+  const first=rows.find(([k])=>state.needed.has(k))||rows[0];
+  drJump(first[0]);
+ };
+ body.addEventListener('focusin',e=>{
+  const k=e.target.closest('[data-key]')?.dataset.key||e.target.dataset.ident;
+  if(k)wfChoose(k);
+ });
+ body.onkeydown=e=>{
+  if(e.key!=='Enter'||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.target.tagName!=='INPUT'||!e.target.dataset.prop)return;
+  const fields=[...body.querySelectorAll('input[data-prop="'+e.target.dataset.prop+'"]:not([readonly])')].filter(x=>x.getClientRects().length);
+  const pos=fields.indexOf(e.target);
+  if(pos<0)return;
+  const next=fields[pos+(e.shiftKey?-1:1)];
+  if(next){e.preventDefault();next.focus();next.select()}
+ };
+}
+function drSetMode(key,mode){
+ const spec=drFields.find(f=>f[0]===key),r=drValue(key);
+ if(!spec)return;
+ if(mode==='mapped'&&!drSelected(key))return;
+ if((r.value||r.evidence||r.method||r.mode==='mapped')&&!confirm('更改来源将清空这一项目前的数值和依据。继续吗？')){render();return}
+ const next={mode,unit:spec[2],value:'',evidence:'',method:''};
+ if(mode.startsWith('csv-')){
+  const x=drCSV().find(x=>x.result_type===mode.slice(4)&&drCanTranscribe(x,spec[2]));
+  if(!x){render();return}
+  Object.assign(next,{csv:x,value:x.value,mode:'manual'});
+ }
+ drChanged(key);dr.fields[key]=next;
+ render();drJump(key);
+}
+// 粘贴仅生成手填草稿。绑定的模型、结果行和默认假设须由用户先在原行切换来源。
+const wfColumns='field\tvalue\tunit\tmethod\tevidence';
+function wfPasteSample(){
+ const values=JSON.parse(alDemo(0,50));
+ return [wfColumns,...drFields.filter(f=>!f[4]).map(([key,,unit])=>{
+  const [group,k]=key.split('.'),v=values[group][k];
+  return [k,v.value??v,unit,group==='limits'?'design_target':'analytic','SYN-01-'+k].join('\t');
+ })].join('\n');
+}
+function wfOpenPaste(){
+ if(dr.busy||!mcLocal||view!==7||$('#wfDialog'))return;
+ const modal=document.createElement('dialog');
+ modal.id='wfDialog';modal.className='mcwork wpaste';modal.setAttribute('aria-labelledby','wpTitle');
+ modal.innerHTML='<header><h2 id="wpTitle">'+wfIcon('paste')+'从表格粘贴</h2><button type="button" data-dismiss aria-label="关闭">'+wfIcon('close')+'</button></header>'+
+  '<div class="wpcontent"><p>在 Excel 中复制五列，粘贴到下方。每次可填 1–12 个参数，单位与方法使用原代码。</p>'+
+  '<div class="wpformat"><code>field　value　unit　method　evidence</code><div><button id="wpTemplate">下载空表</button> <button id="wpExample">试用合成数据</button></div></div>'+
+  '<textarea id="wpText" autocomplete="off" spellcheck="false" autofocus aria-label="五列参数数据" placeholder="Pcu&#9;10.00&#9;W&#9;analytic&#9;报告-01&#10;Tw&#9;50&#9;C&#9;measured&#9;测温-02"></textarea>'+
+  '<details><summary>字段、单位和方法代码</summary><p>'+drFields.map(([k,t,u])=>esc(t)+' <code>'+k.split('.')[1]+' ('+u+')</code>').join(' · ')+'</p><p>'+
+   Object.entries(drMethods).map(([k,v])=>v+' <code>'+k+'</code>').join(' · ')+'</p><p>可以保留上面的英文表头。字段支持完整路径或简写，区分大小写。粘贴前请先脱敏，单元格中不能含制表符、换行或公式。</p></details>'+
+  '<div id="wpResult" aria-live="polite"></div></div>'+
+  '<footer><span id="wpMsg" role="status">先预览，确认后填入草稿。</span><button data-dismiss>取消</button><button id="wpCheck" class="mcopen">预览表格</button><button id="wpApply" class="mcopen" hidden>填入草稿</button></footer>';
+ document.body.append(modal);
+ const input=$('#wpText'),preview=$('#wpCheck'),apply=$('#wpApply'),result=$('#wpResult'),msg=$('#wpMsg');
+ let ticket=0,prepared=null,example=false;
+ const signature=()=>JSON.stringify([dr.fields,drIds.map(([k])=>dr[k]),dr.temperature_type,mcSession?.tag,mcDoc?.file_sha256]);
+ function reset(message='先预览，确认后填入草稿。'){
+  ticket++;prepared=null;preview.disabled=false;preview.hidden=false;apply.hidden=true;
+  result.replaceChildren();msg.textContent=message;
+ }
+ function dismiss(){ticket++;prepared=null;modal.close();modal.remove()}
+ modal.oncancel=e=>{e.preventDefault();dismiss()};
+ for(const b of modal.querySelectorAll('[data-dismiss]'))b.onclick=dismiss;
+ input.oninput=()=>reset();
+ $('#wpTemplate').onclick=()=>{
+  const lines=drFields.filter(f=>!f[4]).map(([field,,unit])=>[field,'',unit,'',''].join('\t'));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+[wfColumns,...lines].join('\r\n')+'\r\n'],{type:'text/tab-separated-values;charset=utf-8'}));
+  a.download='MDCA-thermal.tsv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+ $('#wpExample').onclick=()=>{
+  if(input.value&&!confirm('用合成表格替换粘贴框内容？当前案例还不会改变。'))return;
+  example=true;input.value=wfPasteSample();reset();input.focus();
+ };
+ preview.onclick=async()=>{
+  reset('正在本机核对…');preview.disabled=true;
+  const text=input.value,origin=signature(),id=ticket;
+  try{
+   if(alEncoder.encode(text).length>65536){reset('表格超过 64 KiB，请缩小范围。');return}
+   const response=await fetch('/api/audit-draft',{method:'POST',mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',
+    signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json','X-MDCA-Request':'preview-v1'},body:JSON.stringify({action:'paste',text})});
+   const data=await response.json();
+   if(id!==ticket||!modal.open||input.value!==text)return;
+   preview.disabled=false;
+   if(!response.ok){reset(response.status===413?'表格超过 64 KiB。':'当前服务未接受表格，请检查服务版本和输入。');return}
+   if(data.ready===false&&data.issues?.length){
+    msg.textContent='有 '+data.issues.length+' 处需修正，未填入。';
+    result.innerHTML='<div class="wpissues">'+data.issues.map(x=>'<button data-line="'+Number(x.line)+'">第 '+Number(x.line)+' 行 · '+(x.field?esc(wfLabel(x.field))+' · ':'')+esc(x.message)+'</button>').join('')+'</div>';
+    for(const b of result.querySelectorAll('button'))b.onclick=()=>{
+     const rows=text.split('\n'),n=+b.dataset.line-1,start=rows.slice(0,n).reduce((sum,r)=>sum+r.length+1,0);
+     input.focus();input.setSelectionRange(start,start+(rows[n]?.length||0));
+    };
+    return;
+   }
+   if(data.ready!==true||!Array.isArray(data.issues)||data.issues.length||!isRecord(data.fields)||!Object.keys(data.fields).length)throw Error();
+   const changes=[],held=[],replaced=[];
+   const cells=Object.entries(data.fields).map(([key,r])=>{
+    const spec=drFields.find(x=>x[0]===key);
+    if(!spec||r.mode!=='manual'||r.unit!==spec[2]||typeof r.value!=='string'||!drCSVNumber(r.value)||
+      !Object.hasOwn(drMethods,r.method)||typeof r.evidence!=='string'||!r.evidence.trim()||r.csv)throw Error();
+    const old=drValue(key),protectedRow=old.mode!=='manual'||!!old.csv,used=!!(old.value||old.method||old.evidence);
+    const value=old.mode==='mapped'?drSelected(key)?.raw_value:old.mode==='assumption'?spec[3]:old.value;
+    const source=old.csv?'CSV L'+old.csv.line:old.mode==='mapped'?'模型确认':old.mode==='assumption'?'默认假设':used?'手填':'';
+    const same=!protectedRow&&old.value===r.value&&old.method===r.method&&old.evidence===r.evidence;
+    if(protectedRow)held.push(key);
+    else if(!same){changes.push([key,{mode:'manual',unit:spec[2],value:r.value,method:r.method,evidence:r.evidence}]);if(used)replaced.push(key)}
+    const action=protectedRow?'来源已锁定':same?'相同':used?'替换':'新增';
+    return '<tr><th>'+esc(spec[1])+' <code>'+key.split('.')[1]+'</code></th><td>'+esc(value||'—')+(value?' '+esc(spec[2]):'')+'<small>'+esc(source)+'</small>'+
+     (old.evidence?'<small>'+esc(drMethods[old.method]||'')+' '+esc(old.evidence)+'</small>':'')+'</td><td><b>'+esc(r.value)+'</b> '+esc(r.unit)+'</td><td>'+esc(drMethods[r.method])+' · '+esc(r.evidence)+'</td><td class="'+(protectedRow?'wpblocked':same?'':used?'wpreplace':'wpnew')+'">'+action+'</td></tr>';
+   }).join('');
+   result.innerHTML='<div class="wptable"><table><thead><tr><th>参数</th><th>原值与来源</th><th>粘贴值</th><th>方法与依据</th><th>操作</th></tr></thead><tbody>'+cells+'</tbody></table></div>';
+   if(held.length){msg.textContent='有锁定来源，整表未填入。请移除对应行，或先在案例中改为手动填写。';return}
+   if(!changes.length){msg.textContent='与当前草稿一致，无需填入。';return}
+   prepared={changes,origin,text,replaced};
+   if(replaced.length){
+    result.insertAdjacentHTML('beforeend','<label class="wpover"><input id="wpReplace" type="checkbox">我已核对原值，同意替换 '+replaced.length+' 项手填值及其依据。</label>');
+    $('#wpReplace').onchange=e=>apply.disabled=!e.target.checked;
+   }
+   apply.disabled=!!replaced.length;preview.hidden=true;apply.hidden=false;
+   apply.textContent='填入 '+changes.length+' 项';
+   msg.textContent='新增 '+(changes.length-replaced.length)+' 项，替换 '+replaced.length+' 项。其他字段不变。';
+  }catch{if(ticket===id)reset('无法核对表格，草稿已保留。请检查本机服务。')}
+ };
+ apply.onclick=()=>{
+  if(!prepared||dr.busy||view!==7||!modal.open||prepared.replaced.length&&!$('#wpReplace')?.checked)return;
+  if(prepared.origin!==signature()||prepared.text!==input.value){reset('草稿或表格已改变，请重新预览。');return}
+  const changes=prepared.changes;
+  if(example)dr.demo=true;
+  dr.fields={...dr.fields,...Object.fromEntries(changes)};
+  wfInvalidate(changes.map(([k])=>k));wfGaps=false;wfKey=changes[0][0];
+  dr.notice='已填入 '+changes.length+' 项手填数据。请核对工况和来源后校验。';
+  dismiss();render();$('#wfPaste').focus({preventScroll:true});
+ };
+ modal.showModal();
+}
+function drLoad(demo){
+ if(dr.busy)return;
+ if((Object.keys(dr.fields).length||drIds.some(([k])=>dr[k])||dr.temperature_type)&&!confirm('替换当前草稿？已归档的报告不受影响。'))return;
+ dr=drEmpty();wfKey='params.Pcu';wfGaps=false;dr.demo=demo;
+ if(demo){
+  Object.assign(dr,{case_id:'SYN-DRAFT',design_id:'SYN-THERMAL',point_id:'P1',version:'v1',temperature_type:'mean'});
+  const sample=JSON.parse(alDemo(0,160/3));
+  for(const [key,,unit] of drFields){
+   const [section,name]=key.split('.'),item=sample[section][name];
+   if(item===undefined)continue;
+   dr.fields[key]={mode:'manual',unit,value:String(item.value??item),method:section==='limits'?'design_target':'analytic',evidence:'SYN-01-'+name};
+  }
+  dr.notice='已载入合成数据。可先校验，再试用不同来源。';
+ }
+ render();
+}
+function drSave(){
+ if(!dr.preview||dr.busy)return;
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([dr.preview.text],{type:'application/json'}));
+ a.download=dr.case_id.trim()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+function drCurrent(){
+ const p=dr.preview;
+ return p&&p.payload===JSON.stringify(drPayload())&&(!p.revision||p.revision===mcSession?.tag);
+}
+async function drSubmit(run){
+ if(dr.busy||mcBusy||mrBusy||al.busy||run&&!dr.approved)return;
+ if(!run&&wfIdErrors().length){
+  wfInvalidate([]);dr.error=true;dr.notice='请先填写标识和温度口径。标识不可含空格，案例 ID 须以英文字母或数字开头。';
+  render();drJump(wfIdErrors()[0][0]);return;
+ }
+ if(run&&!drCurrent()){
+  drForget();dr.error=true;dr.notice='来源或输入有变，请重新校验。';render();return;
+ }
+ const payload=drPayload(),snapshot=JSON.stringify(payload),revision=payload.model_sha256?mcSession?.tag:null;
+ const body=run?{...payload,action:'run',confirmed:true,sha256:dr.preview.sha256}:{...payload,action:'preview'};
+ const headers=revision?mcHeaders('application/json'):{'Content-Type':'application/json','X-MDCA-Request':'preview-v1'};
+ drForget();dr.busy=true;dr.notice=run?'正在本机审计和归档…':'正在核对字段与来源…';render();
+ try{
+  const r=await fetch('/api/audit-draft',{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',redirect:'error',mode:'same-origin',credentials:'omit',signal:AbortSignal.timeout(60000)});
+  const data=await r.json();
+  if(!r.ok){
+   if(data.error==='invalid_draft_request')alFail('请检查案例 ID、设计标识、版本、工况及温度口径。标识中可用点、下划线和连字符，不可含空格。');
+   if(r.status===404&&data.error==='route_not_found')alFail('当前服务未提供草稿校验接口。草稿留在本页，尚未送审。');
+   if(revision&&[401,403,404,409,412,428].includes(r.status))alFail('模型会话或版本已变化。请回到 Motor-CAD 页刷新并核对来源。');
+   if([409,412].includes(r.status))alFail('正式输入与预览不符，请重新校验。');
+   alFail('草稿未被接受，请检查标识、字段和来源后重试。');
+  }
+  if(snapshot!==JSON.stringify(drPayload())||revision&&mcSession?.tag!==revision)alFail('来源发生了变化，请重新核对。');
+  if(run&&data.run?.ref&&data.run?.counts){
+   alInvalidate();al.error=false;
+   await alShow(data.run);
+   if(al.files.length)al.message+=' 待审输入区仍保留之前选择的 JSON，本轮采用编制页的案例。';
+   dr.notice='已提交本轮，结果可在自动审计页查看。再次送审须重新校验。';
+   view=6;
+  }else if(data.ready===false&&Array.isArray(data.issues)){
+   dr.error=true;dr.issues=data.issues;
+   dr.notice='还有 '+data.issues.length+' 项需要核对。选择问题可返回相应字段。';
+  }else if(!run&&data.ready===true&&typeof data.text==='string'&&typeof data.sha256==='string'){
+   const raw=JSON.parse(data.text);
+   if(raw.schema!=='1.0'||raw.case_id!==payload.case_id||await alHash(alEncoder.encode(data.text))!==data.sha256)alFail('正式输入与摘要或案例标识不符，已停止送审。');
+   dr.preview={text:data.text,sha256:data.sha256,payload:snapshot,revision};
+   dr.notice='输入校验完成。请核对正式输入，工程结论待审计。';
+  }else throw Error();
+ }catch(e){
+  dr.error=true;dr.notice=e.display||(run?'未收到有效回执，请先检查本机归档，避免重复送审。':'无法校验草稿，请检查本机服务。');
+ }finally{
+  dr.busy=false;render();
+  if(view===7)$('#drStatus').scrollIntoView({block:'nearest'});
+  else if(view===6)$('#alMsg')?.scrollIntoView({block:'start'});
+ }
+}
+function drBind(){
+ const body=$('#drBody');wfBind(body);
+ $('#drDemo').disabled=$('#drClear').disabled=dr.busy;
+ $('#drDemo').onclick=()=>drLoad(true);
+ $('#drClear').onclick=()=>drLoad(false);
+ body.oninput=e=>{
+  const el=e.target;
+  if(dr.busy||el.readOnly||el.id==='drConfirm'||el.dataset.prop==='mode')return;
+  if(el.dataset.ident)dr[el.dataset.ident]=el.value;
+  else if(el.dataset.prop){
+   const key=el.closest('[data-key]').dataset.key;
+   const row=drValue(key);
+   row.unit=drFields.find(f=>f[0]===key)[2];row[el.dataset.prop]=el.value;
+   dr.fields[key]=row;
+  }else return;
+  drChanged(el.dataset.ident||el.closest('[data-key]')?.dataset.key);
+ };
+ body.onchange=e=>{
+  if(dr.busy)return;
+  const el=e.target;
+  if(el.id==='drConfirm'){dr.approved=el.checked;$('#drRun').disabled=!dr.approved}
+  else if(el.dataset.prop==='mode')drSetMode(el.closest('[data-key]').dataset.key,el.value);
+ };
+ body.onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b||dr.busy)return;
+  if(b.dataset.goto)drJump(b.dataset.goto);
+  else if(b.dataset.map)drSetMode(b.dataset.map,'mapped');
+  else if(b.id==='drPreview')drSubmit(false);
+  else if(b.id==='drRun')drSubmit(true);
+  else if(b.id==='drSave'&&drCurrent())drSave();
+ };
+}
 function render(){
  $('.localmark').textContent=mcLocal?(view===6?'本机归档':'本机服务'):'离线只读';
- $('#tabs').innerHTML=tabLabels.map((name,i)=>btn('view',i,i===view,name)).join('');
- $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor,loopView][view]();
- if(view===5)mcBind();if(view===6)loopBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
+ document.body.classList.toggle('wlocal',mcLocal);
+ $('#tabs').innerHTML=mcLocal?wfNav():[0,1,2,3,4,5].map(i=>btn('view',i,i===view,tabLabels[i])).join('');
+ $('#pane').innerHTML=[overview,pre,cond,tasks,chain,motor,loopView,drView][view]();
+ if(view===5)mcBind();if(view===6)loopBind();if(view===7)drBind();if(view===0){if(!query&&!D.cases[caseIndex].limited){build();overviewContent();paint()}bindImport()}
 }
 function refocus(k,v){document.querySelector('[data-action="'+k+'"][data-v="'+v+'"]')?.focus({preventScroll:true})}
 document.addEventListener('click',e=>{
+ const refs=document.querySelector('.wrefs[open]');
+ if(refs&&!refs.contains(e.target))refs.open=false;
  const raw=e.target.closest('button[data-raw]');
  if(raw){focusRaw(raw.dataset.raw);return}
  const b=e.target.closest('button[data-action]');if(!b)return;const k=b.dataset.action,v=b.dataset.v;
@@ -5108,7 +6086,17 @@ document.addEventListener('click',e=>{
  }
  if(k==='part'){pickPart(v);return refocus(k,v)}
  if(k==='issue'){issueSel=issueSel===+v?null:+v;overviewContent();return refocus(k,v)}
- if(k==='view'){if(view===6&&+v!==6)alInvalidate();view=+v}
+ if(k==='view'){
+  if(dr.busy||+v===7&&(al.busy||mcBusy||mrBusy))return;
+  if(view===6&&+v===0&&al.current?.cases.length===1&&al.current.cases[0].archive_status==='archived'){
+   if(!al.busy)alTask(()=>alReport(al.current.cases[0].sequence));
+   return;
+  }
+  if(view===6&&+v!==6)alInvalidate();
+  if(view===7&&+v!==7)dr.approved=false;
+  if(+v!==view)window.scrollTo(0,0);
+  view=+v;
+ }
  if(k==='case'){caseIndex=+v;part=null;issueSel=firstIssue()}
  if(k==='round')round=+v;
  if(k==='cond')condition=+v;

@@ -389,6 +389,7 @@ def _verified_outputs(root: Path, row: dict, *, compare: bool = False) -> dict |
             engineering = report.get("engineering_audit") if isinstance(report, dict) else None
             if isinstance(engineering, dict):
                 view["_declared_input"] = engineering.get("original_input")
+                view["_input_basis"] = engineering.get("input_basis")
         return view
     return None
 

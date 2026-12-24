@@ -91,7 +91,8 @@ def audit_view(report: dict) -> dict:
             "execution_status": (result.get("execution") or {}).get("status", "UNKNOWN"), "precision": precision,
             "checks": checks, "coverage": result.get("coverage"),
             "engineering": {k: v for k, v in result.items()
-                            if k not in ("source", "case_hash", "code_digest", "original_input", "coverage", "checks")},
+                            if k not in ("source", "case_hash", "code_digest", "original_input",
+                                         "coverage", "checks", "input_basis")},
             "consistency": {k: v for k, v in physical.items() if k != "execution"},
             "report": {k: v for k, v in report.items()
                        if k not in ("case_id", "source_file", "description", "provenance", "engineering_audit", "consistency")}}
@@ -156,7 +157,10 @@ _OPERATING_FIELDS = ("operating_point", "operating_point_id", "operating_points"
 _OPERATING_PARAMS = ("Ta", "n_rpm", "I_rms", "I_peak", "T_out")
 _EXECUTION_FIELDS = ("status", "executed", "required", "declared", "applicable", "reason", "applicability_reason",
                      "missing_fields", "rejected_fields", "invalid_units", "anomaly", "finding_codes")
-_VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input"}
+_VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input", "_input_basis"}
+_BASIS_CHECKS = ("I1_thermal_kcl", "I2_implied_resistance")
+_BASIS_FIELDS = ("Peddy", "Tref", "alpha")
+_BASIS_SOURCES = ("explicit", "default", "rejected", "not_used", "unknown")
 
 
 def _record(value) -> dict:
@@ -208,11 +212,54 @@ def _engineering_view(view: dict) -> dict:
     return {key: value for key, value in view.items() if key not in _VIEW_METADATA}
 
 
+def _basis_changes(left, right):
+    """已配对且工况可比时比较实际取值来源，缺少历史证据时返回未知。"""
+    groups = [view.get("_input_basis") for view in (left, right)]
+    if not all(isinstance(group, list) for group in groups):
+        return None
+    changes = []
+    for check, field in ((check, field) for check in _BASIS_CHECKS for field in _BASIS_FIELDS):
+        matches = [[row for row in group if isinstance(row, dict)
+                    and row.get("check") == check and row.get("field") == field] for group in groups]
+        before, after = (items[0] if len(items) == 1 and items[0].get("source") in _BASIS_SOURCES
+                         else None for items in matches)
+        old, new = ((row or {}).get("source", "unknown") for row in (before, after))
+        if old == new and old != "unknown":
+            continue
+        if "unknown" in (old, new):
+            kind = "unknown"
+        elif (old, new) == ("explicit", "default"):
+            kind = "weakened"
+        elif (old, new) == ("default", "explicit"):
+            kind = "strengthened"
+        else:
+            kind = "changed"
+        changes.append({"check": check, "field": field, "before": before, "after": after, "kind": kind})
+    return changes
+
+
+def _qualify_thermal_resolution(events, basis_changes):
+    for event in events:
+        if event["code"] != "anomaly_resolved":
+            continue
+        check = event["path"].split("/")[2]
+        if check not in _BASIS_CHECKS:
+            continue
+        kinds = {change["kind"] for change in basis_changes or [] if change["check"] == check}
+        reason = ("input_basis_weakened" if "weakened" in kinds else
+                  "input_basis_unknown" if basis_changes is None or "unknown" in kinds else None)
+        if reason:
+            event.update(code="anomaly_resolution_needs_review", original_code="anomaly_resolved", reason=reason)
+    return events
+
+
 def _compare_pair(left_manifest, right_manifest, before, after, left_view, right_view):
     left, left_problem = left_view
     right, right_problem = right_view
     result = {"before": _trace(left_manifest, before, left_problem), "after": _trace(right_manifest, after, right_problem),
               "factors": [], "changes": [], "coverage_events": []}
+    if before["kind"] == "audit":
+        result["basis_changes"] = None
     if left_problem or right_problem or not left or not right:
         return {**result, "comparison": "unavailable"}
     if before.get("execution_status") in ("EXECUTION_ERROR", "INPUT_ERROR") or after.get("execution_status") in (
@@ -240,21 +287,25 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
     result["confirmation_order_changed"] = bool(order_change)
     result["precision"] = {"before": left.get("precision", "original_strings"),
                            "after": right.get("precision", "original_strings")}
+    if not mapping:
+        comparability = _audit_comparability(before, after, left, right, scope_change=scope_change,
+                                             version_change=version_change)
+        comparable = comparability == "comparable"
+        result["engineering_comparability"] = comparability
+        if comparable:
+            result["basis_changes"] = _basis_changes(left, right)
     if input_change or scope_change:
         changes = list(_diff({k: before.get(k) for k in inputs}, {k: after.get(k) for k in inputs}, "/input"))
         changes.extend(_diff(config_a, config_b, "/configuration"))
         if not mapping:
-            comparability = _audit_comparability(before, after, left, right, scope_change=scope_change,
-                                                 version_change=version_change)
-            comparable = comparability == "comparable"
-            result["engineering_comparability"] = comparability
             if comparable:
                 changes.extend(_diff(left["_declared_input"], right["_declared_input"], "/input/fields"))
             project = _engineering_view if comparable else _execution_view
             prior, current = project(left), project(right)
             changes.extend(_diff(prior, current))
             if "UNKNOWN" not in (left["status"], right["status"]):
-                result["coverage_events"] = _coverage_events(prior, current, comparable=comparable)
+                events = _coverage_events(prior, current, comparable=comparable)
+                result["coverage_events"] = _qualify_thermal_resolution(events, result["basis_changes"])
         return {**result, "comparison": "multifactor" if len(factors) > 1 else factors[0], "changes": changes}
     if (mapping and (not left.get("equivalence_verified") or not right.get("equivalence_verified"))) or (
         not mapping and "UNKNOWN" in (left.get("status"), right.get("status"))
@@ -269,8 +320,9 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
         classification = factors[0]
     else:
         classification = "engineering_changed" if changes else "same_engineering"
-    return {**result, "comparison": classification, "changes": changes,
-            "coverage_events": _coverage_events(left, right) if not mapping else []}
+    if not mapping:
+        result["coverage_events"] = _qualify_thermal_resolution(_coverage_events(left, right), result["basis_changes"])
+    return {**result, "comparison": classification, "changes": changes}
 
 
 def compare_entries(before: dict, after: dict, before_views: dict, after_views: dict) -> dict:

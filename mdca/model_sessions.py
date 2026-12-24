@@ -1,6 +1,7 @@
 """本地模型会话。保存解析快照和人工声明，映射状态由现有内核计算。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from http import HTTPStatus
@@ -99,6 +100,14 @@ class SessionStore:
             session = self._current(token, revision)
             self._put(token, session)
             return session
+
+    @contextmanager
+    def current_for_audit(self, token: str, revision: int):
+        """归档期间保留当前修订，确认、撤销及替换按同一把锁排序。"""
+        with self._lock:
+            session = self._current(token, revision)
+            self._put(token, session)
+            yield session
 
     def replace_model(self, token: str, revision: int, document: MotDocument, preview: MappingPreview) -> ModelSession:
         with self._lock:

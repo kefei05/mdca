@@ -404,6 +404,7 @@ def _summary(ref, metadata, manifest, reports):
             "execution_status": entry.get("execution_status"),
             "coverage": dict(coverage), "required_total": required, "required_executed": executed,
             "issues": issues, "status_reasons": result.get("status_reasons", []),
+            "input_basis": _safe_value(result.get("input_basis")),
             "failure": row["failure"] or entry.get("failure"),
         })
     return {"ref": ref, "created_at": manifest["created_at"], "replayed_from": metadata["replayed_from"],
@@ -444,10 +445,12 @@ def _comparison(left, right):
             entry["engineering_comparability"] = "design_changed" if not same_design else "operating_context_changed"
             entry["changes"] = []
         comparable = (entry.get("engineering_comparability", "comparable") == "comparable"
-                      and entry["comparison"] not in ("unavailable", "execution_unavailable", "unpaired"))
+                      and entry["comparison"] not in ("unavailable", "execution_unavailable", "unpaired",
+                                                      "duplicate_identity", "missing_pairing_identity", "needs_review"))
         if not comparable and "engineering_comparability" not in entry:
             entry["engineering_comparability"] = "context_unavailable"
         if not comparable:
+            entry["basis_changes"] = None
             entry["coverage_events"] = [
                 {"code": event["code"], "path": event["path"],
                  **{side: (event[side] or {}).get("status") for side in ("before", "after")}}
@@ -461,6 +464,21 @@ def _comparison(left, right):
         for entry in comparison["entries"]))
     comparison["evidence_changed"] = first["evidence"] != second["evidence"]
     return comparison
+
+
+def _compare_response(left, right):
+    comparison = _comparison(left, right)
+    summaries = {}
+    for side, run in (("before", left), ("after", right)):
+        sequences = {entry[side]["case_sequence"] for entry in comparison["entries"]
+                     if entry.get("engineering_comparability") == "comparable"
+                     and isinstance(entry.get(side), dict)}
+        summary = run["summary"]
+        summaries[side] = {**summary, "cases": [
+            case if case["sequence"] in sequences else {**case, "input_basis": None}
+            for case in summary["cases"]
+        ]}
+    return _safe_value({**summaries, "comparison": comparison}, pointers=True)
 
 
 def audit_loop(root, data):
@@ -492,8 +510,7 @@ def audit_loop(root, data):
         if action == "compare":
             left = _load(directory, refs["before"])
             right = _load(directory, refs["after"])
-            return _safe_value({"before": left["summary"], "after": right["summary"],
-                                "comparison": _comparison(left, right)}, pointers=True)
+            return _compare_response(left, right)
         prior = _load(directory, refs["ref"])
         if action == "open":
             return {"run": prior["summary"]}

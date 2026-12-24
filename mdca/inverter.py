@@ -640,7 +640,7 @@ def audit_thermal_kcl_and_inversion(
     params: Mapping[str, Any],
     reported: Optional[Mapping[str, Any]] = None,
     meta: Optional[Mapping[str, Any]] = None,
-    *, skip_i1: bool = False, skip_i2: bool = False, rejected=(),
+    *, skip_i1: bool = False, skip_i2: bool = False, rejected=(), thermal_inputs_used=None,
 ) -> Tuple[Dict[str, Any], List[AuditFinding]]:
     """单工况热网络反推与 KCL 守恒残差审计（I1 & I2）。
 
@@ -661,10 +661,10 @@ def audit_thermal_kcl_and_inversion(
     declared_peddy = _extract_val(params, "Peddy")
     peddy = _first_value(declared_peddy, 0.0)
     ta = _extract_val(params, "Ta")
-    alpha = _extract_val(params, "alpha")
+    declared_alpha = alpha = _extract_val(params, "alpha")
     if alpha is None:
         alpha = ALPHA_CU_DEFAULT
-    tref = _extract_val(params, "Tref")
+    declared_tref = tref = _extract_val(params, "Tref")
     if tref is None:
         tref = TREF_DEFAULT
 
@@ -691,6 +691,10 @@ def audit_thermal_kcl_and_inversion(
         req = rws + rsa
         g_true = alpha * req * pcu0
         _finite_calculation(req, g_true)
+        i1_used = (thermal_inputs_used.setdefault("I1_thermal_kcl", {})
+                   if thermal_inputs_used is not None else None)
+        if i1_used is not None:
+            i1_used["alpha"] = (alpha, declared_alpha is None)
         # 门槛随申报的读数不确定度放宽：真实台架 ±2 K 的电偶误差不该被当成建模错误。
         tw_unc = _declared_uncertainty(rep, "Tw_unc")
         tr_unc = _declared_uncertainty(rep, "Tr_unc")
@@ -722,6 +726,9 @@ def audit_thermal_kcl_and_inversion(
             pcu_true = pcu0 * (1.0 + alpha * (tw_true - tref))
             ts_true = ta + rsa * (pcu_true + pfe + peddy)
             _finite_calculation(n_true, tw_true, pcu_true, ts_true)
+            if i1_used is not None:
+                i1_used["Peddy"] = (peddy, declared_peddy is None)
+                i1_used["Tref"] = (tref, declared_tref is None)
             tr_true = None
             if tr_basis_ready and rrs is not None and peddy > 0:
                 tr_true = ts_true + rrs * peddy
@@ -834,6 +841,12 @@ def audit_thermal_kcl_and_inversion(
         ptot_at_tw = pcu_at_tw + pfe + peddy
         delta_tw_ta = tw_v - ta
         _finite_calculation(pcu_at_tw, ptot_at_tw, delta_tw_ta)
+        if thermal_inputs_used is not None:
+            thermal_inputs_used["I2_implied_resistance"] = {
+                "Peddy": (peddy, declared_peddy is None),
+                "Tref": (tref, declared_tref is None),
+                "alpha": (alpha, declared_alpha is None),
+            }
 
         i2_detail: Dict[str, Any] = {
             "comparison": dict(Tw_C=tw_v, Ta_C=ta, rise_K=delta_tw_ta, Pcu_W=pcu_at_tw,
@@ -1616,9 +1629,11 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
     if not (common | {"Tw"}) & invalid.keys():
         skip.discard(i2_name)
     em_rep, em_findings = audit_electromagnetic_chain(usable, meta=meta, skip_checks=skip)
+    thermal_inputs_used = {}
     th_rep, th_findings = audit_thermal_kcl_and_inversion(
         usable, reported=effective_reported, meta=meta,
-        skip_i1=i1_name in skip, skip_i2=i2_name in skip, rejected=invalid)
+        skip_i1=i1_name in skip, skip_i2=i2_name in skip, rejected=invalid,
+        thermal_inputs_used=thermal_inputs_used)
 
     all_findings: List[AuditFinding] = list(em_findings) + list(th_findings)
     checks_run: List[str] = list(em_rep["checks_run"]) + list(th_rep["checks_run"])
@@ -1720,6 +1735,7 @@ def audit_case_consistency(case: Any, raw_doc: Optional[Mapping[str, Any]] = Non
             row["reason"] = "依赖字段被门控拒绝：" + "、".join(record["rejected_fields"])
 
     return {
+        "_thermal_inputs_used": thermal_inputs_used,  # 由工程报告构造器消费。
         "ran": bool(checks_run),
         "checks_run": checks_run,
         "coverage": coverage,
