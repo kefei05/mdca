@@ -296,7 +296,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return None
         try:
             data = self.rfile.read(size)
-        except TimeoutError:
+        except (TimeoutError, socket.timeout):
             self._error(HTTPStatus.REQUEST_TIMEOUT, "upload_timeout")
             return None
         if len(data) != size:
