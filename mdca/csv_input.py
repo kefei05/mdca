@@ -5,7 +5,7 @@ import csv
 import math
 import re
 
-from .schema import SCHEMA_VERSION, validate_document
+from .schema import CASE_ID_RE, SCHEMA_VERSION, validate_document
 
 
 REQUIRED_COLUMNS = ("case_id", "Tw_max[C]", "Pcu", "Pfe", "Ta")
@@ -49,12 +49,19 @@ def parse_header(columns, units):
 
 
 def number(text, field):
+    if "_" in text:
+        raise ValueError(f"{field} 数值不能含下划线")
     try:
         value = float(text)
     except ValueError:
         raise ValueError(f"{field} 需要数字") from None
     if not math.isfinite(value):
         raise ValueError(f"{field} 需要有限数值")
+    if value == 0:
+        # 只用有效数字判断是否显式为零，指数位不参与。
+        significand = text.lower().partition("e")[0]
+        if any(int(char) for char in significand if char.isdecimal()):
+            raise ValueError(f"{field} 非零数值下溢为零")
     return value
 
 
@@ -104,7 +111,7 @@ def make_document(row, parameters):
     return doc
 
 
-def read_csv(path, units):
+def read_csv_records(path, units, *, on_numeric_columns=None):
     """逐行解析以隔离未闭合引号，行号含表头与空白行。"""
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
         try:
@@ -116,18 +123,33 @@ def read_csv(path, units):
         except csv.Error as exc:
             raise ValueError(f"CSV 表头错误 {exc}") from exc
         names, parameters = parse_header([name.strip() for name in header], units)
+        if on_numeric_columns is not None:
+            from .audit_core import _norm_unit
+
+            on_numeric_columns({name: _norm_unit(unit) == _norm_unit(units[name])
+                                for name, unit in parameters.items()})
         for line, raw in enumerate(stream, 2):
             if not raw.strip():
                 continue
+            case_id = None
             try:
                 raw.encode("utf-8")
                 cells = next(csv.reader([raw], strict=True))
                 if len(cells) != len(names):
                     raise ValueError(f"应有 {len(names)} 列，实际 {len(cells)} 列")
-                doc = make_document(dict(zip(names, (cell.strip() for cell in cells))), parameters)
+                row = dict(zip(names, (cell.strip() for cell in cells)))
+                if CASE_ID_RE.fullmatch(row["case_id"]):
+                    case_id = row["case_id"]
+                doc = make_document(row, parameters)
             except UnicodeError:
-                yield line, None, "不是有效的 UTF-8 文本"
+                yield line, None, "不是有效的 UTF-8 文本", None
             except (ValueError, csv.Error) as exc:
-                yield line, None, str(exc)
+                yield line, None, str(exc), case_id
             else:
-                yield line, doc, None
+                yield line, doc, None, case_id
+
+
+def read_csv(path, units):
+    """逐行返回行号、候选文档和错误。"""
+    for line, doc, error, _ in read_csv_records(path, units):
+        yield line, doc, error

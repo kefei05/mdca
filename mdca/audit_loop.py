@@ -14,6 +14,9 @@ from .design_compare import compare_designs
 from .motorcad_native import ORIGIN_FIELDS, describe_result_origin
 from .replay import (AuditConfig, AuditInput, ReplayError, archive_run, compare_runs,
                      load_manifest, replay_run)
+from .replay_compare import (
+    PUBLIC_COMPARABILITY_PATHS, PUBLIC_LOAD_CASE_PATHS, _point_identity_claims, load_case_claims, load_case_conflict_paths,
+)
 from .schema import CASE_ID_RE, SCHEMA_VERSION
 
 
@@ -201,19 +204,37 @@ def _inspect_case(item):
     return row, None
 
 
-def _start(root, request):
-    labels = {key: request.get(key) for key in _IDENTITY_KEYS}
-    cases = request.get("cases")
-    if (not all(_matches(_IDENTIFIER, value) for value in labels.values())
-            or not isinstance(cases, list) or not 1 <= len(cases) <= 20):
+def _inspect_cases(cases):
+    if not isinstance(cases, list) or not 1 <= len(cases) <= 20:
         raise _invalid()
+    inspected = [_inspect_case(case) for case in cases]
+    ids = Counter(row["case_id"] for row, raw in inspected if raw is not None)
+    for index, (row, raw) in enumerate(inspected):
+        if raw is not None and ids[row["case_id"]] > 1:
+            row["failure"] = {"stage": "input", "code": "duplicate_case_id"}
+            inspected[index] = (row, None)
+    return inspected
+
+
+def _revision_input(data, revision):
+    """把完整修订回执承诺写入新正式输入，覆盖撤回依据等非申报字段。"""
+    document = _decode(data)
+    canonical = json.dumps(revision, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                           separators=(",", ":")).encode("utf-8")
+    document["audit_draft"]["revision_sha256"] = _digest(canonical)
+    return _encode(document)
+
+
+def _start(root, request, *, revision=None):
+    labels = {key: request.get(key) for key in _IDENTITY_KEYS}
+    if not all(_matches(_IDENTIFIER, value) for value in labels.values()):
+        raise _invalid()
+    inspected = _inspect_cases(request.get("cases"))
     evidence = None
     if "evidence" in request:
-        if len(cases) != 1:
+        if len(inspected) != 1:
             raise _invalid()
         evidence = _evidence(request["evidence"])
-    inspected = [_inspect_case(case) for case in cases]
-    ids = Counter(row["case_id"] for row, _ in inspected)
     entries = []
     metadata = {"identity": labels, "evidence": evidence, "replayed_from": None,
                 "cases": [row for row, _ in inspected]}
@@ -221,9 +242,11 @@ def _start(root, request):
         for row, raw in inspected:
             if raw is None:
                 continue
-            if ids[row["case_id"]] > 1:
-                row["failure"] = {"stage": "input", "code": "duplicate_case_id"}
-                continue
+            if revision is not None:
+                raw = _revision_input(raw, revision)
+                if len(raw) > MAX_CASE_BYTES:
+                    raise AuditLoopError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "case_too_large")
+                row["input_sha256"] = _digest(raw)
             path = Path(staging) / f"{len(entries) + 1:06d}.json"
             path.write_bytes(raw)
             entries.append(AuditInput(row["case_id"], path, AuditConfig(purpose="thermal"), retain_input=True))
@@ -232,6 +255,8 @@ def _start(root, request):
     # 声称的旁证仅随有效正式输入封存。
     if evidence is not None and not entries:
         metadata["evidence"] = None
+    if revision is not None:
+        metadata["revision"] = revision
     return _finish(root, directory, metadata)
 
 
@@ -271,7 +296,7 @@ def _load(root, ref, *, retain_inputs=False):
         metadata = _decode(data)
         manifest_data = _read(directory, "manifest.json")
         if (not isinstance(metadata, dict)
-                or metadata.keys() != {"version", "run_id", "manifest_sha256", "identity",
+                or metadata.keys() - {"revision"} != {"version", "run_id", "manifest_sha256", "identity",
                                        "cases", "evidence", "replayed_from"}
                 or type(metadata["version"]) is not int or metadata["version"] != 1
                 or metadata["run_id"] != ref["run_id"]
@@ -281,7 +306,7 @@ def _load(root, ref, *, retain_inputs=False):
         if manifest["run_id"] != ref["run_id"] or manifest != _decode(manifest_data):
             raise _mismatch()
         cases_by_entry = _check_metadata(metadata, manifest)
-        reports, inputs = {}, {}
+        reports, inputs, load_conflicts = {}, {}, {}
         for row in manifest["entries"]:
             seq = row["sequence"]
             case = cases_by_entry[seq]
@@ -308,6 +333,8 @@ def _load(root, ref, *, retain_inputs=False):
                     if (original.get("case_id") != case["case_id"] or original.get("schema") != SCHEMA_VERSION
                             or link["sha256"] != case["input_sha256"]):
                         raise _mismatch()
+                    if row["archive_status"] == "archived":
+                        load_conflicts[seq] = load_case_conflict_paths(load_case_claims(original))
                     if retain_inputs:
                         inputs[seq] = original
                 if slot == "report":
@@ -316,7 +343,7 @@ def _load(root, ref, *, retain_inputs=False):
                         raise _mismatch()
                     if row["archive_status"] == "archived":
                         reports[seq] = report
-        summary = _summary(ref, metadata, manifest, reports)
+        summary = _summary(ref, metadata, manifest, reports, load_conflicts)
         return {"directory": directory, "metadata": metadata, "summary": summary, "reports": reports,
                 "inputs": inputs, "manifest": manifest}
     except (OSError, KeyError, IndexError, TypeError, ValueError, AttributeError, RecursionError):
@@ -375,17 +402,32 @@ def _check_metadata(metadata, manifest):
                                for row in base["results"]]
         if _evidence(base) != evidence:
             raise _mismatch()
+    if "revision" in metadata:
+        revision = metadata["revision"]
+        source = revision["source"]
+        if (len(cases) != 1 or revision.keys() != {"source", "changes", "reason"}
+                or type(source["sequence"]) is not int or not 1 <= source["sequence"] <= 20
+                or not _matches(_HEX64, source["sha256"]) or source["case_id"] != cases[0]["case_id"]
+                or any(source[key] != identity[key] for key in _IDENTITY_KEYS)
+                or not isinstance(revision["changes"], list) or not revision["changes"]):
+            raise _mismatch()
+        _ref(source["ref"])
     return checked
 
 
-def _summary(ref, metadata, manifest, reports):
+def _summary(ref, metadata, manifest, reports, load_conflicts):
     case_summaries = []
+    report_view_hashes = []
     totals = Counter({**dict.fromkeys(_COVERAGE.values(), 0), "archived": 0, "failed": 0})
     required_total = required_executed = 0
     for sequence, row in enumerate(metadata["cases"], 1):
         index = row["entry"]
         entry = manifest["entries"][index - 1] if index else {}
-        result = reports.get(index, {}).get("engineering_audit", {})
+        report = reports.get(index)
+        result = report.get("engineering_audit", {}) if report is not None else {}
+        # 摘要绑定客户端实际收到的脱敏正文。
+        report_view_hashes.append(_digest(_encode(_safe_value(report))) if report is not None else None)
+        case_hash = result.get("case_hash")
         checks = result.get("checks", [])
         coverage = Counter(dict.fromkeys(_COVERAGE.values(), 0))
         issues = []
@@ -404,6 +446,7 @@ def _summary(ref, metadata, manifest, reports):
         totals[status] += 1
         case_summaries.append({
             "sequence": sequence, "entry": index, "case_id": row["case_id"], "input_sha256": row["input_sha256"],
+            "case_hash": case_hash if _matches(_HEX64, case_hash) else None,
             "archive_status": status, "engineering_status": entry.get("engineering_status"),
             "execution_status": entry.get("execution_status"),
             "coverage": dict(coverage), "required_total": required, "required_executed": executed,
@@ -411,8 +454,12 @@ def _summary(ref, metadata, manifest, reports):
             "input_basis": _safe_value(result.get("input_basis")),
             "failure": row["failure"] or entry.get("failure"),
         })
-    return {"ref": ref, "created_at": manifest["created_at"], "replayed_from": metadata["replayed_from"],
+        if load_conflicts.get(index):
+            case_summaries[-1]["load_case_conflict_paths"] = load_conflicts[index]
+    revision = {"revision": _safe_value(metadata["revision"])} if "revision" in metadata else {}
+    return {**revision, "ref": ref, "created_at": manifest["created_at"], "replayed_from": metadata["replayed_from"],
             **metadata["identity"], "counts": dict(totals), "cases": case_summaries,
+            "report_view_sha256": report_view_hashes,
             "required_total": required_total, "required_executed": required_executed,
             "archive_status": ("failed" if not totals["archived"] else "partial" if totals["failed"] else "complete"),
             "evidence": metadata["evidence"]}
@@ -439,15 +486,36 @@ def _comparison(left, right):
                 trace = trace[0] if len(trace) == 1 else None
             if trace is not None:
                 checks = left["reports"].get(trace["sequence"], {}).get("engineering_audit", {}).get("checks", [])
+                executed = {}
+                for check in checks:
+                    path = "/checks/" + check["check"]
+                    if check.get("executed") is True:
+                        executed.setdefault(path, check.get("status"))
+                    for name, node in sorted(check.get("nodes", {}).items()):
+                        if node.get("status") == "EXECUTED":
+                            executed.setdefault(path + "/nodes/" + name, "EXECUTED")
+                present = {event["path"] for event in entry["coverage_events"] if event["code"] == "coverage_lost"}
                 entry["coverage_events"].extend(
-                    {"code": "coverage_lost", "path": "/checks/" + check["check"],
-                     "before": check, "after": None}
-                    for check in checks if check.get("executed") is True
+                    {"code": "coverage_lost", "path": path, "before": {"status": status}, "after": None}
+                    for path, status in executed.items() if path not in present
                 )
         entry.setdefault("changes", [])
         if not (same_design and same_point):
             entry["engineering_comparability"] = "design_changed" if not same_design else "operating_context_changed"
+            entry.pop("comparability_paths", None)
             entry["changes"] = []
+        elif entry.get("engineering_comparability") == "comparable":
+            conflicting_paths = set()
+            for side, run in (("before", left), ("after", right)):
+                report = run["reports"].get(entry[side]["sequence"], {}).get("engineering_audit", {})
+                document = report.get("original_input")
+                if isinstance(document, dict):
+                    conflicting_paths.update(path for path, point in _point_identity_claims(document).items()
+                                             if point != run["summary"]["point_id"])
+            if conflicting_paths:
+                entry["engineering_comparability"] = "operating_context_changed"
+                entry["comparability_paths"] = sorted(conflicting_paths)
+                entry["changes"] = []
         comparable = (entry.get("engineering_comparability", "comparable") == "comparable"
                       and entry["comparison"] not in ("unavailable", "execution_unavailable", "unpaired",
                                                       "duplicate_identity", "missing_pairing_identity", "needs_review"))
@@ -467,7 +535,32 @@ def _comparison(left, right):
                                         "duplicate_identity", "missing_pairing_identity", "needs_review")
         for entry in comparison["entries"]))
     comparison["evidence_changed"] = first["evidence"] != second["evidence"]
+    if "revision" in second:
+        from .audit_revision import enrich_comparison
+        return enrich_comparison(left, right, comparison)
     return comparison
+
+
+def _safe_comparison_response(response):
+    """仅服务生成的比较条目可回传经过白名单的案内路径。"""
+    safe = _safe_value(response, pointers=True)
+    for entry, projected in zip(response["comparison"]["entries"], safe["comparison"]["entries"]):
+        if "comparability_paths" in entry:
+            projected.pop("comparability_paths", None)
+            paths = [path for path in entry["comparability_paths"]
+                     if isinstance(path, str) and path in PUBLIC_COMPARABILITY_PATHS]
+            if paths:
+                projected["comparability_paths"] = paths
+    for key in ("run", "before", "after"):
+        if key not in response:
+            continue
+        for case, projected in zip(response[key]["cases"], safe[key]["cases"]):
+            paths = [path for path in case.get("load_case_conflict_paths", [])
+                     if isinstance(path, str) and path in PUBLIC_LOAD_CASE_PATHS]
+            projected.pop("load_case_conflict_paths", None)
+            if paths:
+                projected["load_case_conflict_paths"] = paths
+    return safe
 
 
 def _compare_response(left, right):
@@ -482,7 +575,7 @@ def _compare_response(left, right):
             case if case["sequence"] in sequences else {**case, "input_basis": None}
             for case in summary["cases"]
         ]}
-    return _safe_value({**summaries, "comparison": comparison}, pointers=True)
+    return _safe_comparison_response({**summaries, "comparison": comparison})
 
 
 def _design_items(items):
@@ -528,8 +621,21 @@ def audit_loop(root, data):
     except (ValueError, RecursionError):
         raise _invalid() from None
     action = request.get("action") if isinstance(request, dict) else None
+    if action == "review_packet":
+        from .audit_packet import review_packet
+        try:
+            return review_packet(root, request)
+        except (ReplayError, OSError):
+            raise AuditLoopError(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_archive_failed") from None
+    if action in ("revision", "preview_revision", "run_revision"):
+        from .audit_revision import audit_revision
+        try:
+            return audit_revision(root, request)
+        except (ReplayError, OSError):
+            raise AuditLoopError(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_archive_failed") from None
     keys = {
         "run": {"action", "confirmed", *_IDENTITY_KEYS, "cases"},
+        "inspect_inputs": {"action", "cases"},
         "open": {"action", "ref"}, "replay": {"action", "ref", "confirmed"},
         "compare": {"action", "before", "after"}, "report": {"action", "ref", "sequence"},
         "compare_designs": {"action", "items", "context", "scoring"},
@@ -539,8 +645,16 @@ def audit_loop(root, data):
     actual = request.keys() - {"evidence"} if action == "run" else request.keys()
     if action in ("run", "replay") and request.get("confirmed") is not True:
         raise AuditLoopError(HTTPStatus.BAD_REQUEST, "audit_confirmation_required")
-    if actual != keys[action]:
+    text_report = action == "report" and request.get("report_format") == "json_text"
+    expected = keys[action] | {"report_format"} if text_report else keys[action]
+    if actual != expected:
         raise _invalid()
+    if action == "inspect_inputs":
+        return {"request_sha256": _digest(data), "cases": [
+            {"sequence": sequence, "case_id": row["case_id"],
+             "input_sha256": row["input_sha256"], "failure": row["failure"]}
+            for sequence, (row, _) in enumerate(_inspect_cases(request["cases"]), 1)
+        ]}
     refs = {key: _ref(request[key]) for key in ("ref", "before", "after") if key in request}
     if action == "report" and (type(request["sequence"]) is not int or not 1 <= request["sequence"] <= 20):
         raise _invalid()
@@ -560,17 +674,25 @@ def audit_loop(root, data):
             return {"run": prior["summary"]}
         if action == "report":
             sequence = request["sequence"]
-            rows = prior["metadata"]["cases"]
-            if sequence > len(rows):
+            summary = prior["summary"]
+            if sequence > len(summary["cases"]):
                 raise _invalid()
-            report = prior["reports"].get(rows[sequence - 1]["entry"])
+            case = summary["cases"][sequence - 1]
+            report = prior["reports"].get(case["entry"])
             if report is None:
                 raise AuditLoopError(HTTPStatus.NOT_FOUND, "audit_report_not_found")
-            return {"report": _safe_value(report)}
+            binding = {key: case[key] for key in ("sequence", "case_id", "input_sha256", "case_hash")}
+            binding.update(ref=summary["ref"], report_view_sha256=summary["report_view_sha256"][sequence - 1])
+            view = _safe_value(report)
+            if text_report:
+                return {"report_json": _encode(view).decode("utf-8"), "binding": binding}
+            return {"report": view, "binding": binding}
         metadata = {key: prior["metadata"][key] for key in ("identity", "cases", "evidence")}
         metadata["replayed_from"] = request["ref"]
+        if "revision" in prior["metadata"]:
+            metadata["revision"] = prior["metadata"]["revision"]
         path = replay_run(prior["directory"], directory)
         replayed = _finish(directory, path, metadata)
-        return _safe_value({"run": replayed["summary"], "comparison": _comparison(prior, replayed)}, pointers=True)
+        return _safe_comparison_response({"run": replayed["summary"], "comparison": _comparison(prior, replayed)})
     except (ReplayError, OSError):
         raise AuditLoopError(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_archive_failed") from None
