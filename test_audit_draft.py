@@ -97,6 +97,29 @@ class DraftApiTests(unittest.TestCase):
         self.assertNotIn("X-MDCA-Session", headers)
         self.assertFalse(self.root.exists())
 
+    def test_evidence_requires_declared_content_without_rewriting_valid_originals(self):
+        bad = ("待补充", "待\u200b确\u2060认", "\u115f\u3164\u2800", "Ｎ．Ａ．", "T.B.D.",
+               "\u034f\ufe0f", "not-available", "\u200b \u3000", "\ufff0", "\u0300", "T.\ufff0B.D.")
+        for evidence in bad:
+            with self.subTest(evidence=evidence):
+                for field in ("params.Pcu", "params.Peddy"):
+                    self.payload["fields"][field]["evidence"] = evidence
+                result = self.preview()
+                self.assertFalse(result["ready"])
+                for field in ("params.Pcu", "params.Peddy"):
+                    self.assertIn((field, "missing_evidence"),
+                                  [(issue["field"], issue["code"]) for issue in result["issues"]])
+                text = f"Pcu\t50\tW\tmeasured\t{evidence}\n"
+                _, pasted, _ = self.request(dict(action="paste", text=text))
+                self.assertFalse(pasted["ready"])
+                self.assertEqual(pasted["issues"][0]["code"], "missing_evidence")
+        for evidence in ("N.A.042", "TBD-74", "暂无-003", " 无载测量　试验 3.2 ", "Cafe\u0300-001", "Cafè-002"):
+            with self.subTest(evidence=evidence):
+                text = f"Pcu\t50\tW\tmeasured\t{evidence}\n"
+                _, pasted, _ = self.request(dict(action="paste", text=text))
+                self.assertTrue(pasted["ready"], pasted)
+                self.assertEqual(pasted["fields"]["params.Pcu"]["evidence"], evidence)
+
     def test_paste_rejects_batch_and_reports_physical_lines(self):
         lines = [
             "field\tvalue\tunit\tmethod\tevidence",

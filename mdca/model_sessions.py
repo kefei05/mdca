@@ -129,6 +129,11 @@ class SessionStore:
         return updated
 
     def confirm(self, token: str, revision: int, claim: MappingConfirmation) -> ModelSession:
+        session, _ = self.confirm_with_outcome(token, revision, claim)
+        return session
+
+    def confirm_with_outcome(self, token: str, revision: int, claim: MappingConfirmation) -> tuple[ModelSession, bool]:
+        """返回会话和本次声明是否完全重复。"""
         session = self.get(token, revision)
         if (claim.file_sha256 != session.document.file_sha256 or type(claim.mapping_version) is not int
                 or claim.mapping_version != session.preview.mapping_version):
@@ -137,11 +142,11 @@ class SessionStore:
         canonical = json.dumps(asdict(claim), sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")
         digest = sha256(canonical).digest()
         if any(digest == existing.digest for existing in session.confirmations):
-            return self.get(token, revision)
+            return self.get(token, revision), True
         if len(session.confirmations) >= MAX_CONFIRMATIONS:
             raise SessionError(HTTPStatus.CONFLICT, "confirmation_capacity_reached")
         entry = SessionConfirmation(session.next_id, claim, digest)
-        return self._recalculate(token, session, (*session.confirmations, entry), session.next_id + 1)
+        return self._recalculate(token, session, (*session.confirmations, entry), session.next_id + 1), False
 
     def revoke(self, token: str, revision: int, confirmation_id: int) -> ModelSession:
         session = self.get(token, revision)

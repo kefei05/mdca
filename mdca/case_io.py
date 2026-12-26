@@ -6,15 +6,15 @@ import math
 import os
 from collections import defaultdict
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
 from . import run_diagnostics as diag
 from .plugins import PluginError, split_plugin_args
-from .schema import read_jsonl
-from .csv_input import read_csv
+from .schema import CASE_ID_RE, read_jsonl
+from .csv_input import read_csv_records
 
 
 def split_batch_plugins(argv):
@@ -82,6 +82,7 @@ class Candidate:
     line: int | None = None
     index: int | None = None
     sequence: int = 0
+    csv_numeric_columns: dict[str, bool] | None = field(default=None, repr=False, compare=False)
 
     def diagnostic_fields(self):
         fields = {"case_id": self.case.case_id[:80], "source_file": diag.source_label(self.path)}
@@ -131,13 +132,15 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
     if protected is None:
         protected = set()
 
-    def failure(event, label, reason, exc=None, *, record=False):
+    def failure(event, label, reason, exc=None, *, record=False, case_id=None):
         nonlocal sequence
         diag.input_problem(event, label, exc)
         entry = {"source": str(label), "reason": reason, "stage": "input"}
         if record or event == "input_record_failed":
             sequence += 1
             entry["sequence"] = sequence
+        if arrays and isinstance(case_id, str) and CASE_ID_RE.fullmatch(case_id):
+            entry["case_id"] = case_id
         failures.append(entry)
 
     with diag.stage("input_scan", targets=len(targets)):
@@ -158,7 +161,7 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
                 protected.add(path)
                 failure("input_file_failed", target, f"{type(exc).__name__}: {exc}", exc)
 
-    def append(doc, path, *, line=None, index=None):
+    def append(doc, path, *, line=None, index=None, csv_numeric_columns=None):
         nonlocal sequence
         sources = doc.get("sources") if isinstance(doc, dict) else None
         if isinstance(sources, list):
@@ -176,10 +179,11 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
             case = parse(doc, source, source_path=path.absolute())
         except Exception as exc:
             event = "input_file_failed" if line is None and index is None else "input_record_failed"
-            failure(event, label, f"{type(exc).__name__}: {exc}", exc, record=True)
+            failure(event, label, f"{type(exc).__name__}: {exc}", exc, record=True,
+                    case_id=doc.get("case_id") if isinstance(doc, dict) else None)
         else:
             sequence += 1
-            found.append(Candidate(case, path, label, line, index, sequence))
+            found.append(Candidate(case, path, label, line, index, sequence, csv_numeric_columns))
             diag.count("loaded")
 
     protected.update(files)
@@ -189,11 +193,15 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
             with diag.stage("input_read", source=diag.source_label(path)):
                 if path.suffix.lower() == ".csv":
                     from .audit_core import OPTIONAL, REQUIRED_A
-                    for line, doc, error in read_csv(path, {**REQUIRED_A, **OPTIONAL}):
+                    numeric_columns = {}
+                    records = read_csv_records(path, {**REQUIRED_A, **OPTIONAL},
+                                               on_numeric_columns=numeric_columns.update)
+                    for line, doc, error, case_id in records:
                         if error:
-                            failure("input_record_failed", f"{labels[path]}:{line}", f"CSV 解析失败 {error}")
+                            failure("input_record_failed", f"{labels[path]}:{line}",
+                                    f"CSV 解析失败 {error}", case_id=case_id)
                         else:
-                            append(doc, path, line=line)
+                            append(doc, path, line=line, csv_numeric_columns=numeric_columns)
                 elif path.suffix.lower() == ".jsonl":
                     for line, doc, error in read_jsonl(path):
                         if error:
@@ -215,7 +223,7 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
     return found, failures
 
 
-def run_cases_serial(candidates, invoke, failures, *, propagate_single=False):
+def run_cases_serial(candidates, invoke, failures, *, propagate_single=False, keep_failure_ids=False):
     """逐案执行并记录可恢复的异常，输出与账本由调用方处理。"""
     for candidate in candidates:
         try:
@@ -225,8 +233,11 @@ def run_cases_serial(candidates, invoke, failures, *, propagate_single=False):
         except Exception as exc:
             if propagate_single and len(candidates) == 1 and not failures and not isinstance(exc, ArithmeticError):
                 raise
-            failures.append({"source": candidate.label, "stage": "execution",
-                             "code": "numeric_error" if isinstance(exc, ArithmeticError) else "execution_error",
-                             "reason": type(exc).__name__, "sequence": candidate.sequence})
+            failure = {"source": candidate.label, "stage": "execution",
+                       "code": "numeric_error" if isinstance(exc, ArithmeticError) else "execution_error",
+                       "reason": type(exc).__name__, "sequence": candidate.sequence}
+            if keep_failure_ids and CASE_ID_RE.fullmatch(candidate.case.case_id):
+                failure["case_id"] = candidate.case.case_id
+            failures.append(failure)
             continue
         yield candidate, result

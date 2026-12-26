@@ -280,6 +280,52 @@ class ReplayTest(unittest.TestCase):
         self.assertFalse(any("/evidence" in field or field.startswith("/input/fields") for field in paths))
         self.assertTrue(mixed["before"]["report"]["sha256"] and mixed["after"]["report"]["sha256"])
 
+    def test_thermal_resolution_respects_declared_method_and_load_case(self):
+        cfg = AuditConfig(purpose="thermal")
+        build = BuildIdentity("1" * 40, False)
+
+        def archive(name, tw, method, *, param_load="continuous", report_load="continuous",
+                    unrelated_method="analytic"):
+            case = thermal_case(tw=tw)
+            case.update(design_id="synthetic-design", point_id="synthetic-point")
+            case["params"]["Pcu"]["palette"]["load_case"] = param_load
+            case["params"]["n_rpm"] = {"value": 1000, "unit": "rpm", "palette": {"method": unrelated_method}}
+            if method:
+                case["reported"]["Tw"] = {"value": tw, "unit": "C",
+                                          "palette": {"method": method, "load_case": report_load}}
+            return archive_run([AuditInput("case", self.write(name + ".json", case), cfg)], self.out, build=build)
+
+        corrected = 53.333333333333336
+        first = archive("observed", 50, "measured")
+        second = archive("recalculated", corrected, "analytic")
+        entry = compare_runs(first, second)["entries"][0]
+        event, = entry["coverage_events"]
+        self.assertEqual((event["code"], event["original_code"], event["reason"]),
+                         ("anomaly_resolution_needs_review", "anomaly_resolved", "measurement_basis_changed"))
+        self.assertEqual(event["path"], "/checks/I1_thermal_kcl")
+        self.assertTrue(event["before"]["anomaly"])
+        self.assertFalse(event["after"]["anomaly"])
+        path = "/input/reported/Tw/palette/method"
+        self.assertEqual(event["measurement_basis_changes"], [{
+            "before": [{"path": path, "value": "measured"}],
+            "after": [{"path": path, "value": "analytic"}],
+        }])
+
+        repair = archive("repaired", corrected, "measured", unrelated_method="analytic")
+        unrelated = archive("different-speed-method", corrected, "measured", unrelated_method="measured")
+        legacy = archive("legacy", 50, None)
+        for old, new in ((first, repair), (first, unrelated), (legacy, repair)):
+            entry = compare_runs(old, new)["entries"][0]
+            self.assertIn("anomaly_resolved", {event["code"] for event in entry["coverage_events"]})
+
+        conflict = archive("conflicting-load-case", corrected, "measured", report_load="peak")
+        entry = compare_runs(first, conflict)["entries"][0]
+        self.assertEqual(entry["engineering_comparability"], "operating_context_changed")
+        self.assertEqual(entry["comparability_paths"],
+                         ["/params/Pcu/palette/load_case", "/reported/Tw/palette/load_case"])
+        self.assertEqual(entry["after"]["engineering_status"], "PASS")
+        self.assertFalse(entry["coverage_events"])
+
     def test_helium_c2a_input_changes_keep_resolution_and_coverage_loss(self):
         prior = archive_run([AuditInput("helium-control", self.write("ctrl_block_c2a.json", helium_c2a_case()))], self.out)
         check = "/checks/C2a_copper_loss_ohm"
@@ -334,6 +380,41 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(result["comparison"], "configuration_changed")
         self.assertEqual(result["engineering_comparability"], "configuration_changed")
         self.assertTrue(any(item["path"].endswith("/required") for item in result["changes"]))
+
+    def test_comparability_paths_use_only_public_fields_for_winning_reason(self):
+        from mdca.replay_compare import _audit_comparability
+
+        case = {"audit_case_id_sha256": "same-id"}
+        private = "synthetic/private~field"
+
+        def compare(before, after, **changes):
+            a, b = ({"_declared_input": document, "status": "BLOCK"} for document in (before, after))
+            flags = {"scope_change": False, "version_change": False, **changes}
+            return _audit_comparability(case, case, a, b, **flags)
+
+        base = {"Pcu": {"unit": "W", "palette": {"end_winding": "included"}},
+                "Ta": {"value": 20}, private: {"unit": "SYN-PRIVATE-A"}}
+        changed = {private: {"unit": "SYN-PRIVATE-B"}, "Ta": {"value": 20},
+                   "Pcu": {"unit": "kW", "palette": {"end_winding": "excluded"}}}
+        self.assertEqual(compare({"params": base}, {"params": changed}),
+                         ("measurement_basis_changed", ["/params/Pcu/palette/end_winding", "/params/Pcu/unit"]))
+        self.assertEqual(compare({"params": {private: base[private]}}, {"params": {private: changed[private]}}),
+                         ("measurement_basis_changed", []))
+        self.assertEqual(compare({"params": base}, {"params": changed}, scope_change=True),
+                         ("configuration_changed", []))
+        self.assertEqual(compare({"params": base}, {"params": changed}, version_change=True),
+                         ("version_changed", []))
+
+        changed["Ta"] = {"value": 21}
+        self.assertEqual(compare({"params": base, "limits": {"temperature_type": "mean"}},
+                                 {"params": changed, "limits": {"temperature_type": "hotspot"},
+                                  "meta": {private: "SYN-PRIVATE"}}),
+                         ("operating_context_changed", ["/limits/temperature_type", "/meta", "/params/Ta/value"]))
+        self.assertEqual(compare({"params": base}, {"params": {**changed, "Ta": {"value": None},
+                                                             "n_rpm": {"value": 100}}}),
+                         ("context_unavailable", ["/params/Ta/value", "/params/n_rpm/value"]))
+        self.assertEqual(compare({"params": {}}, {"params": {"Ta": {"value": None}}}), ("comparable", []))
+        self.assertEqual(compare(None, {"params": changed}), ("context_unavailable", []))
 
     def test_old_audit_state_is_unknown_and_preview_cannot_be_a_formal_case(self):
         path = self.write("preview.json", {"schema": "1.0", "preview_version": 1, "targets": []})

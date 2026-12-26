@@ -48,6 +48,63 @@ class CsvInputTest(unittest.TestCase):
         self.assertEqual(self.invoke(cli, "audit", str(self.path))[0], 0)
         self.assertEqual(len((self.folder / "ledger.jsonl").read_text(encoding="utf-8").splitlines()), 2)
 
+    def test_csv_numbers_preserve_valid_rows_in_review_and_audit(self):
+        values = ("12.0", "1_2", "1e-900", "1.2e1", "0", "+0.0", "-0.00e-800", "１２.０", "٠e٩")
+        self.path.write_text(HEADER + "\n" + "\n".join(
+            f"NUM-{i},155,{value},5.33,25,true,true,true" for i, value in enumerate(values)
+        ), encoding="utf-8")
+        expected_ids = ["NUM-0", "NUM-3", "NUM-4", "NUM-5", "NUM-6", "NUM-7", "NUM-8"]
+        expected_lines = [f"design.CSV:{i}" for i in (2, 5, 6, 7, 8, 9, 10)]
+        for module, command, expected_status, filename, rows_key in (
+            (review, [], 2, "review.json", "rows"),
+            (cli, ["audit"], 0, "audit.json", "reports"),
+        ):
+            with self.subTest(command=filename):
+                status, logs = self.invoke(module, *command, str(self.path))
+                self.assertEqual(status, expected_status)
+                result = json.loads((self.folder / filename).read_text(encoding="utf-8"))
+                rows = result[rows_key]
+                self.assertEqual([row["case_id"] for row in rows], expected_ids)
+                self.assertEqual([row["source"] if rows_key == "rows" else row["source_file"] for row in rows],
+                                 expected_lines)
+                self.assertEqual([row["status"] if rows_key == "rows" else row["audit"]["overall_status"]
+                                  for row in rows], ["AUDIT_PASS"] * len(expected_ids))
+                self.assertEqual([(failure["source"], failure["reason"]) for failure in result["failures"]], [
+                    ("design.CSV:3", "CSV 解析失败 Pcu 数值不能含下划线"),
+                    ("design.CSV:4", "CSV 解析失败 Pcu 非零数值下溢为零"),
+                ])
+                for raw in ("1_2", "1e-900"):
+                    self.assertNotIn(raw, logs)
+                    self.assertNotIn(raw, json.dumps(result["failures"]))
+                if rows_key == "reports":
+                    self.assertEqual([row["engineering_audit"]["original_input"]["params"]["Pcu"]["value"]
+                                      for row in rows], [12, 12, 0, 0, 0, 12, 0])
+
+    def test_csv_limits_intervals_and_nonfinite_numbers_keep_field_diagnostics(self):
+        header = HEADER + ",Tr_max[C],Pcu.low,Pcu.high"
+        lines = [
+            header,
+            ROW + ",150,13.5,13.7",
+            ROW.replace("motor,155", "underscored,1_55") + ",150,13.5,13.7",
+            ROW.replace("motor,", "limit,") + ",-1E-900,13.5,13.7",
+            "",
+            ROW.replace("motor,", "interval,") + ",150,١e-٩٠٠,13.7",
+            ROW.replace("motor,", "nan,") + ",150,13.5,NaN",
+            ROW.replace("motor,", "infinity,") + ",150,13.5,Inf",
+        ]
+        self.path.write_text("\n".join(lines), encoding="utf-8")
+        status, _ = self.invoke(review, str(self.path))
+        self.assertEqual(status, 2)
+        result = json.loads((self.folder / "review.json").read_text(encoding="utf-8"))
+        self.assertEqual([row["source"] for row in result["rows"]], ["design.CSV:2"])
+        self.assertEqual([(failure["source"], failure["reason"]) for failure in result["failures"]], [
+            ("design.CSV:3", "CSV 解析失败 Tw_max[C] 数值不能含下划线"),
+            ("design.CSV:4", "CSV 解析失败 Tr_max[C] 非零数值下溢为零"),
+            ("design.CSV:6", "CSV 解析失败 Pcu.low 非零数值下溢为零"),
+            ("design.CSV:7", "CSV 解析失败 Pcu.high 需要有限数值"),
+            ("design.CSV:8", "CSV 解析失败 Pcu.high 需要有限数值"),
+        ])
+
     def test_bad_utf8_does_not_drop_other_csv_rows(self):
         self.path.write_bytes(b"\n".join([HEADER.encode(), ROW.encode(), bytes([255]), ROW.encode()]))
         self.assertEqual(self.invoke(review, str(self.path))[0], 2)

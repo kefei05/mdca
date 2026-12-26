@@ -18,6 +18,8 @@ import webbrowser
 
 from .audit_draft import compile_draft, parse_paste, read_request
 from .audit_loop import AuditLoopError, MAX_REQUEST as MAX_AUDIT_REQUEST, MAX_RESPONSE as MAX_AUDIT_RESPONSE, audit_loop
+from .em_compare import compare_em_request
+from .em_review import EMReviewError, MAX_RESULT_BYTES, MAX_RESULT_LINES, review_em_request
 from .model_sessions import ModelSession, SessionError, SessionStore
 from .motorcad import MotReadError, parse_mot
 from .motorcad_mapping import MappingConfirmation, preview_mapping
@@ -28,11 +30,11 @@ PAGE_ROUTE = "/mdca/"
 PREVIEW_ROUTE = "/api/motorcad/preview"
 SESSION_ROUTE = "/api/motorcad/session"
 RESULTS_ROUTE = "/api/motorcad/results"
+EM_REVIEW_ROUTE = "/api/motorcad/em-review"
+EM_COMPARE_ROUTE = "/api/motorcad/em-compare"
 AUDIT_LOOP_ROUTE = "/api/audit-loop"
 AUDIT_DRAFT_ROUTE = "/api/audit-draft"
 AUDIT_ROOT = Path(__file__).resolve().parents[1] / "out" / "audit-runs"
-MAX_RESULT_BYTES = 2 * 1024 * 1024
-MAX_RESULT_LINES = 10_000
 MAX_RESULT_RESPONSE_BYTES = 16 * 1024 * 1024
 _MAX_RESULT_META_HEADER = 8192
 _RESULT_META_LIMITS = dict(zip(ORIGIN_FIELDS, (32, 128, 512)))
@@ -258,7 +260,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request(require_origin=True):
             return
-        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE, RESULTS_ROUTE, AUDIT_LOOP_ROUTE, AUDIT_DRAFT_ROUTE):
+        if self.path not in (PREVIEW_ROUTE, SESSION_ROUTE, RESULTS_ROUTE, EM_REVIEW_ROUTE,
+                             EM_COMPARE_ROUTE, AUDIT_LOOP_ROUTE, AUDIT_DRAFT_ROUTE):
             self._error(HTTPStatus.NOT_FOUND, "route_not_found")
             return
         if self.headers.get_all("X-MDCA-Request", []) != ["preview-v1"]:
@@ -269,6 +272,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self._upload_preview()
             elif self.path == RESULTS_ROUTE:
                 self._upload_results()
+            elif self.path == EM_REVIEW_ROUTE:
+                self._em_action(review_em_request, "invalid_em_review_request", "em_review_failed")
+            elif self.path == EM_COMPARE_ROUTE:
+                self._em_action(compare_em_request, "invalid_em_compare_request", "em_compare_failed")
             elif self.path == AUDIT_LOOP_ROUTE:
                 self._audit_action()
             elif self.path == AUDIT_DRAFT_ROUTE:
@@ -289,7 +296,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return None
         try:
             data = self.rfile.read(size)
-        except TimeoutError:
+        except (TimeoutError, socket.timeout):
             self._error(HTTPStatus.REQUEST_TIMEOUT, "upload_timeout")
             return None
         if len(data) != size:
@@ -340,6 +347,26 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_response_too_large")
                 return
             body.extend(encoded)
+        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
+
+    def _em_action(self, operation, invalid_request, failure):
+        data = self._read_body("application/json", MAX_AUDIT_REQUEST, "json_required", "result_upload_too_large")
+        if data is None:
+            return
+        try:
+            request = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
+            with self.server.audit_lock:
+                result = operation(request)
+            body = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except EMReviewError as error:
+            self._error(error.status, error.code)
+            return
+        except (ValueError, RecursionError):
+            self._error(HTTPStatus.BAD_REQUEST, invalid_request)
+            return
+        if len(body) > MAX_RESULT_RESPONSE_BYTES:
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_response_too_large")
+            return
         self._reply(HTTPStatus.OK, "application/json; charset=utf-8", body)
 
     def _draft_action(self):
@@ -497,6 +524,9 @@ class PreviewHandler(BaseHTTPRequestHandler):
         action = request.get("action") if isinstance(request, dict) else None
         if not isinstance(action, str) or action not in ("state", "confirm", "revoke", "revalidate", "close"):
             raise SessionError(HTTPStatus.BAD_REQUEST, "invalid_session_action")
+        attempts = self.headers.get_all("X-MDCA-Confirm-Attempt", [])
+        if attempts and (action != "confirm" or len(attempts) != 1 or re.fullmatch(r"[0-9a-f]{32}", attempts[0]) is None):
+            raise SessionError(HTTPStatus.BAD_REQUEST, "invalid_confirmation_attempt")
         accepted = {"action"}
         if action == "confirm":
             accepted.add("confirmation")
@@ -506,6 +536,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             raise SessionError(HTTPStatus.BAD_REQUEST, "invalid_session_payload")
         revision = self._revision(required=action != "state")
         store = self.server.sessions
+        duplicate = False
         try:
             if action == "confirm":
                 fields = request["confirmation"]
@@ -513,7 +544,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     claim = MappingConfirmation(**fields)
                 except TypeError:
                     raise SessionError(HTTPStatus.BAD_REQUEST, "invalid_confirmation_payload") from None
-                session = store.confirm(token, revision, claim)
+                session, duplicate = store.confirm_with_outcome(token, revision, claim)
             elif action == "revoke":
                 confirmation_id = request["confirmation_id"]
                 if type(confirmation_id) is not int or confirmation_id < 1:
@@ -538,8 +569,10 @@ class PreviewHandler(BaseHTTPRequestHandler):
         # MappingPreview 保持原字段。返回服务器标识与序号，原始声明和证据文本不回传。
         payload = json.dumps({"revision": session.revision, "confirmations": proof_ids,
                               "preview": asdict(session.preview)}, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", payload,
-                    headers=self._session_headers(token, session))
+        headers = self._session_headers(token, session)
+        if duplicate and attempts:
+            headers += (("X-MDCA-Duplicate-Attempt", attempts[0]),)
+        self._reply(HTTPStatus.OK, "application/json; charset=utf-8", payload, headers=headers)
 
 
 def create_server(*, audit_root=AUDIT_ROOT) -> LocalServer:
