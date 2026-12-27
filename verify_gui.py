@@ -54,6 +54,48 @@ def _loss_reports():
             "both": audit(parse_case_doc(doc, "synthetic"), plugins=(), purpose="thermal")}
 
 
+def _electrical_reports():
+    """用正式入口生成双电流、拒收和效率证据，显示层不臆测原始口径。"""
+    from mdca import audit, parse_case_doc
+    from mdca.grading import load_config
+    from mdca.review import review_one
+
+    def value(number, unit, **tags):
+        return {"value": number, "unit": unit, "verified": True, "palette": tags}
+
+    def make(eta=90, rms="A", peak="A", tagged=False, loss="W", current=.21, output=300, losses=30):
+        params = {key: value(x, unit) for key, x, unit in (
+            ("Pcu", .1323, "W"), ("Pfe", 1, "W"), ("Ta", 20, "C"), ("Rws", 1, "K/W"),
+            ("Rsa", 2, "K/W"), ("Tref", 20, "C"), ("alpha", 0, "1/K"),
+            ("R_phase", 1, "Ohm"), ("P_out", output, "W"), ("eta", eta, "%"))}
+        params["I_rms"] = value(current, rms, method="measured")
+        params["I_peak"] = value(.31, peak, method="analytic")
+        if tagged:
+            for key in ("I_rms", "I_peak"):
+                params[key]["palette"]["current_basis"] = key[2:]
+        if loss is not None:
+            params["P_loss"] = value(losses, loss)
+        doc = {"schema": "1.0", "case_id": "SYN-ELECTRIC", "source_type": "human", "params": params,
+               "limits": {"Tw_max": 155, "temperature_type": "mean"}, "reported": {"Tw": 22.6}}
+        return parse_case_doc(doc, "synthetic")
+
+    case = make()
+    def report(**kwargs):
+        return audit(make(**kwargs), plugins=(), purpose="thermal")
+    bundle = build_query_bundle(report())["cases"][0]
+    def review_row(scenario):
+        row = review_one("synthetic", scenario, load_config(), (), purpose="thermal")
+        return {"schema": "1.0", "generated_by": "review.py", "rows": [row]}
+    return {"precise": report(output=300.12345, losses=30.0625),
+            "currentLocate": build_query_bundle(report(current=0))["cases"][0]["locate"],
+            "dual": report(), "zero": report(current=0), "rejected": report(rms="mA"),
+            "unused_bad": report(peak="mA"), "tagged": report(tagged=True),
+            "wrong": report(eta=80), "closed": report(eta=1000 / 11),
+            "loss_unit": report(loss="kW"), "loss_missing": report(loss=None),
+            "explain": bundle["explain"]["C3b_efficiency_closure"], "locate": bundle["locate"],
+            "review": review_row(case), "blocked": review_row(make(eta=80, current=0))}
+
+
 def _thermal_source_reports():
     """经真实审计和查询接口生成 Tr 单节点、Ts 反推与 I3 参考温度样例。"""
     from mdca import audit, parse_case_doc
@@ -1294,6 +1336,144 @@ click('#tabs [data-v="0"]');
      find('#pane').textContent.includes('与工况原值的对应关系待核'),'thermal-series-owner-'+mode+'-'+i);
    }
   }
+  // 电流取值与来源提示必须和判据记录一致，不能升级为配对或来源核验。
+  {
+   const set=__ELECTRICAL__;
+   const show=async payload=>{
+    await open(payload);
+    check(!find('#importNotice').textContent.includes('读取失败'),'input');
+   };
+   const at=sel=>find('#pane '+sel);
+   for(const name of ['dual','zero','unused_bad']){
+    await show(set[name]);
+    const used=at('[data-copper-source]'),other=at('[data-current-unused]');
+    check(used?.dataset.copperSource==='params.I_rms'&&used.textContent.includes('实测')&&
+     used.textContent.includes(name==='zero'?'0 A':'0.21 A'),'C2a');
+    check(other?.textContent.includes('I_peak')&&other.textContent.includes('未采用')&&
+     other.textContent.includes('配对未核')&&other.textContent.includes(name==='unused_bad'?'0.31 mA':'0.31 A'),'C2a');
+    check(!used.textContent.includes('峰值')&&!used.textContent.includes('√2'),'C2a');
+   }
+   for(const name of ['rejected','tagged']){
+    await show(set[name]);
+    check(!at('[data-copper-source]')&&!at('[data-current-unused]')&&
+     at('[data-current-held]')?.textContent.includes('未采用'),'C2a');
+   }
+   for(const name of ['dual','explain','locate','review','wrong','closed']){
+    await show(set[name]);
+    const d=at('[data-efficiency-basis]');
+    check(d&&['P_out','P_loss','300 W','30 W','申报','%'].every(k=>d.textContent.includes(k))&&
+     d.textContent.includes('分母')&&!d.textContent.includes('330 W'),'denominator');
+    check(d.textContent.includes('误用')===!['wrong','closed'].includes(name),'candidate');
+    if(name==='dual'){
+     for(const group of d.closest('#pane').querySelectorAll('details'))group.open=true;
+     d.querySelector('[data-raw="params.P_loss"]').click();
+     check(document.activeElement?.dataset.path==='params.P_loss','link');
+    }
+   }
+   for(const name of ['loss_missing','loss_unit']){
+    await show(set[name]);
+    check(!at('[data-efficiency-basis]')&&at('[data-efficiency-held]')?.textContent.includes('未执行'),'loss');
+   }
+   for(const [name,code,proper,wrong,marker] of [
+    ['review','C3_efficiency_denom_bug','review_codes','block_codes','[data-efficiency-basis]'],
+    ['blocked','C3_efficiency_mismatch','block_codes','review_codes','[data-efficiency-basis]'],
+    ['blocked','C2_copper_loss_mismatch','block_codes','review_codes','[data-copper-source]']]){
+    await show(set[name]);
+    check(at(marker),'valid-grade');
+    const copy=structuredClone(set[name]),row=copy.rows[0];
+    check(row[proper].includes(code),'grade-input');
+    row[proper]=row[proper].filter(k=>k!==code);
+    row[wrong].push(code);
+    await open(copy);
+    check(find('#importNotice').textContent.includes('读取失败')||!at(marker),'grade-disagreement');
+   }
+   const corrupted=structuredClone(set.locate);
+   const hit=corrupted.findings.find(x=>x.code==='C3_efficiency_denom_bug');
+   hit.code='C3_efficiency_mismatch';hit.severity='BLOCK';
+   await open(corrupted);
+   check(find('#importNotice').textContent.includes('读取失败')||!at('[data-efficiency-basis]'),'efficiency-code');
+   const old=structuredClone(set.locate);
+   old.findings.find(f=>f.code==='C3_efficiency_denom_bug').params=['eta','P_out'];
+   await show(old);
+   check(!at('[data-efficiency-basis]')&&at('[data-efficiency-held]'),'legacy');
+   const mixed=structuredClone(set.dual);
+   mixed.params.I_rms.value=7;
+   mixed.params.P_loss.value=700;
+   await open(mixed);
+   check(find('#importNotice').textContent.includes('读取失败')||
+    !at('[data-copper-source]')&&!at('[data-efficiency-basis]'),'mirrors');
+   // 输入副本相同也不代表本判据用过这些数；同时检查执行清单和功率摘要。
+   for(const field of ['P_out','P_loss']){
+    for(const name of ['dual','review']){
+     const copy=structuredClone(set[name]),base=name==='review'?copy.rows[0]:copy;
+     base.engineering_audit.original_input.params[field].value=700;
+     if(base.params)base.params[field].value=700;
+     await open(copy);
+     check(find('#importNotice').textContent.includes('读取失败')||
+       !at('[data-efficiency-basis]')&&at('[data-efficiency-held]'),'summary');
+    }
+   }
+   await show(set.precise);
+   check(at('[data-efficiency-basis]')?.textContent.includes('30.0625 W')&&
+     at('[data-efficiency-basis]').textContent.includes('300.12345 W'),'precision');
+   for(const [query,id,selector] of [[set.locate,'C3b_efficiency_closure','[data-efficiency-basis]'],
+      [set.currentLocate,'C2a_copper_loss_ohm','[data-copper-source]']]){
+    const copy=structuredClone(query);
+    copy.coverage.executed=copy.coverage.executed.filter(x=>x!==id);
+    copy.coverage.unreviewed.push(id);copy.unreviewed_checks.push(id);
+    await open(copy);
+    check(find('#importNotice').textContent.includes('读取失败')||!at(selector),'coverage');
+   }
+   // 执行与不适用、必审未执行清单或适用性冲突时，只撤下对应取值旁注。
+   for(const [id,bad,good] of [['C2a_copper_loss_ohm','[data-copper-source]','[data-efficiency-basis]'],
+      ['C3b_efficiency_closure','[data-efficiency-basis]','[data-copper-source]']]){
+    for(const field of ['applicable','required_unreviewed','not_applicable']){
+     const copy=structuredClone(set.dual),e=copy.engineering_audit;
+     if(field==='applicable')e.checks.find(x=>x.check===id).applicable=false;
+     else e.coverage[field].push(id);
+     await open(copy);
+     check(find('#importNotice').textContent.includes('读取失败')||!at(bad)&&at(good),'coverage-clash');
+    }
+   }
+   const projection=structuredClone(set.zero);
+   for(const row of [...projection.consistency.execution,...projection.engineering_audit.checks]){
+    if(row.check==='C2a_copper_loss_ohm')row.evidence.current_input.effective_value_A=0;
+   }
+   projection.consistency.electromagnetic.C2a_copper_loss_ohm.current_input.effective_value_A=0;
+   projection.consistency.issues.find(i=>i.code==='C2_copper_loss_mismatch').detail.current_input.effective_value_A=0;
+   await open(projection);
+   check(find('#importNotice').textContent.includes('读取失败')||
+     !at('[data-copper-source]')&&at('[data-efficiency-basis]'),'projection');
+   const disputed=structuredClone(set.dual);
+   disputed.params.I_peak.value=77;
+   await show(disputed);
+   check(at('[data-copper-source]')&&at('[data-current-unused]')?.textContent.includes('待核')&&
+    !at('[data-current-unused]').textContent.includes('0.31'),'other');
+   const legacyCopy=structuredClone(set.dual);
+   legacyCopy.consistency.ran=false;
+   await open(legacyCopy);
+   check(find('#importNotice').textContent.includes('读取失败')||
+    (!at('[data-copper-source]')&&!at('[data-efficiency-basis]')),'conflict');
+   const method=(path,before,after)=>({path,before,after,before_present:true,after_present:after!==null});
+   const path='/input/fields/params/I_rms/palette';
+   const change=method(path+'/method','measured','analytic');
+   const cancel=method(path,{method:'measured'},null);
+   const resolved={code:'anomaly_resolved',path:'/checks/C2a_copper_loss_ohm'};
+   const note=(changes,events=[resolved])=>{
+    const el=document.createElement('div');
+    el.innerHTML=alCurrentTrace({changes,coverage_events:events,engineering_comparability:'comparable'});
+    return el;
+   };
+   const mirror={...change,path:'/report/params/I_rms/palette/method'};
+   const seen=note([change,mirror]);
+   check(seen.textContent.includes('实测')&&seen.textContent.includes('解析计算')&&
+    seen.textContent.includes('连续性未核')&&seen.querySelectorAll('[data-method-change]').length===1,'change');
+   check(note([cancel]).textContent.includes('未申报')&&note([]).textContent.includes('连续性未核'),'withdraw');
+   check(!note([],[{...resolved,code:'coverage_lost'}]).textContent&&!note([change],[]).textContent.includes('消除'),'coverage');
+   check(!note([{...change,after:'<img src=x>'}]).querySelector('img')&&
+    !note([change,{...mirror,after:'fem'}]).textContent.includes('解析计算')&&
+    !note([change,{...mirror,after:'measured'}]).textContent.includes('解析计算'),'conflict');
+  }
   const copper=__LOSS_REPORTS__;
   for(const name of ['peak','locate','review','current','points']){
    await open(copper[name]);
@@ -2258,6 +2438,7 @@ click('#tabs [data-v="0"]');
  check(requests===0,'batch-offline');
 }
 """.replace("__TEMPERATURE_SOURCES__", json.dumps(_thermal_source_reports())).replace(
+            "__ELECTRICAL__", json.dumps(_electrical_reports())).replace(
             "__LOSS_REPORTS__", json.dumps(_loss_reports())).replace(
     "__LIMIT_REPORTS__", json.dumps(_temperature_limit_reports())).replace(
     "__THERMAL_REVIEWS__", json.dumps(_compact_thermal_reviews())).replace(
