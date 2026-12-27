@@ -421,10 +421,18 @@ def _unique_report_keys(pairs):
     return result
 
 
+def _finite_report_float(token):
+    value = float(token)
+    if not isfinite(value):
+        raise ReportReadError("报告 JSON 包含非有限数值")
+    return value
+
+
 def read_report_json(path):
-    """只打开指定报告，递归拒绝重复键，保留原报告数值解码。"""
+    """只打开指定报告，拒绝重复键和非有限数值。"""
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_report_keys)
+        return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_report_keys,
+                          parse_float=_finite_report_float, parse_constant=_finite_report_float)
     except ReportReadError:
         raise
     except OSError:

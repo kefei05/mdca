@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from math import isfinite
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -273,23 +274,62 @@ def selftest() -> bool:
 # --------------------------------------------------------------------------
 
 
-def print_grades(path: Path) -> int:
+_INVALID_GRADING_REPORT = "分级报告结构无效"
+
+
+def _read_grading_reports(raw):
+    if isinstance(raw, dict):
+        reports = raw["reports"] if "reports" in raw else [raw]
+    else:
+        reports = raw
+    if not isinstance(reports, list) or any(not isinstance(report, dict) for report in reports):
+        raise ReportReadError(_INVALID_GRADING_REPORT)
+    return reports
+
+
+def _validate_grading_report(report):
+    # 缺省的旧字段仍可读取，显式提供的校验和一致性记录须有可用结构。
+    for key in ("validation", "consistency"):
+        section = report.get(key, {})
+        if not isinstance(section, dict):
+            raise ReportReadError(_INVALID_GRADING_REPORT)
+        issues = section.get("issues", [])
+        if not isinstance(issues, list) or any(
+                not isinstance(issue, dict)
+                or not isinstance(issue.get("code"), str) or not issue["code"].strip()
+                or issue.get("severity") not in ("INFO", "WARN", "REVIEW", "BLOCK")
+                for issue in issues):
+            raise ReportReadError(_INVALID_GRADING_REPORT)
+
+    for key in ("audit", "calibration", "model", "stress_tests", "temperature", "verdict_point", "verdict_box"):
+        if report.get(key) is not None and not isinstance(report[key], dict):
+            raise ReportReadError(_INVALID_GRADING_REPORT)
+    for section, key in (("audit", "reasons"), ("consistency", "checks_run"),
+                         ("verdict_point", "reasons"), ("verdict_box", "reasons")):
+        items = (report.get(section) or {}).get(key, [])
+        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
+            raise ReportReadError(_INVALID_GRADING_REPORT)
+    for section, key in (("validation", "blocked"), ("consistency", "ran"),
+                         ("calibration", "present"), ("stress_tests", "decision_flipped")):
+        values = report.get(section) or {}
+        if key in values and type(values[key]) is not bool:
+            raise ReportReadError(_INVALID_GRADING_REPORT)
+
+    status = (report.get("audit") or {}).get("overall_status")
+    if status is not None and not isinstance(status, str):
+        raise ReportReadError(_INVALID_GRADING_REPORT)
+    delta = (report.get("calibration") or {}).get("delta_cal_K")
+    if delta is not None and (type(delta) not in (int, float, str) or not isfinite(float(delta))):
+        raise ReportReadError(_INVALID_GRADING_REPORT)
+
+
+def _grading_lines(reports, cfg):
     from .thermal_receipt import thermal_receipt_warning
 
-    cfg = load_config()
-    try:
-        raw = read_report_json(path)
-    except ReportReadError as exc:
-        print(f"报告分级失败 · {exc}", file=sys.stderr)
-        return 2
-    reports = raw.get("reports") if isinstance(raw, dict) else raw
-    if not isinstance(reports, list):
-        reports = [raw]
-
-    print("=" * 78)
-    print(f"工程状态与旧版四档（配置 {cfg.get('version')}）")
-    print("=" * 78)
-    print("旧版状态、档位和规则仅作兼容记录。")
+    yield "=" * 78
+    yield f"工程状态与旧版四档（配置 {cfg.get('version')}）"
+    yield "=" * 78
+    yield "旧版状态、档位和规则仅作兼容记录。"
     states, tiers = Counter(), Counter()
     for rep in reports:
         graded = grade(rep, cfg)
@@ -311,30 +351,47 @@ def print_grades(path: Path) -> int:
                     state_text = f"读档工程状态 {state} · {state_text}"
             if state == "PASS":
                 review = "暂缓送审，核对存档热证据"
-        print(f"{str(rep.get('case_id'))[:32]} · {state_text} · {review}"
-              f" · 旧版状态 {legacy} · 旧版分级 {graded['tier_label']} · 旧版规则 {graded['rule']}")
+        yield (f"{str(rep.get('case_id'))[:32]} · {state_text} · {review}"
+               f" · 旧版状态 {legacy} · 旧版分级 {graded['tier_label']} · 旧版规则 {graded['rule']}")
         if reasons:
-            print("  工程原因 " + "、".join(reasons))
+            yield "  工程原因 " + "、".join(reasons)
         if warning:
-            print(f"  存档热证据存在矛盾或缺损（{warning}），请核对原报告")
+            yield f"  存档热证据存在矛盾或缺损（{warning}），请核对原报告"
         features = graded["features"]
         note = winding_limit_note(result)
         if note:
-            print("  " + note)
+            yield "  " + note
         elif not warning:
             if features["margin_unrounded_K"] is not None:
-                print(f"  分级裕量 {features['margin_unrounded_K']} K（未舍入，{features['margin_source']}）")
+                yield f"  分级裕量 {features['margin_unrounded_K']} K（未舍入，{features['margin_source']}）"
             elif features["margin_K"] is not None:
-                print("  分级裕量原始精度未记录，沿用旧报告展示值")
-        print("  " + coverage_text(result))
+                yield "  分级裕量原始精度未记录，沿用旧报告展示值"
+        yield "  " + coverage_text(result)
         for detail in unreviewed_lines(result):
-            print("  " + detail)
+            yield "  " + detail
         for detail in thermal_interval_lines(result, hide_temperatures=bool(warning)):
-            print("  " + detail)
-    print()
-    print("工程状态汇总：" + "  ".join(f"{state} {states[state]}" for state in ("PASS", "BLOCK", "INCOMPLETE", "UNKNOWN")))
-    print("旧版档位汇总（兼容记录）：" + "  ".join(
-        f"{TIER_LABEL[t]} {tiers[t]}" for t in ("eliminate", "refine", "manual", "external")))
+            yield "  " + detail
+    yield ""
+    yield "工程状态汇总：" + "  ".join(f"{state} {states[state]}" for state in ("PASS", "BLOCK", "INCOMPLETE", "UNKNOWN"))
+    yield "旧版档位汇总（兼容记录）：" + "  ".join(
+        f"{TIER_LABEL[t]} {tiers[t]}" for t in ("eliminate", "refine", "manual", "external"))
+
+
+def print_grades(path: Path) -> int:
+    cfg = load_config()
+    try:
+        reports = _read_grading_reports(read_report_json(path))
+        for report in reports:
+            _validate_grading_report(report)
+        text = "\n".join(_grading_lines(reports, cfg))
+        text.encode("utf-8")
+    except ReportReadError as exc:
+        print(f"报告分级失败 · {exc}", file=sys.stderr)
+        return 2
+    except (ArithmeticError, AttributeError, KeyError, RecursionError, TypeError, ValueError):
+        print(f"报告分级失败 · {_INVALID_GRADING_REPORT}", file=sys.stderr)
+        return 2
+    print(text)
     return 0
 
 

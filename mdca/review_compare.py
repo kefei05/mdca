@@ -84,12 +84,80 @@ def review_archive_warning(row):
     return warning
 
 
+_REFERENCE_SHAPE_ERROR = "参照报告的比较数据格式无效"
+_COVERAGE_LISTS = (
+    "required_fully_executed", "required_unreviewed", "executed", "unreviewed", "not_applicable",
+    "required_nodes", "required_nodes_executed", "required_nodes_unreviewed",
+)
+
+
+def _text_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _nullable_text(value):
+    return value is None or isinstance(value, str)
+
+
+def _valid_reference_coverage(coverage):
+    return (isinstance(coverage, dict)
+            and all(_text_list(coverage.get(key, [])) for key in _COVERAGE_LISTS)
+            and all(type(coverage.get(key, 0)) is int and coverage.get(key, 0) >= 0
+                    for key in ("required_total", "required_executed")))
+
+
+def _valid_reference_execution(record):
+    """核对共享的判据及节点字段，保留历史缺项和内核原有空值。"""
+    if not isinstance(record, dict):
+        return False
+    rejected = record.get("rejected_fields", {})
+    return (_text_list(record.get("missing_fields", []))
+            and isinstance(rejected, dict) and all(_text_list(reasons) for reasons in rejected.values())
+            and all(type(record.get(key, False)) is bool for key in ("required", "applicable", "executed", "declared"))
+            and type(record.get("anomaly")) in (bool, type(None))
+            and all(_nullable_text(record.get(key)) for key in ("status", "reason", "applicability_reason"))
+            and (record.get("evidence") is None or isinstance(record["evidence"], dict)))
+
+
+def _valid_reference_check(check):
+    if not _valid_reference_execution(check):
+        return False
+    nodes = check.get("nodes", {})
+    return (isinstance(check.get("check"), str) and bool(check["check"].strip())
+            and _text_list(check.get("finding_codes", []))
+            and isinstance(nodes, dict) and all(_valid_reference_execution(node) for node in nodes.values()))
+
+
+def _validate_reference_engineering(result):
+    """辨别已声明的坏形状。既有证据含义与比较仍由原读档逻辑判断。"""
+    if result is None:
+        return
+    if not isinstance(result, dict):
+        raise ValueError(_REFERENCE_SHAPE_ERROR)
+    checks, coverage = result.get("checks", []), result.get("coverage", {})
+    evidence, migration = result.get("evidence", {}), result.get("review_migration", [])
+    if (not all(_nullable_text(result.get(key)) for key in ("status", "purpose", "required_configuration"))
+            or not all(_text_list(result.get(key, [])) for key in ("required_checks", "anomalies"))
+            or not _valid_reference_coverage(coverage)
+            or not isinstance(checks, list) or not all(_valid_reference_check(check) for check in checks)
+            or not isinstance(evidence, dict) or not _text_list(evidence.get("unresolved", []))
+            or type(evidence.get("complete", False)) is not bool
+            or not isinstance(migration, list)
+            or not all(isinstance(item, dict) and isinstance(item.get("code"), str)
+                       and _nullable_text(item.get("classification")) for item in migration)):
+        raise ValueError(_REFERENCE_SHAPE_ERROR)
+
+
 def read_reference(path):
     report = read_report_json(path)
     if (not isinstance(report, dict) or report.get("generated_by") != "review.py"
             or report.get("schema") != "1.0" or not isinstance(report.get("rows"), list)
             or not report["rows"]):
         raise ValueError("请提供有候选记录的 MDCA review.json 1.0")
+    failures = report.get("failures", [])
+    if (not isinstance(failures, list) or not all(isinstance(item, dict) for item in failures)
+            or not isinstance(report.get("versions", {}), dict)):
+        raise ValueError(_REFERENCE_SHAPE_ERROR)
     for index, row in enumerate(report["rows"]):
         if not isinstance(row, dict):
             raise ValueError(f"参照报告 rows[{index}] 应为对象")
@@ -98,8 +166,9 @@ def read_reference(path):
             if not isinstance(row.get(key), str) or not row[key].strip():
                 raise ValueError(f"参照报告 rows[{index}].{key} 缺失或无效")
         for key in ("block_codes", "review_codes", "checks_run", "plugins", "fingerprints"):
-            if not isinstance(row.get(key), list) or not all(isinstance(v, str) for v in row[key]):
+            if not _text_list(row.get(key)):
                 raise ValueError(f"参照报告 rows[{index}].{key} 应为文本列表")
+        _validate_reference_engineering(row.get("engineering_audit"))
     if "report_id" in report and not re.fullmatch("R-[0-9a-f]{32}", str(report["report_id"])):
         raise ValueError("参照报告的 report_id 无效")
     _validate_trace(report)

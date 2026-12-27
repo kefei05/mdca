@@ -6234,8 +6234,8 @@ function sheetGuide(c){
   '<p>下列是规范列名。按预审时的表头整理，请先确认原表未变。已有列请勿重复添加，单位不符时须核实数值，不能只改表头。</p>'+
   direct+choices+(note?'<p class="muted">'+note+'</p>':'')+'</details>';
 }
-// 仅在 JSON.parse 已确认语法有效后扫描原文。保留原值的数值写法，按解码后同一对象内的键名判重。
-function requireUniqueReportKeys(text){
+// JSON.parse 已检查语法。扫描原文核对对象键和数字范围，保留 CSV 溯源所用的原始数字写法。
+function checkReportTokens(text){
  const objects=[];
  for(let i=0;i<text.length;i++){
   const ch=text[i];
@@ -6256,11 +6256,17 @@ function requireUniqueReportKeys(text){
    if(keys.has(name))throw new ReportFormatError('报告 JSON 包含重复键，请从原始来源重新导出。');
    keys.add(name);
   }
+  else if(ch==='-'||(ch>='0'&&ch<='9')){
+   const start=i;
+   while(i+1<text.length&&'0123456789.eE+-'.includes(text[i+1]))i++;
+   if(!Number.isFinite(Number(text.slice(start,i+1))))
+    throw new ReportFormatError('报告 JSON 包含非有限数值，请核对原始数值及单位。');
+  }
  }
 }
 function decodeReport(text,reviver){
  const doc=JSON.parse(text,reviver);
- requireUniqueReportKeys(text);
+ checkReportTokens(text);
  return doc;
 }
 const verifiedPointRows=new WeakSet();

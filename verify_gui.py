@@ -1128,6 +1128,16 @@ click('#tabs [data-v="0"]');
   broken[broken.indexOf(33)]=255;
   await openText(broken);
   check(query===keptQuery&&find('#importNotice').textContent.includes('UTF-8'),'strict-report-encoding');
+  for(const [ix,token] of ['1e309','-1.8E+308','9'.repeat(320),'1E309'].entries()){
+   const prefix=ix===3?'"csv_numeric_plan":[],' : '';
+   await openText(changed(saved,prefix+'"private_tag":{"'+noLeak+'":[0,{"n":'+token+'}]}'));
+   const hint=find('#importNotice').textContent;
+   check(query===keptQuery&&previousState===find('#pane .verdict')&&previousState.innerText===prior&&hint.includes('非有限数值')&&
+    !hint.includes(noLeak)&&!find('#file').value,'invalid-report-number-'+ix);
+  }
+  await openText(changed(saved,'"csv_numeric_plan":null,"samples":[1.7976931348623157e308,-5e-324,0e9999,"1e309"]'));
+  check(query?.samples?.[0]===Number.MAX_VALUE&&query.samples[1]===-Number.MIN_VALUE&&query.samples[2]===0&&
+   query.samples[3]==='1e309'&&query.status==='PASS','valid-report-numbers');
   }
   for(const q of [b.locate,b.explain.I1_thermal_kcl]){
    await open(q);
