@@ -137,6 +137,45 @@ def _result_table_restart_line(rows, result_type, *, same_type_only=False):
     return None
 
 
+_EM_SECTIONS = {"驱动", "电磁", "矢量图", "等效电路", "损耗", "绕组"}
+
+
+def _em_scoped_rows(rows):
+    """给计算端标记电磁字段所属的物理分区与歧义，不修改原生预览。"""
+    restart = _result_table_restart_line(rows, "EMagnetic")
+    first, _ = _RESULT_SIGNATURES["EMagnetic"]
+    seen = set()
+    active = None
+    ambiguous = populated = False
+    for row in rows:
+        cells = row["cells"]
+        title = cells[0].strip() if cells else ""
+        restarted = restart is not None and row["line"] >= restart
+        if title in _EM_SECTIONS and not any(cell.strip() for cell in cells[1:]):
+            exact = cells == [title]
+            if title == first and not restarted and not exact:
+                # 首批数据前的空驱动标记不赋予取数资格，仍保留预览的分区归属。
+                if row["kind"] == "section":
+                    active = None
+                continue
+            # 首区块由全表重启门控；其他同名段在已填数据或离开后重新出现时隔离。
+            continuation = active == title and not (ambiguous or populated)
+            ambiguous = not exact or title != first and title in seen and not continuation
+            if exact:
+                seen.add(title)
+            active = title
+            section_line = row["section_line"] if exact else row["line"]
+            populated = False
+        elif row["kind"] == "section":
+            active = None
+        elif active is not None and row["kind"] == "data":
+            if any(cell.strip() for cell in cells):
+                populated = True
+                # 异常表头下已有数据，后续标准表头不能把同名段恢复为首段。
+                seen.add(active)
+            yield row, active, section_line, ambiguous or restarted
+
+
 def _read_rows(content, result_type):
     reader = csv.reader(io.StringIO(content, newline=""), delimiter=";", strict=True)
     rows = []

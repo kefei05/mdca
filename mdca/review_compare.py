@@ -25,7 +25,15 @@ _PARAMETER_FINDINGS = {
 _UNIT_FINDING = "BLOCK:V1_unit"
 _UNIT_FIELDS = {"params": {**REQUIRED_A, **OPTIONAL}, "reported": REPORTED_UNITS,
                 "_ai_reported": REPORTED_UNITS, "meta": META_UNITS, "limits": LIMIT_UNITS}
-_COOLING_FINDING = "REVIEW:I2_cooling_regime_mismatch"
+_COOLING_CODE = "I2_cooling_regime_mismatch"
+_COOLING_FINDING = f"REVIEW:{_COOLING_CODE}"
+_I3_FINDING_BRANCH = {
+    "I3_rsa_non_constant": "nodes",
+    "I3_non_monotonic_response": "nodes",
+    "I3_missed_violation_detected": "residuals",
+    "I3_systematic_underestimation": "residuals",
+    "I3_speed_dependent_resistance": "resistance_series",
+}
 _INFORMATION_FINDINGS = {"C2_slot_fill_basis_note", "I2_boglietti_cooling_ref"}
 _REVIEW_WITH_BLOCK = {"C2_slot_fill_unmatched"}
 _COOLING_TEXT = {
@@ -431,9 +439,84 @@ def _can_compare_absence(previous, current, trace, checks, codes, code):
                    and (not isinstance(now.get(node), dict) or now[node].get("status") != "EXECUTED")
                    for node, item in was.items()):
                 return False
-    if code == _COOLING_FINDING.partition(":")[2] and _cooling_review(previous, current) != "checked":
+    if code == _COOLING_CODE and _cooling_review(previous, current) != "checked":
         return False
     return True
+
+
+def _branches_available(check, evidence, *branches):
+    for record in (check, evidence):
+        skipped = record.get("skipped_branches", {})
+        if not isinstance(skipped, dict) or any(branch in skipped for branch in branches):
+            return False
+    return True
+
+
+def _i1_residual_nodes(check):
+    evidence = (check or {}).get("evidence")
+    comparison = evidence.get("comparison") if isinstance(evidence, dict) else None
+    if not isinstance(comparison, dict) or _thermal_residual_markers(comparison) is None:
+        return ()
+    return tuple(node for node in ("Tw", "Tr") if comparison.get(f"{node}_exceeded") is True)
+
+
+def _check_covers_finding(previous, current, name, check, code):
+    """只采用该原因所依赖的已存比较，不借用其他支路结论。"""
+    if not _executed_check(current, name, check, allow_partial=True):
+        return False
+    evidence = check["evidence"]
+    if code in _I3_FINDING_BRANCH:
+        branch = _I3_FINDING_BRANCH[code]
+        return (branch in (_issue_names(evidence.get("checks_run")) or ())
+                and _branches_available(check, evidence, branch)
+                and (code != "I3_missed_violation_detected"
+                     or _comparison_numbers(evidence.get("model_vs_reference"), ("tw_limit_C",))))
+
+    comparison = evidence.get("comparison")
+    if not isinstance(comparison, dict):
+        return False
+    if code == "I4_non_positive_branch":
+        return _comparison_numbers(comparison, ("Rsa_parallel_KpW",)) and comparison["Rsa_parallel_KpW"] > 0
+    if code == "I4_endwinding_alpha_mismatch":
+        return (_branches_available(check, evidence, "endwinding", "geometry", "alpha_ew")
+                and _threshold_marker(comparison.get("alpha_ew"), ("reported", "reference", "difference")) is False)
+    if code == "I4_topology_reduction_mismatch" and not _branches_available(check, evidence, "claimed_Rsa"):
+        return False
+
+    anomalies = _issue_names(current["engineering_audit"].get("anomalies"))
+    if _recorded_finding_outcome(check, anomalies, code) is not False:
+        return False
+    if code != "I1_kcl_violation":
+        return True
+
+    implicated = _i1_residual_nodes(previous)
+    nodes = check.get("nodes")
+    return bool(implicated and isinstance(nodes, dict) and all(
+        isinstance(nodes.get(node), dict) and nodes[node].get("status") == "EXECUTED"
+        and comparison.get(f"{node}_exceeded") is False for node in implicated))
+
+
+def _recorded_coverage_gap(previous_row, previous_checks, current, checks, code):
+    name = _finding_check(code)
+    check = checks.get(name)
+    if check is None:
+        return False
+    status = check.get("status")
+    if status in ("SKIPPED", "NOT_APPLICABLE"):
+        return True
+    previous = previous_checks.get(name)
+    if status in ("PARTIAL", "EXECUTED") and code == _COOLING_CODE:
+        return _cooling_review(previous_row, current) != "checked"
+    if status == "PARTIAL" or status == "EXECUTED" and (
+            code in _I3_FINDING_BRANCH or name == "I4_topology_reduction"):
+        return not _check_covers_finding(previous, current, name, check, code)
+    if status == "EXECUTED" and code == "I1_kcl_violation":
+        nodes = check.get("nodes")
+        # 其他节点仍可执行，但原超差节点撤回时已无法比较该原因。
+        return isinstance(nodes, dict) and any(
+            isinstance(nodes.get(node), dict) and nodes[node].get("status") in ("SKIPPED", "NOT_APPLICABLE")
+            for node in _i1_residual_nodes(previous))
+    return False
 
 
 def _finding_projection(prior, current, old_trace, new_trace):
@@ -445,12 +528,18 @@ def _finding_projection(prior, current, old_trace, new_trace):
     old_codes |= before
     new_codes |= after
     unknown = left_unknown | right_unknown
-    for recovered, previous, other, trace, checks, codes in (
-            (before, prior, current, new_trace, new_checks, new_codes),
-            (after, current, prior, old_trace, old_checks, old_codes)):
-        for item in recovered - codes:
+    for present, recovered, previous, previous_checks, other, trace, checks, codes in (
+            (old_codes, before, prior, old_checks, current, new_trace, new_checks, new_codes),
+            (new_codes, after, current, new_checks, prior, old_trace, old_checks, old_codes)):
+        other_codes = {item.partition(":")[2] for item in codes}
+        for item in present - codes:
             code = item.partition(":")[2]
-            if not _can_compare_absence(previous, other, trace, checks, codes, code):
+            if code in other_codes:
+                continue
+            if item in recovered:
+                if not _can_compare_absence(previous, other, trace, checks, codes, code):
+                    unknown.add(code)
+            elif _recorded_coverage_gap(previous, previous_checks, other, checks, code):
                 unknown.add(code)
     fingerprint_gaps = unknown | {item.partition(":")[2] for item in before | after}
     return old_codes, new_codes, before, after, unknown, fingerprint_gaps
@@ -1019,8 +1108,14 @@ def compare_reports(before, after):
             "checks_added": sorted(current_checks - prior_checks),
             "checks_lost": sorted(prior_checks - current_checks),
         }
-        cooling = ({"cooling_review": _cooling_review(prior, current)}
-                   if _COOLING_FINDING in delta["findings_removed"] else {})
+        cooling = {}
+        if _COOLING_FINDING in delta["findings_removed"]:
+            cooling["cooling_review"] = _cooling_review(prior, current)
+        elif (_COOLING_CODE in unknown and _COOLING_CODE in prior["review_codes"]
+              and _COOLING_FINDING not in current_codes):
+            cooling_state = _cooling_review(prior, current)
+            if cooling_state != "checked":
+                cooling["cooling_review"] = cooling_state
         changed = [field for field in ("status", "tier", "class") if prior[field] != current[field]]
         left, right = prior.get("plugins"), current.get("plugins")
         if (all(isinstance(items, (list, tuple)) and all(isinstance(item, str) for item in items)
@@ -1063,7 +1158,8 @@ def compare_reports(before, after):
         fields = {field: [prior[field], current[field]] for field in changed}
         if fingerprint_changed:
             fields["fingerprints"] = fingerprints
-        if not fields and not any(delta.values()) and not engineering["fields"] and not availability_changed and not field_changes:
+        if (not fields and not any(delta.values()) and not engineering["fields"]
+                and not availability_changed and not field_changes and not cooling):
             continue
         if field_changes:
             delta["finding_field_changes"] = field_changes

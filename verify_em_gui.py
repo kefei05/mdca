@@ -116,6 +116,34 @@ check(count('[data-result=wait]')===3&&find('#emRow-n_rpm').textContent.includes
 const initialOnly=csv.replace('驱动\n','驱动\n驱动;;;\n驱动\n');
 await load(initialOnly);await declare();await run();
 check(count('[data-result=ok]')===3&&mrFiles.get('EMagnetic').restartLine===null,'empty-starts');
+// 没有新的驱动表头，第二个「电磁」段仍不能为第一段补总损耗。
+for(const marker of ['电磁\n','电磁;;;\n','\u3000电磁\u0085\n','电磁\n电磁\n']){
+ const late=csv.replace('总损耗(额定);25;Watts;\n','')+marker+'总损耗(额定);25;Watts;\n';
+ await load(late);await declare();await run();
+ check(count('[data-result=ok]')===2&&find('#emRow-P_loss').textContent.includes('重复表头')&&
+       !find('#emRow-P_out').textContent.includes('重复表头'),'repeat-em-loss');
+ click('#emRow-P_loss button');
+ const selected=drCSV().find(r=>r.result_type==='EMagnetic');
+ check(selected.value==='25'&&drOrigin(selected).blocked&&!drCanTranscribe(selected,'Watts')&&
+       find('#mrSide').textContent.includes('重复表头'),'repeat-em-held');
+}
+// 异常表头一旦已有数据，同名标准表头不能恢复该段的取数资格。
+for(const odd of ['损耗;;;',' 损耗 ','\u3000损耗\u0085']){
+ const late=csv.replace('损耗\n',odd+'\n总损耗(额定);33;Watts;\n损耗\n');
+ await load(late);await declare();await run();
+ check(count('[data-result=ok]')===2&&find('#emRow-Pcu').textContent.includes('重复表头')&&
+       find('#emRow-Pcu').textContent.includes('12.00')&&
+       !find('#emRow-R_phase').textContent.includes('重复表头'),'malformed-first-loss');
+ click('#emRow-Pcu button');
+ const saved=drCSV().find(r=>r.result_type==='EMagnetic');
+ check(saved.value==='12.00'&&drOrigin(saved).blocked&&!drCanTranscribe(saved,'Watts')&&
+       find('#mrSide').textContent.includes('重复表头'),'malformed-first-held');
+}
+await load(csv.replace('损耗\n','损耗;;;\n损耗\n'));await declare();await run();
+check(count('[data-result=ok]')===3,'empty-loss-before-exact');
+// 同一有效段里的额外行、开头未填内容的重复段和后续独立绕组不受影响。
+await load(csv.replace('电磁\n','电磁\n电磁\n电磁;12;Watts;\n'));await declare();await run();
+check(count('[data-result=ok]')===3,'empty-em-header');
 // 空白或导出工具补齐的空列不构成取数依据。有实值的同名字段仍是普通行。
 for(const head of ['\u3000驱动\u00a0','驱动;;;','"\t温度\n"; ;\t;','\u0085温度\u001f']){
  const joined=csv.replace('电枢直流铜耗 （带载）;12.00;Watts;\n','')+head+'\n损耗\n电枢直流铜耗 （带载）;12.00;Watts;\n';
@@ -237,6 +265,15 @@ await mark();await compare();
 check(find('.abOK')&&value('torque_ripple').textContent.includes('重复表头')&&
       value('torque_ripple').cells[3].textContent==='原值不可用'&&
       value('torque_ripple_pct').cells[3].textContent.includes('-10 个百分点'),'restart-metric');
+// 补在后段的百分数不能用，前段的绝对峰峰值仍可列示。
+for(const marker of ['电磁\n','电磁;;;\n']){
+ await openB(two.replace('转矩脉动(MsVw) [%];10;%;\n','')+marker+'转矩脉动(MsVw) [%];6;%;\n');
+ await mark();await compare();
+ check(find('.abOK')&&value('torque_ripple_pct').textContent.includes('重复表头')&&
+       value('torque_ripple_pct').cells[3].textContent==='原值不可用'&&
+       !value('torque_ripple').textContent.includes('重复表头')&&
+       value('torque_ripple').cells[3].textContent.includes('-0.1'),'repeat-em-metric');
+}
 await openB(one);await mark();await compare();
 check(find('.abHold').textContent.includes('摘要相同'),'same-file');
 await openB(two);await mark();

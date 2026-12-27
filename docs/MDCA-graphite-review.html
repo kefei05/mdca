@@ -7474,22 +7474,22 @@ function mrOriginMatches(origin,meta){
  return match('unknown',['result_origin_unknown'],['result_origin_evidence']);
 }
 
-const mrRestartNote='同一文件内出现重复表头，后续读数只供回查。请分开导入完整结果表。';
+const mrRestartNote='文件含重复表头或异常分区，相关读数只供回查。请分开导入完整结果表。';
+// 与 Python str.strip 对齐。仅识别可疑表头，字段名、原值与原始行号不变。
+const mrTrimCell=s=>s.replace(/[\u001c-\u001f\u0085]/g,' ').trim();
 // 完整签名或首批数据之后出现新表头即隔离后段。开头连续的空表头不截断。
 function mrRestartLine(data){
  const needed=new Set(data.result_type==='EMagnetic'?['电磁','矢量图','等效电路']:
   ['Node Temperatures','Node to Node Thermal Resistances','Node to Node Heat Flow']);
- // 与 Python str.strip 对齐。仅识别可疑表头，字段名、原值与原始行号不变。
- const trimCell=s=>s.replace(/[\u001c-\u001f\u0085]/g,' ').trim();
  let hasValues=false;
  for(const r of data.rows){
-  const header=r.cells?.length&&['驱动','温度'].includes(trimCell(r.cells[0]))&&
-     r.cells.slice(1).every(c=>!trimCell(c));
+  const header=r.cells?.length&&['驱动','温度'].includes(mrTrimCell(r.cells[0]))&&
+     r.cells.slice(1).every(c=>!mrTrimCell(c));
   if(header&&(!needed.size||hasValues)){
    if(!Number.isSafeInteger(r.line)||r.line<1)throw Error();
    return r.line;
   }
-  if(!header&&r.kind==='data'&&r.cells.some(c=>trimCell(c)))hasValues=true;
+  if(!header&&r.kind==='data'&&r.cells.some(c=>mrTrimCell(c)))hasValues=true;
   if(r.kind==='section'){
    if(!Number.isSafeInteger(r.line)||r.line<1||r.cells?.[0]!==r.section)throw Error();
    needed.delete(r.section);
@@ -7497,7 +7497,39 @@ function mrRestartLine(data){
  }
  return null;
 }
-function mrAmbiguous(item,line){return Number.isSafeInteger(item?.restartLine)&&line>=item.restartLine}
+// 仅为核对端识别重复分区。原生预览仍展示原分区名和原行。
+function mrSplitSections(data,restart){
+ const held=new Map();
+ if(data.result_type!=='EMagnetic')return held;
+ const seen=new Set(),known=new Set(['驱动','电磁','矢量图','等效电路','损耗','绕组']);
+ let active=null,populated=false,ambiguous=false;
+ for(const r of data.rows){
+  const title=mrTrimCell(r.cells[0]||''),restarted=restart!==null&&r.line>=restart;
+  if(known.has(title)&&r.cells.slice(1).every(c=>!mrTrimCell(c))){
+   const exact=r.cells.length===1&&r.cells[0]===title;
+   if(title==='驱动'&&!restarted&&!exact){
+    if(r.kind==='section')active=null;
+    continue;
+   }
+   const continuation=active===title&&!ambiguous&&!populated;
+   ambiguous=!exact||(title!=='驱动'&&seen.has(title)&&!continuation);
+   if(exact)seen.add(title);
+   active=title;populated=false;
+  }else if(r.kind==='section')active=null;
+  else if(active!==null&&r.kind==='data'){
+   // 异常表头下的非空数据也占用了本段，后续同名标准头不能再借用。
+   if(r.cells.some(c=>mrTrimCell(c))){
+    populated=true;
+    seen.add(active);
+   }
+   if(ambiguous||restarted)held.set(r.line,active);
+  }
+ }
+ return held;
+}
+function mrAmbiguous(item,line){
+ return !!item?.heldSections?.has(line)||(Number.isSafeInteger(item?.restartLine)&&line>=item.restartLine);
+}
 function mrValidate(d,key,sha){
  if(d?.result_type!==key||d.sha256!==sha||!Array.isArray(d.rows)||!d.result_origin?.declarations||
    !Array.isArray(d.result_origin.reasons)||!Array.isArray(d.result_origin.missing)||
@@ -7542,6 +7574,7 @@ async function mrRead(key,file,old=null,meta={}){
    throw Error();
   }
   const rows=mrValidate(data,key,sha),restartLine=mrRestartLine(data);
+  const heldSections=mrSplitSections(data,restartLine);
   if(!mrOriginMatches(data.result_origin,meta)){
    error='返回的来源与这次声明不一致，未应用。请重新核对。';throw Error();
   }
@@ -7554,7 +7587,7 @@ async function mrRead(key,file,old=null,meta={}){
   const state=old||{key,buffer,sha,section:'',query:'',page:0,line:rows[0].line,target:'',open:false};
   if(!old||old.sha!==sha||JSON.stringify(old.origin)!==JSON.stringify(data.result_origin))drDetach(false,key);
   if(mrFiles.has(key))emReview.reset(mrFiles.get(key));
-  state.rows=rows;state.restartLine=restartLine;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
+  state.rows=rows;state.restartLine=restartLine;state.heldSections=heldSections;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
   mrFiles.set(key,state);mrActive=key;mcFeedback='';
   if($('#mcNotice'))$('#mcNotice').textContent='';
   mrMessage(old?'已检查声明，来源真实性仍需人工核对。':'');
@@ -7682,7 +7715,7 @@ const emReview=(()=>{
    ok(['VALID','MISSING','REJECTED'].includes(f.state)&&Array.isArray(f.reasons)&&typeof f.unit==='string');
    const [section,label,unit,target]=schema[f.key];
    ok(f.section===section&&f.label===label&&f.unit===unit&&f.target_unit===target);
-   const matching=item.rows.filter(r=>r.section===f.section&&mrField(r)===f.label);
+   const matching=item.rows.filter(r=>(item.heldSections?.get(r.line)??r.section)===f.section&&mrField(r)===f.label);
    ok(eq(f.records.map(v=>v.line),matching.map(r=>r.line)));
    const faults=new Set();
    if(!matching.length)faults.add('missing_field');
@@ -8193,7 +8226,8 @@ const emReview=(()=>{
     if(!live())return;
     const rows=mrValidate(data,'EMagnetic',sha);
     if(!mrOriginMatches(data.result_origin,meta))throw Error();
-    b.file={buffer,sha,rows,restartLine:mrRestartLine(data),origin:data.result_origin};
+    const restartLine=mrRestartLine(data);
+    b.file={buffer,sha,rows,restartLine,heldSections:mrSplitSections(data,restartLine),origin:data.result_origin};
    }
    if(!live())return;
    render(item);
@@ -9432,7 +9466,7 @@ function alInput(){
  '<label>'+title+'<input id="al_'+k+'" value="'+esc(al[k])+'" placeholder="'+hint+'" maxlength="128" autocomplete="off"></label>').join('')+'</div>'+
  '<p>三项均必填。以字母、汉字或数字开头，可含点、下划线和连字符。跨轮用同一案例标识配对。</p>'+
  (ev?'<label class="alcheck"><input type="checkbox" id="alAttach" '+(al.attached?'checked':'')+'>附上当前 Motor-CAD 旁证，保留未核实标记，不参与计算</label>'+
- (ev.results?.some(r=>mrAmbiguous(mrFiles.get(r.result_type),r.line))?'<p role="status">所选旁证含重复表头之后的行。归档仅保留原值，请核实来源。</p>':'')+
+ (ev.results?.some(r=>mrAmbiguous(mrFiles.get(r.result_type),r.line))?'<p role="status">所选旁证含重复表头或异常分区涉及的行。归档仅保留原值，请核实来源。</p>':'')+
  alDetail('查看将归档的模型摘要和所选结果行',alJSON(ev)):'<p>导入单案后可附 Motor-CAD 旁证。</p>')+
  (n?'<div id="alSize"><div class="alhead"><b>本批请求</b><span id="alBytes"></span></div>'+
   '<progress id="alMeter" max="'+alMaxBytes+'" aria-label="本批请求字节数"></progress>'+

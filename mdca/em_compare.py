@@ -1,6 +1,5 @@
 """并排核对独立电磁导出，不从申报包推断最优方案。"""
 from argparse import ArgumentParser
-from collections import defaultdict
 from decimal import Context, Decimal, DivisionByZero, InvalidOperation, Overflow, ROUND_HALF_EVEN, localcontext
 from http import HTTPStatus
 import json
@@ -11,8 +10,9 @@ import sys
 
 from .audit_draft import _NUMERIC, _number
 from .em_evidence import valid_public_evidence_id
-from .em_review import EMReviewError, MAX_RESULT_BYTES, _AMBIGUOUS_RESTART, _SAFE_UNITS, review_em_request
-from .motorcad_native import _result_table_restart_line, preview_native_csv_bytes
+from .em_review import (EMReviewError, MAX_RESULT_BYTES, _AMBIGUOUS_RESTART, _SAFE_UNITS,
+                        _em_field_matches, review_em_request)
+from .motorcad_native import preview_native_csv_bytes
 
 
 _EXTRA_FIELDS = {
@@ -40,15 +40,7 @@ _ARITHMETIC_CONTEXT = Context(prec=1024, rounding=ROUND_HALF_EVEN, Emin=-999999,
 
 
 def _extra_fields(native):
-    restart_line = _result_table_restart_line(native, "EMagnetic")
-    matches = defaultdict(list)
-    for row in native:
-        if row["kind"] != "data":
-            continue
-        cells = row["fields"]
-        key = _EXTRA_LABELS.get((row["section"], cells["field"]["value"]))
-        if key is not None:
-            matches[key].append((row["line"], cells["value"]["value"], cells["unit"]["value"]))
+    matches = _em_field_matches(native, _EXTRA_LABELS)
 
     result = []
     for key, (section, label, unit, target) in _EXTRA_FIELDS.items():
@@ -57,8 +49,8 @@ def _extra_fields(native):
         if len(rows) > 1:
             reasons.append("duplicate_field")
         records = []
-        for line, text, raw_unit in rows:
-            if restart_line is not None and line >= restart_line:
+        for line, text, raw_unit, ambiguous in rows:
+            if ambiguous:
                 reasons.append(_AMBIGUOUS_RESTART)
             value = _number(text)
             if raw_unit != unit:

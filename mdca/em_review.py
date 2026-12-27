@@ -11,7 +11,7 @@ import sys
 from .audit_draft import _NUMERIC, _number
 from .inverter import (C2A_COPPER_LOSS_RELATIVE_THRESHOLD, C3A_MECHANICAL_POWER_RELATIVE_THRESHOLD,
                        C3B_EFFICIENCY_DIFFERENCE_THRESHOLD_PP, _NativeEMInputs, audit_electromagnetic_chain)
-from .motorcad_native import NativeCSVHashMismatch, _result_table_restart_line, preview_native_csv_bytes
+from .motorcad_native import NativeCSVHashMismatch, _em_scoped_rows, preview_native_csv_bytes
 
 
 MAX_RESULT_BYTES = 2 * 1024 * 1024
@@ -88,16 +88,18 @@ def _validate(raw, expected_sha256, declarations, same_solution, basis_confirmed
         raise EMReviewError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "result_line_limit_exceeded")
 
 
-def _field_rows(native):
-    restart_line = _result_table_restart_line(native, "EMagnetic")
+def _em_field_matches(native, labels):
     matches = defaultdict(list)
-    for row in native:
-        if row["kind"] != "data":
-            continue
+    for row, section, _, ambiguous in _em_scoped_rows(native):
         cells = row["fields"]
-        key = _NATIVE_LABELS.get((row["section"], cells["field"]["value"]))
+        key = labels.get((section, cells["field"]["value"]))
         if key is not None:
-            matches[key].append((row["line"], cells["value"]["value"], cells["unit"]["value"]))
+            matches[key].append((row["line"], cells["value"]["value"], cells["unit"]["value"], ambiguous))
+    return matches
+
+
+def _field_rows(native):
+    matches = _em_field_matches(native, _NATIVE_LABELS)
     fields, values = {}, {}
     for key, (section, label, unit, target_unit) in _FIELDS.items():
         rows = matches[key]
@@ -107,8 +109,8 @@ def _field_rows(native):
             reasons.append("missing_field")
         elif len(rows) > 1:
             reasons.append("duplicate_field")
-        for line, raw_value, raw_unit in rows:
-            if restart_line is not None and line >= restart_line:
+        for line, raw_value, raw_unit, ambiguous in rows:
+            if ambiguous:
                 reasons.append(_AMBIGUOUS_RESTART)
             number = _number(raw_value)
             if raw_unit != unit:

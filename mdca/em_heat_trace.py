@@ -7,7 +7,8 @@ from .audit_draft import _number
 from .em_compare import _decimal_text
 from .em_evidence import valid_public_evidence_id
 from .em_review import EMReviewError, _OPTIONAL, _ORIGIN_FIELDS, _validate, review_em_request
-from .motorcad_native import NativeCSVHashMismatch, _result_table_restart_line, preview_native_csv_bytes
+from .motorcad_native import (NativeCSVHashMismatch, _em_scoped_rows, _result_table_restart_line,
+                              preview_native_csv_bytes)
 
 
 _EM_FIELDS = {
@@ -78,22 +79,31 @@ def _forward_motoring_review(review):
     return {"fields": fields, "checks": checks}
 
 
-def _collect_fields(rows, specs, restart_line):
+def _collect_fields(rows, specs, restart_line, *, electromagnetic=False):
     matches = defaultdict(list)
     allowed = {(section, label) for section, label, _, _ in specs.values()}
-    for row in rows:
-        cells = row.get("fields", {})
+    scoped = _em_scoped_rows(rows) if electromagnetic else (
+        (row, row["section"], row["section_line"], False) for row in rows if row["kind"] == "data"
+    )
+    for row, section, section_line, ambiguous in scoped:
+        cells = row["fields"]
         if "field" in cells:
-            location = row["section"], cells["field"]["value"]
+            location = section, cells["field"]["value"]
             if location in allowed:
-                matches[location].append((row["line"], row["section_line"],
-                                          cells["value"]["value"], cells["unit"]["value"]))
+                matches[location].append((row["line"], section_line, cells["value"]["value"],
+                                          cells["unit"]["value"], ambiguous))
 
+    # 既有五项拆段诊断已拒绝跨段账。另拦只从一个后段获得整组分项的情形。
+    loss_instances = (
+        {record[1] for name in _FIVE_FIELDS for record in matches[specs[name][:2]]} if electromagnetic else set()
+    )
     fields, operands = {}, {}
     for key, (section, label, unit, allow_repeat) in specs.items():
         found = matches[section, label]
         records, numbers, reasons = [], [], set()
-        for line, section_line, raw_value, raw_unit in found:
+        for line, section_line, raw_value, raw_unit, ambiguous in found:
+            if ambiguous and (key == "total" or key in _FIVE_FIELDS and len(loss_instances) == 1):
+                reasons.add(_AMBIGUOUS_RESULT_TABLE)
             number = _number(raw_value)
             if raw_unit != unit:
                 reasons.add("invalid_unit")
@@ -139,7 +149,7 @@ def _side(request, result_type, fields):
         reason = "invalid_result_csv"
     else:
         restart = _result_table_restart_line(preview["rows"], result_type)
-        recorded, operands = _collect_fields(preview["rows"], fields, restart)
+        recorded, operands = _collect_fields(preview["rows"], fields, restart, electromagnetic=review is not None)
         side = {"status": "parsed", "sha256": preview["sha256"], "ready": ready,
                 "origin": preview["result_origin"]["status"], "reasons": reasons, "fields": recorded}
         if restart is not None:
