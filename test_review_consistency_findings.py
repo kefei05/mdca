@@ -87,10 +87,10 @@ class ReviewConsistencyFindingsTest(unittest.TestCase):
                     self.assert_legacy_projection(row, report)
                     self.assertEqual(row["review_codes"], [code] if severity == "REVIEW" else [])
                     self.assertEqual(row["block_codes"], [code] if severity == "BLOCK" else [])
-                    self.assertEqual(row["finding_fields"], {f"{severity}:{code}": [["P_out", "eta"]]} if code else {})
+                    self.assertEqual(row["finding_fields"], {f"{severity}:{code}": [["P_loss", "P_out", "eta"]]} if code else {})
                     tasks = [task for task in row["tasks"] if task["kind"] in ("BLOCK", "REVIEW")]
                     self.assertEqual([(t["kind"], t["code"], t["fields"]) for t in tasks],
-                                     [(severity, code, "eta、P_out")] if code else [])
+                                     [(severity, code, "eta、P_out、P_loss")] if code else [])
                     self.assertEqual(row["fingerprints"], [C3_FINGERPRINT] if code == C3_REVIEW else [])
                     self.assertEqual(row["why"], C3_FINGERPRINT if code == C3_REVIEW else code or "—")
                     stats = aggregate([row], [])
@@ -136,38 +136,47 @@ class ReviewConsistencyFindingsTest(unittest.TestCase):
 
     def test_pairing_preserves_true_repetitions_and_different_same_code_records(self):
         case = _efficiency(90)
-        report = self._audit(case, ("thermal",))
-        original, = report["consistency"]["issues"]
-        other_field = deepcopy(original)
-        other_field["params"] = ("P_loss",)
-        flag = deepcopy(original)
-        flag["detail"]["flag"] = True
-        numeric = deepcopy(flag)
-        numeric["detail"]["flag"] = 1
-        # 一份镜像来自原生审计元组，另一份已经序列化为 JSON 数组。
-        report["validation"]["issues"] = [original, deepcopy(original), other_field, flag]
-        report["consistency"]["issues"] = json.loads(json.dumps(
-            [original, other_field, deepcopy(other_field), original, original, numeric]))
-        expected_fields = [("eta", "P_out"), ("eta", "P_out"), ("P_loss",), ("eta", "P_out"),
-                           ("P_loss",), ("eta", "P_out"), ("eta", "P_out")]
-        before = json.dumps(report)
-        issues = report_issues(report)
-        self.assertEqual([tuple(issue["params"]) for issue in issues], expected_fields)
-        self.assertEqual([type(issue["detail"]["flag"]) for issue in issues if "flag" in issue["detail"]], [bool, int])
+        base_report = self._audit(case, ("thermal",))
+        original, = base_report["consistency"]["issues"]
+        modern_fields = ("eta", "P_out", "P_loss")
+        self.assertEqual(original["params"], modern_fields)
+        for main_fields in (modern_fields, ("eta", "P_out")):
+            with self.subTest(fields=main_fields):
+                # 旧档的两个镜像都仅保存原有两字段。
+                report = deepcopy(base_report)
+                original, = report["consistency"]["issues"]
+                original["params"] = main_fields
+                other_field = deepcopy(original)
+                other_field["params"] = ("P_loss",)
+                flag = deepcopy(original)
+                flag["detail"]["flag"] = True
+                numeric = deepcopy(flag)
+                numeric["detail"]["flag"] = 1
+                # 一份镜像来自原生审计元组，另一份已经序列化为 JSON 数组。
+                report["validation"]["issues"] = [original, deepcopy(original), other_field, flag]
+                report["consistency"]["issues"] = json.loads(json.dumps(
+                    [original, other_field, deepcopy(other_field), original, original, numeric]))
+                expected_fields = [main_fields, main_fields, ("P_loss",), main_fields,
+                                   ("P_loss",), main_fields, main_fields]
+                before = json.dumps(report)
+                issues = report_issues(report)
+                self.assertEqual([tuple(issue["params"]) for issue in issues], expected_fields)
+                self.assertEqual([type(issue["detail"]["flag"]) for issue in issues if "flag" in issue["detail"]], [bool, int])
 
-        with patch("mdca.review.audit", return_value=report):
-            row = self._review(case, ("thermal",))
-        self.assertEqual(row["review_codes"], [C3_REVIEW])
-        self.assertEqual(row["finding_fields"], {f"REVIEW:{C3_REVIEW}": [["P_loss"], ["P_out", "eta"]]})
-        self.assertEqual([task["fields"] for task in row["tasks"] if task.get("code") == C3_REVIEW],
-                         ["、".join(fields) for fields in expected_fields])
-        self.assertEqual(row["fingerprints"], [C3_FINGERPRINT] * len(expected_fields))
-        self.assertEqual(aggregate([row], [])["top_fingerprints"],
-                         [{"fingerprint": C3_FINGERPRINT, "count": len(expected_fields)}])
-        entry, = read_audit_cases(report)
-        for result in (locate(entry, C3_REVIEW), explain(entry, C3_CHECK)):
-            self.assertEqual([tuple(item["params"]) for item in result["findings"]], expected_fields)
-        self.assertEqual(json.dumps(report), before)
+                with patch("mdca.review.audit", return_value=report):
+                    row = self._review(case, ("thermal",))
+                self.assertEqual(row["review_codes"], [C3_REVIEW])
+                self.assertEqual(row["finding_fields"],
+                                 {f"REVIEW:{C3_REVIEW}": [["P_loss"], sorted(main_fields)]})
+                self.assertEqual([task["fields"] for task in row["tasks"] if task.get("code") == C3_REVIEW],
+                                 ["、".join(fields) for fields in expected_fields])
+                self.assertEqual(row["fingerprints"], [C3_FINGERPRINT] * len(expected_fields))
+                self.assertEqual(aggregate([row], [])["top_fingerprints"],
+                                 [{"fingerprint": C3_FINGERPRINT, "count": len(expected_fields)}])
+                entry, = read_audit_cases(report)
+                for result in (locate(entry, C3_REVIEW), explain(entry, C3_CHECK)):
+                    self.assertEqual([tuple(item["params"]) for item in result["findings"]], expected_fields)
+                self.assertEqual(json.dumps(report), before)
 
     def test_validation_only_archive_keeps_same_source_duplicates(self):
         issue = {"code": C3_REVIEW, "severity": "REVIEW", "message": "legacy", "params": ["eta"]}

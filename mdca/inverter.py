@@ -835,7 +835,7 @@ def audit_electromagnetic_chain(
                     f"（{eta_wrong_out:.2f}%，误用输出功率作分母）；"
                     f"按严格定义 P_out/(P_out+P_loss) 应为 {eta_true_in:.2f}%"
                     f"（差 {float(true_efficiency - reported):+.2f} 个百分点）",
-                    ("eta", "P_out"), c3b_info,
+                    ("eta", "P_out", "P_loss"), c3b_info,
                 ))
             else:
                 findings.append(AuditFinding(
@@ -843,7 +843,7 @@ def audit_electromagnetic_chain(
                     f"效率与损耗不闭合：申报 η={eta_pct:.2f}%，"
                     f"按 P_out={p_out:.1f} W、P_loss={p_loss:.2f} W 算得 {eta_true_in:.2f}%"
                     f"（差 {diff_true:.2f} 个百分点）",
-                    ("eta", "P_out"), c3b_info,
+                    ("eta", "P_out", "P_loss"), c3b_info,
                 ))
         report["details"]["C3b_efficiency_closure"] = c3b_info
 

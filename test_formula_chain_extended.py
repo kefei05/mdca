@@ -127,6 +127,29 @@ class FormulaChainExtendedTests(unittest.TestCase):
             self.assertEqual(self.lookup(report, "SYN-X523-" + bad)["verification"], "mismatch")
         self.assertEqual(self.lookup(report, "SYN-X523-05")["parameters"]["P_loss"]["unit"], "W")
 
+    def test_efficiency_denominator_finding_requires_the_exact_loss_parameter(self):
+        case_id = "SYN-X523-06"
+        code = "C3_efficiency_denom_bug"
+        run = review.run_extended_case
+
+        for params, expected_differences in (
+                (["eta", "P_out", "P_loss"], []),
+                (["eta", "P_out"], ["consistency.issues"]),
+                (["eta", "P_out", "Pcu"], ["consistency.issues"])):
+            with self.subTest(params=params):
+                def replace_params(case):
+                    report = run(case)
+                    if case["id"] == case_id and expected_differences:
+                        issue = next(row for row in report["consistency"]["issues"] if row["code"] == code)
+                        issue["params"] = params
+                    return report
+
+                with patch.object(review, "run_extended_case", replace_params):
+                    rc, report = self.run_json()
+                self.assertEqual(self.lookup(report, case_id)["differences"], expected_differences)
+                self.assertEqual((rc, report["summary"]["differences"], report["summary"]["errors"]),
+                                 (int(bool(expected_differences)), len(expected_differences), 0))
+
     def test_original_receipts_and_execution_anomalies_cannot_diverge(self):
         run = review.run_extended_case
 

@@ -326,7 +326,7 @@ _COMPANION_CHECKS = {
 _PHYSICAL_ISSUES = {
     "C2_copper_loss_mismatch": ("BLOCK", ("Pcu", "I_rms", "R_phase")),
     "I1_kcl_violation": ("BLOCK", ("Tw", "Rws", "Rsa", "Pcu")),
-    "C3_efficiency_denom_bug": ("REVIEW", ("eta", "P_out")),
+    "C3_efficiency_denom_bug": ("REVIEW", ("eta", "P_out", "P_loss")),
     "I3_rsa_non_constant": ("REVIEW", ("Rsa", "Rws")),
     "I4_topology_reduction_mismatch": ("BLOCK", ("Rsa",)),
 }
