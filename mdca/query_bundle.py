@@ -1,12 +1,11 @@
 """聚合已有审计报告与只读查询证据。"""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from .audit_result import read_audit_cases
+from .audit_result import read_audit_cases, read_report_json
 from .case_io import _check_json_values
-from .locate import THERMAL_LEGACY, explain, locate, select_case
+from .locate import THERMAL_LEGACY, _archive_queries, select_case
 
 
 def _object(value, field):
@@ -100,20 +99,19 @@ def build_query_bundle(document, *, case_id=None, sequence=None):
     selected = [select_case(entries, case_id, sequence)] if case_id is not None or sequence is not None else entries
     cases = []
     for entry in selected:
-        checks = _check_codes(entry)
-        location = locate(entry)
+        location, explanations = _archive_queries(entry, _check_codes(entry))
         cases.append({
             "case_id": location["case_id"],
             "input_sequence": location["input_sequence"],
             "case_hash": location["case_hash"],
             "report": entry["report"],
             "locate": location,
-            "explain": {check: explain(entry, check) for check in checks},
+            "explain": explanations,
         })
     return {"kind": "mdca.query-bundle", "version": "1.0", "cases": cases, "failures": failures}
 
 
 def load_query_bundle(path, *, case_id=None, sequence=None):
     """从显式路径读取一次报告。本函数无需打开报告中的来源文件。"""
-    document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    document = read_report_json(Path(path))
     return build_query_bundle(document, case_id=case_id, sequence=sequence)

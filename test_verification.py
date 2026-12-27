@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from fractions import Fraction
 import io
 import json
 from pathlib import Path
@@ -120,8 +121,15 @@ class VerificationTest(unittest.TestCase):
             if parsed.case_id == self.anomaly["input"]["case_id"]:
                 return audit(parse_case_doc(self.suite["T12"]["input"], "verification:T12"), **kwargs)
             else:
-                i1["evidence"]["comparison"]["Tw_residual_K"] += 5e-10
-                i1["nodes"]["Tw"]["evidence"]["Tw_residual_K"] += 5e-10
+                # 模拟真实数值变化，原始有理数、数值投影和节点副本保持一致。
+                delta = Fraction("5e-10")
+                comparison = i1["evidence"]["comparison"]
+                exact = dict(comparison["Tw_exact"])
+                model = Fraction(exact["model_C"]) - delta
+                residual = Fraction(exact["residual_K"]) + delta
+                exact.update(model_C=str(model), residual_K=str(residual))
+                for receipt in (comparison, i1["nodes"]["Tw"]["evidence"]):
+                    receipt.update(Tw_model_C=float(model), Tw_residual_K=float(residual), Tw_exact=dict(exact))
                 basis = next(row for row in evidence["input_basis"] if row["source"] == "default")
                 basis["test_evidence"] = "changed_basis"
             return result

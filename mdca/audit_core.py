@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections.abc import Mapping
@@ -14,15 +13,31 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import run_diagnostics as diag
-from .audit_result import PURPOSES, build_result
-from .case_io import _check_json_values
-from .inverter import audit_case_consistency
+from .audit_result import PURPOSES, _same_input, build_result, declared_winding_limit_conflict
+from .case_io import _check_json_values, check_case_input_numbers, loads_case_input
 from .palette import MIX_BLOCKING, PALETTE_FIELDS, Palette
 from .plugins import (PluginError, all_names as plugin_names, from_case as plugins_from_case,
                       resolve as resolve_plugins, run as run_plugin)
 from .provenance import (CONSTRAINT_VERSION, check_sources, code_fingerprint,
                          fingerprint_digest, input_fingerprints, now_iso)
-from .schema import PALETTE_ENUMS, validate_document
+from .schema import (CALIBRATION_SOURCE_TYPES, LIMIT_UNITS, META_NUMBER_FIELDS, PALETTE_ENUMS, POINT_UNITS,
+                     REPORTED_UNITS, SCALING_GEOMETRY_UNITS, SCALING_OPTION_UNITS, SCALING_SECTION_UNITS,
+                     TOPOLOGY_UNITS, UNCERTAINTY_ALIASES, UNCERTAINTY_UNITS, calibration_contract_errors,
+                     validate_document)
+from .thermal_interval_coverage import WINDING_AXES, build_thermal_interval_coverage
+
+
+_INVERTER_EXPORTS = {"I3_NONNEGATIVE_FIELDS", "I3_POSITIVE_FIELDS", "I4_POSITIVE_FIELDS",
+                     "audit_case_consistency", "same_temperature_basis"}
+
+
+def __getattr__(name):
+    """显式使用旧导出时返回原对象，读档导入不加载反推器。"""
+    if name in _INVERTER_EXPORTS:
+        from . import inverter
+
+        return getattr(inverter, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 SCHEMA_VERSION = "1.0"
@@ -83,7 +98,9 @@ OPTIONAL: Dict[str, str] = {
     "P_loss": "W",
     "eta": "%",
 }
-INTERVAL_CAPABLE = ("Rws", "Rsa", "Pcu", "Pfe", "Ta", "alpha")
+INTERVAL_CAPABLE = WINDING_AXES
+_V6_POSITIVE = ("Rws", "Rsa", "Rrs")
+_V6_NONNEGATIVE = ("Pcu", "Pfe", "Peddy")
 
 # 单位等价归一化：工程文档里 mm² / mm2、N·m / N.m、℃ / C、Ω / Ohm 混用是常态，
 # 严格字符比较会把合法数据误拦成 BLOCK。只归一化写法，不改物理含义。
@@ -218,7 +235,8 @@ def _mk_param(key: str, raw: Dict[str, Any]) -> Param:
 
 
 def load_case(path: Path) -> Case:
-    raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    raw = loads_case_input(path.read_text(encoding="utf-8-sig"))
+    check_case_input_numbers(raw)
     return parse_case_doc(raw, str(path), source_path=path)
 
 
@@ -243,12 +261,13 @@ def parse_case_doc(raw: Dict[str, Any], source: str, *, source_path: Optional[Pa
         except PluginError as e:
             decl = None
             contract.append(f"plugins 字段非法：{e}")
+    calibration = raw.get("calibration")
     return Case(
         case_id=str(raw.get("case_id") or Path(source).stem),
         description=str(raw.get("description", "")),
         params=params,
         limits=raw.get("limits") or {},
-        calibration=raw.get("calibration") or {},
+        calibration={} if calibration is None else calibration,
         domain=raw.get("domain") or {},
         scaling=raw.get("scaling") or {},
         sources=raw.get("sources") or [],
@@ -267,17 +286,6 @@ def parse_case_doc(raw: Dict[str, Any], source: str, *, source_path: Optional[Pa
     )
 
 
-def _same_input(left, right):
-    """比较输入结构及叶值类型，避免布尔值与数值互相掩盖。"""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(_same_input(value, right[key]) for key, value in left.items())
-    if isinstance(left, (list, tuple)):
-        return len(left) == len(right) and all(_same_input(a, b) for a, b in zip(left, right))
-    return left == right
-
-
 def _snapshot_case(case: Case) -> Case:
     """冻结本次审计输入，同时保留未编辑记录的原始写法及独立申报来源。"""
     snapshot = deepcopy(case)
@@ -292,7 +300,13 @@ def _snapshot_case(case: Case) -> Case:
         raw[report_source] = snapshot.reported
         changed = True
 
-    for name in ("limits", "calibration", "domain", "scaling", "sources", "meta",
+    # 只把缺失或 null 视为空记录，保留假值非对象以便拒收和编辑对比。
+    declared_calibration = raw.get("calibration")
+    if not _same_input(snapshot.calibration, {} if declared_calibration is None else declared_calibration):
+        raw["calibration"] = snapshot.calibration
+        changed = True
+
+    for name in ("limits", "domain", "scaling", "sources", "meta",
                  "operating_points", "topology_spec"):
         value = getattr(snapshot, name)
         if not _same_input(value, raw.get(name) or type(value)()):
@@ -430,11 +444,15 @@ def validate(case: Case) -> List[Issue]:
                 (key,), {"source": p.source}))
 
     # V3 参数间口径冲突
+    from .inverter import same_temperature_basis
+
     keys = sorted(case.params)
     for i in range(len(keys)):
         for j in range(i + 1, len(keys)):
             a, b = case.params[keys[i]], case.params[keys[j]]
             for f, av, bv in a.palette.conflicts_with(b.palette, MIX_BLOCKING):
+                if f == "temp_basis" and same_temperature_basis(av, bv):
+                    continue
                 issues.append(Issue(
                     "V3_palette_mix", "BLOCK",
                     f"参数 {a.key}({f}={av}) 与 {b.key}({f}={bv}) 口径冲突",
@@ -461,13 +479,13 @@ def validate(case: Case) -> List[Issue]:
                                 f"{key} 点值 {p.value} 不在区间 [{lo},{hi}] 内", (key,)))
 
     # V6 物理正值
-    for key in ("Rws", "Rsa", "Rrs"):
+    for key in _V6_POSITIVE:
         p = case.params.get(key)
         if p is not None and _numeric_type(p.value) and p.value <= 0:
             issues.append(Issue("V6_positive", "BLOCK",
                                 f"{key} 必须为正，实际 {p.value}", (key,),
                                 {"path": f"params.{key}", "value": p.value, "unit": p.unit}))
-    for key in ("Pcu", "Pfe", "Peddy"):
+    for key in _V6_NONNEGATIVE:
         p = case.params.get(key)
         if p is not None and _numeric_type(p.value) and p.value < 0:
             issues.append(Issue("V6_positive", "BLOCK",
@@ -522,6 +540,41 @@ def parameter_gate(case):
     return findings
 
 
+def _thermal_box_endpoint_issues(case, scaling_fields):
+    """仅核对已通过原有门控、热插件实际接收的区间端点。"""
+    from .plugin_thermal import NEED
+
+    if not all(key in case.params for key in NEED):
+        return []
+    raw_params = (case.original_input or {}).get("params")
+    raw_params = raw_params if isinstance(raw_params, Mapping) else {}
+    issues = []
+    for key in INTERVAL_CAPABLE:
+        if key not in _V6_POSITIVE and key not in _V6_NONNEGATIVE:
+            continue
+        param = case.params[key]
+        interval = param.interval
+        if not interval or not all(_numeric_type(value) and finite_number(value) for value in interval):
+            continue
+        scaled = key in scaling_fields
+        raw_param = raw_params.get(key)
+        raw_interval = raw_param.get("interval") if not scaled and isinstance(raw_param, Mapping) else None
+        if (not isinstance(raw_interval, (list, tuple)) or len(raw_interval) != len(interval)
+                or any(not _numeric_type(raw) or not finite_number(raw) or float(raw) != effective
+                       for raw, effective in zip(raw_interval, interval))):
+            raw_interval = interval
+        strict_positive = key in _V6_POSITIVE
+        for index, value in enumerate(interval):
+            if value < 0 or (strict_positive and value == 0):
+                path = f"params.{key}.interval[{index}]"
+                display_value = raw_interval[index]
+                requirement = "必须为正" if strict_positive else "不得为负"
+                issues.append(Issue("V6_positive", "BLOCK", f"{path} {requirement}，实际 {display_value}", (key,),
+                                    {"path": path, "index": index, "value": display_value, "unit": param.unit,
+                                     "source": param.source, "interval_source": "scaling" if scaled else "declared"}))
+    return issues
+
+
 def thermal_reference_basis(params, invalid):
     """仅核对已明确声明的铜损参考温度与现有公式的温度基准。"""
     pcu = params.get("Pcu")
@@ -542,11 +595,7 @@ def thermal_reference_basis(params, invalid):
                   {"path": "params.Pcu.palette.temp_basis", "declared": stated, "Tref_C": tref})]
 
 
-UNCERTAINTY_ALIASES = {"Tw_uncertainty": "Tw_unc", "Tr_uncertainty": "Tr_unc"}
-UNCERTAINTY_UNITS = dict.fromkeys((*UNCERTAINTY_ALIASES, *UNCERTAINTY_ALIASES.values()), "K")
-
-
-def scalar_fields(values, units, path, issues, rejected):
+def scalar_fields(values, units, path, issues, rejected, *, nonnegative=(), positive=()):
     """检查带单位的辅助字段。旧式标量按原契约隐含单位读取。"""
     cleaned = dict(values)
     for key, expected in units.items():
@@ -564,7 +613,8 @@ def scalar_fields(values, units, path, issues, rejected):
             code = "V3_palette_mix"
         elif not finite_number(value) or (key in UNCERTAINTY_UNITS and float(value) < 0):
             code = "P0_contract"
-        elif key == "Peddy" and float(value) < 0:
+        elif ((key == "Peddy" or key in nonnegative) and float(value) < 0
+              or key in positive and float(value) <= 0):
             code = "V6_positive"
         else:
             cleaned[key] = float(value)
@@ -576,15 +626,7 @@ def scalar_fields(values, units, path, issues, rejected):
     return cleaned
 
 
-META_UNITS = {key: OPTIONAL[key] for key in
-              ("p", "kw", "coils_per_phase", "n_rpm", "U_bus", "N_ref", "R_ref", "A_case")}
-REPORTED_UNITS = {**dict.fromkeys(("Tw", "Ts", "Tr"), "C"), **UNCERTAINTY_UNITS}
-LIMIT_UNITS = {"Tw_max": "C", "Tr_max": "C"}
-POINT_UNITS = {**dict.fromkeys(("Tw", "Ts", "Ta", "Tr", "Tw_calc", "Tw_exp"), "C"),
-               **dict.fromkeys(("Pcu", "Pfe", "Peddy", "Ptot"), "W"),
-               "P_kW": "kW", "R": "K/W", "x": None}
-TOPOLOGY_UNITS = {**dict.fromkeys(("Req_w", "Req_sr", "Rfc", "Rew_a", "claimed_Rsa"), "K/W"),
-                  **dict.fromkeys(("Ks", "Np", "alpha_ew"), "1")}
+META_UNITS = {key: OPTIONAL[key] for key in META_NUMBER_FIELDS}
 
 
 DUPLICATE_BASIS_FIELDS = (*MIX_BLOCKING, "winding_constraint", "slot_fill_basis")
@@ -592,6 +634,8 @@ DUPLICATE_BASIS_FIELDS = (*MIX_BLOCKING, "winding_constraint", "slot_fill_basis"
 
 def normalize_declarations(case, issues, rejected):
     """核对同一语义的所有已支持来源，并保留每份原始记录。"""
+    from .inverter import same_temperature_basis
+
     originals = case.original_input or {}
     raw_params = originals.get("params", {}) or {}
     uncertainty_params = {
@@ -658,7 +702,8 @@ def normalize_declarations(case, issues, rejected):
             if isinstance(basis, Mapping) and isinstance(other_basis, Mapping):
                 conflicts.update(field for field in DUPLICATE_BASIS_FIELDS
                                  if basis.get(field) is not None and other_basis.get(field) is not None
-                                 and basis[field] != other_basis[field])
+                                 and basis[field] != other_basis[field]
+                                 and (field != "temp_basis" or not same_temperature_basis(basis[field], other_basis[field])))
         if conflicts:
             issues.append(Issue("V3_palette_mix", "BLOCK", f"{key} 有冲突的重复申报", (key,),
                                 {"reason": "conflicting_declarations", "conflicts": sorted(conflicts),
@@ -676,39 +721,74 @@ def normalize_declarations(case, issues, rejected):
     return reported, effective["meta"], effective["limits"], declarations
 
 
+def _winding_limit_comparison(report, original, invalid):
+    """只对实际可用的绕组测点口径与显式限值类型判定比较资格。"""
+    if ("thermal" not in report["plugins"]["active"] or "Tw" in invalid
+            or (report.get("temperature") or {}).get("winding_corrected_C") is None):
+        return None
+    return declared_winding_limit_conflict(original)
+
+
+def _clear_winding_margin(report):
+    """保留复算与旧判定，撤下点值和箱上界对异类限值的裕量。"""
+    precision = report["temperature"].get("winding_precision") or {}
+    evidence = (precision.get("point"), precision.get("interval"),
+                (report.get("verdict_point") or {}).get("winding_precision"),
+                (report.get("verdict_box") or {}).get("winding_precision"))
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        if "margin_K" in item:
+            item["margin_K"] = None
+        equilibrium = item.get("equilibrium")
+        if isinstance(equilibrium, dict) and "margin_exact_K" in equilibrium:
+            equilibrium["margin_exact_K"] = None
+
+
+def _nested_rejected_input(issue, **location):
+    """给分支执行记录保留原字段路径、值和拒收依据。"""
+    return {"path": issue.detail["path"], "value": issue.detail["record"],
+            "field": next(iter(issue.params), None), "code": issue.code, "reason": gate_reason(issue.code), **location}
+
+
 def normalize_consistency_inputs(case):
     issues = []
-    gates = {key: {} for key in ("single", "I3_multipoint_consistency", "I4_topology_reduction")}
+    mp_name, topo_name = "I3_multipoint_consistency", "I4_topology_reduction"
+    gates = {key: {} for key in ("single", mp_name, topo_name)}
+    records = gates["rejected_inputs"] = {mp_name: [], topo_name: []}
     reported, meta, limits, declarations = normalize_declarations(case, issues, gates["single"])
     if "Tw_max" in gates["single"]:
-        gates["I3_multipoint_consistency"]["Tw_max"] = gates["single"]["Tw_max"]
+        reasons = gates[mp_name]["Tw_max"] = gates["single"]["Tw_max"]
+        records[mp_name].append({"path": "limits.Tw_max", "field": "Tw_max", "value": case.limits.get("Tw_max"),
+                                 "reason": min(reasons)})
+
+    from .inverter import I3_NONNEGATIVE_FIELDS, I3_POSITIVE_FIELDS, I4_POSITIVE_FIELDS
+
     points = []
     for index, point in enumerate(case.operating_points):
-        gate = gates["I3_multipoint_consistency"]
         path = f"operating_points[{index}]"
+        start = len(issues)
         if not isinstance(point, Mapping):
-            gate[path] = {"invalid_value"}
+            gates[mp_name][path] = {"invalid_value"}
             issues.append(Issue("P0_contract", "BLOCK", f"{path} 必须是对象", (),
                                 {"path": path, "record": point}))
-            continue
-        points.append(scalar_fields(point, POINT_UNITS, path, issues, gate))
-    topology = scalar_fields(case.topology_spec, TOPOLOGY_UNITS, "topology_spec", issues,
-                             gates["I4_topology_reduction"])
+            points.append({})
+        else:
+            points.append(scalar_fields(point, POINT_UNITS, path, issues, gates[mp_name],
+                                        nonnegative=I3_NONNEGATIVE_FIELDS, positive=I3_POSITIVE_FIELDS))
+        records[mp_name].extend(_nested_rejected_input(issue, index=index) for issue in issues[start:])
+
+    start = len(issues)
+    topology = scalar_fields(case.topology_spec, TOPOLOGY_UNITS, "topology_spec", issues, gates[topo_name],
+                             positive=I4_POSITIVE_FIELDS)
+    records[topo_name].extend(_nested_rejected_input(issue) for issue in issues[start:])
     return (replace(case, meta=meta, reported=reported, limits=limits,
                     operating_points=points, topology_spec=topology), issues, gates, declarations)
 
 
-SCALING_GEOMETRY_UNITS = {**dict.fromkeys(("P_slot", "L", "D_gap", "g", "L_ins"), "mm"),
-                          "Z": "1", "A_case": "m2"}
-
-
 def normalize_scaling(scaling, issues):
     working = dict(scaling)
-    for section, units in (
-        ("reference_R", dict.fromkeys(("Rws", "Rsa", "Rrs"), "K/W")),
-        ("reference_geometry", SCALING_GEOMETRY_UNITS),
-        ("geometry", SCALING_GEOMETRY_UNITS),
-    ):
+    for section, units in SCALING_SECTION_UNITS.items():
         if isinstance(scaling.get(section), Mapping):
             working[section] = scalar_fields(scaling[section], units, f"scaling.{section}", issues, {})
             for key in units:
@@ -716,8 +796,7 @@ def normalize_scaling(scaling, issues):
                 if value is not None and value <= 0:
                     issues.append(Issue("P0_contract", "BLOCK", f"scaling.{section}.{key} 必须为正数",
                                         (key,), {"path": f"scaling.{section}.{key}", "value": value}))
-    return scalar_fields(working, dict.fromkeys(("relative_uncertainty", "max_deviation"), "1"),
-                         "scaling", issues, {})
+    return scalar_fields(working, SCALING_OPTION_UNITS, "scaling", issues, {})
 
 
 def check_domain(case: Case) -> List[Issue]:
@@ -738,6 +817,8 @@ def check_domain(case: Case) -> List[Issue]:
         return issues
     if not isinstance(domain, Mapping):
         return issues
+    from .inverter import same_temperature_basis
+
     for key, spec in domain.items():
         if isinstance(spec, dict):
             rng = spec.get("interval")
@@ -765,7 +846,7 @@ def check_domain(case: Case) -> List[Issue]:
                     f"domain={'已声明 ' + dom_tb if dom_tb else '未声明'}",
                     (key,), {"params_temp_basis": prm_tb, "domain_temp_basis": dom_tb}))
                 continue
-            elif prm_tb != dom_tb:
+            elif not same_temperature_basis(prm_tb, dom_tb):
                 issues.append(Issue(
                     "P2_temp_basis", "BLOCK",
                     f"{key} 的 domain 参考温度 {dom_tb} 与 params 的 {prm_tb} 不一致，"
@@ -846,6 +927,7 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
     scaling_result: Optional[Dict[str, Any]] = None
     original = case
     overwritten: List[Dict[str, Any]] = []
+    scaling_fields = set()
     declared_gate = parameter_gate(case)
     scaling_errors = []
     working_scaling = normalize_scaling(case.scaling, scaling_errors) if "scaling" in active else case.scaling
@@ -889,6 +971,7 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
                         "declared_source": old.source,
                     })
                 case.params[k] = new
+                scaling_fields.add(k)
             scaling_result = out.get("answer", {}).get("result")
             if overwritten:
                 # 静默覆盖是本项目最危险的失败方式：case 里手填的 Rws 被缩放值换掉，
@@ -949,11 +1032,23 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
     issues.extend(validation + domain_issues)
     for key, reasons in nested_gates["single"].items():
         invalid.setdefault(key, set()).update(reasons)
-    if case.contract_errors:
+    calibration = case.calibration if isinstance(case.calibration, dict) else {}
+    cal_errors = calibration_contract_errors(case.calibration)
+    contract_errors = list(case.contract_errors)
+    for _, error in cal_errors:
+        if error not in contract_errors:
+            contract_errors.append(error)
+    if contract_errors:
+        detail = {"errors": contract_errors}
+        if cal_errors:
+            detail["calibration_rejections"] = [
+                {"path": path, "record": case.calibration if path == "calibration" else calibration[path.split(".")[1]],
+                 "reason": error}
+                for path, error in cal_errors
+            ]
         issues.append(Issue(
             "P0_contract", "BLOCK",
-            "不符合候选契约（schema 1.0）：" + "；".join(case.contract_errors[:4]),
-            (), {"errors": case.contract_errors}))
+            "不符合候选契约（schema 1.0）：" + "；".join(contract_errors[:4]), (), detail))
     if src_bad:
         issues.append(Issue(
             "P1_source_hash", "BLOCK",
@@ -961,6 +1056,8 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
             (), {"sources": [s.__dict__ for s in src_bad]}))
 
     # ---- A 路反推器与电磁-热自洽性判据集（路线图第 3、4 步）----
+    from .inverter import audit_case_consistency
+
     # 统一同义拼写给公式读取，保留输入值、原单位及旧哈希。
     units = {**REQUIRED_A, **OPTIONAL}
     effective = {key: replace(param, unit=units[key])
@@ -975,12 +1072,16 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
         # 否则会改变 v0.2 已冻结的 B 路 34 算例结论（cases_ai 的 V2_optimistic 拦截）。
         issues.extend(_to_issues(consistency.get("issues") or []))
 
+    box_issues = []
+    if "thermal" in active and not any(issue.severity == "BLOCK" for issue in issues):
+        box_issues = _thermal_box_endpoint_issues(case, scaling_fields)
+        issues.extend(box_issues)
     blocked = [i for i in issues if i.severity == "BLOCK"]
     review = [i for i in issues if i.severity == "REVIEW"]
 
-    delta_raw = case.calibration.get("delta_cal_K", 0.0)
-    delta_cal = float(delta_raw) if finite_number(delta_raw) else 0.0
-    cal_present = bool(case.calibration.get("source_type"))
+    delta_cal = float(calibration.get("delta_cal_K") or 0.0) if not cal_errors else 0.0
+    cal_source = calibration.get("source_type")
+    cal_present = not cal_errors and cal_source in CALIBRATION_SOURCE_TYPES
 
     result: Dict[str, Any] = {
         "schema": SCHEMA_VERSION,
@@ -998,9 +1099,9 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
         "reported": deepcopy(case.reported),
         "calibration": {
             "delta_cal_K": delta_cal,
-            "source_type": case.calibration.get("source_type"),
-            "fitted_on_same_points": case.calibration.get("fitted_on_same_points"),
-            "model_similarity_assumed": case.calibration.get("model_similarity_assumed"),
+            "source_type": cal_source,
+            "fitted_on_same_points": calibration.get("fitted_on_same_points"),
+            "model_similarity_assumed": calibration.get("model_similarity_assumed"),
             "present": cal_present,
         },
         "validation": {
@@ -1032,6 +1133,7 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
     }
 
     original_input = original.original_input if original.original_input is not None else {
+        "case_id": original.case_id,
         "params": {k: v.as_dict() for k, v in original.params.items()},
         "limits": original.limits, "reported": original.reported, "meta": original.meta,
         "operating_points": original.operating_points, "topology_spec": original.topology_spec,
@@ -1039,8 +1141,19 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
         "sources": original.sources,
     }
 
+    thermal_fixed_values = {}
+
     def finish():
-        result["engineering_audit"] = build_result(result, purpose, deepcopy(original_input), plugin_failure)
+        interval_invalid = {**invalid, **{key: invalid.get(key, set()) | {gate_reason(finding.code)}
+                                         for finding in box_issues for key in finding.params}}
+        interval_coverage = build_thermal_interval_coverage(
+            result, original_input, case.params, scaling_fields, interval_invalid,
+            bool(cal_errors), plugin_failure, thermal_fixed_values)
+        limit_comparison = _winding_limit_comparison(result, original_input, invalid)
+        if limit_comparison is not None:
+            _clear_winding_margin(result)
+        result["engineering_audit"] = build_result(
+            result, purpose, deepcopy(original_input), plugin_failure, interval_coverage, limit_comparison)
         _check_json_values(result, number_error=OverflowError)
         return result
 
@@ -1065,7 +1178,9 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
 
     # ---- B 路：插件跑温度 ----
     if "thermal" in active:
-        tout = diag.run_plugin("thermal", replace(deepcopy(case), limits=deepcopy(calculation_case.limits)), _invoke)
+        thermal_case = replace(deepcopy(case), limits=deepcopy(calculation_case.limits),
+                               calibration=deepcopy(calibration))
+        tout = diag.run_plugin("thermal", thermal_case, _invoke)
         if tout.get("failure_kind") == "numeric_error":
             raise OverflowError("thermal")
         plugin_issues = _to_issues(tout.get("issues") or [])
@@ -1100,6 +1215,7 @@ def audit(case: Case, plugins: Any = None, *, purpose=None, _invoke=run_plugin, 
             return finish()
 
         answer = tout.get("answer") or {}
+        thermal_fixed_values = answer.get("point_inputs") or {}
         for k in ("model", "coupling", "temperature", "verdict_point",
                   "verdict_box", "box_coupling", "stress_tests"):
             if k in answer:

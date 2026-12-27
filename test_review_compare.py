@@ -93,6 +93,214 @@ class ReviewCompareTest(unittest.TestCase):
         self.assertIn("同一原因的字段归属无法核对 · A", console)
         self.assertIn("仅比较已知项，另有 1 案字段归属待核，可能与变化案例重叠", console)
 
+    def test_parameter_path_comparison_keeps_business_fields_and_legacy_unknown(self):
+        from copy import deepcopy
+        from mdca.audit_core import parse_case_doc
+        from mdca.grading import load_config
+        from mdca.review_compare import compare_reports
+
+        case = {
+            "schema": "1.0", "case_id": "Twin",
+            "params": {"Pcu": {"value": 10, "unit": "W"}, "Pfe": {"value": 1, "unit": "W", "verified": False},
+                       "Ta": {"value": 20, "unit": "C"}, "Tw": {"value": 49.942, "unit": "C", "verified": False}},
+            "reported": {"Tw": {"value": 49.942, "unit": "C"}}, "limits": {"Tw_max": 155},
+        }
+
+        def report(document):
+            row = review.review_one("twin.json", parse_case_doc(document, "twin.json"), load_config(),
+                                    "thermal", purpose="thermal")
+            return {"rows": [row], "versions": row["versions"]}
+
+        before = report(case)
+        case["params"]["Pfe"]["verified"] = True
+        after = report(case)
+        summary = compare_reports(before, after)
+        change, = summary["changes"]
+        self.assertEqual(change["findings_added"], [])
+        self.assertEqual(change["findings_removed"], [])
+        self.assertEqual(change["finding_field_changes"], [
+            {"severity": "BLOCK", "code": "V2_unverified", "before": [["Pfe"], ["Tw"]], "after": [["Tw"]]},
+        ])
+        self.assertEqual(change["finding_parameter_path_changes"], [
+            {"severity": "BLOCK", "code": "V2_unverified",
+             "before": ["params.Pfe", "params.Tw"], "after": ["params.Tw"]},
+        ])
+        self.assertIn("params.Pfe、params.Tw → params.Tw", "\n".join(review.comparison_lines(summary)))
+
+        legacy = deepcopy(before)
+        del legacy["rows"][0]["finding_parameter_paths"]
+        tampered = deepcopy(before)
+        tampered["rows"][0]["finding_parameter_paths"]["BLOCK:V2_unverified"] = ["params.Tw", "reported.Tw"]
+        incomplete = deepcopy(before)
+        incomplete["rows"][0]["finding_parameter_paths"]["BLOCK:V2_unverified"] = ["params.Tw"]
+        for old in (legacy, tampered, incomplete):
+            summary = compare_reports(old, after)
+            change, = summary["changes"]
+            self.assertEqual(summary["finding_parameter_paths_unknown"], ["Twin"])
+            self.assertNotIn("finding_parameter_path_changes", change)
+            self.assertIn("finding_field_changes", change)
+
+    def test_mutated_historical_parameter_evidence_only_marks_paths_unknown(self):
+        from copy import deepcopy
+        from mdca.audit_core import parse_case_doc
+        from mdca.grading import load_config
+        from mdca.review_compare import compare_reports
+
+        twin = {
+            "schema": "1.0", "case_id": "Twin",
+            "params": {"Pcu": {"value": 10, "unit": "W"}, "Pfe": {"value": 1, "unit": "W"},
+                       "Ta": {"value": 20, "unit": "C"}, "Tw": {"value": 49.942, "unit": "C", "verified": False}},
+            "reported": {"Tw": {"value": 49.942, "unit": "C"}}, "limits": {"Tw_max": 155},
+        }
+        domain = deepcopy(twin)
+        domain.update(case_id="Domain", domain={"Tw": {"interval": [20, 49], "temp_basis": "20C"}})
+        domain["params"]["Tw"].update(verified=True, palette={"temp_basis": "20C"})
+        rows = [review.review_one(f"twin.jsonl:{index}", parse_case_doc(document, f"twin.jsonl:{index}"),
+                                  load_config(), "thermal", purpose="thermal")
+                for index, document in enumerate((twin, domain), 1)]
+        current = {"rows": rows, "versions": rows[0]["versions"]}
+        fresh = compare_reports(current, deepcopy(current))
+        self.assertEqual(fresh["changes"], [])
+        self.assertNotIn("finding_parameter_paths_unknown", fresh)
+        key = "BLOCK:V2_unverified"
+
+        def raw(row):
+            return row["engineering_audit"]["original_input"]
+
+        def csv_source(row):
+            row["source"] = row["engineering_audit"]["source"] = "twin.CSV:2"
+
+        mutations = (
+            (0, "重复路径", lambda row: row["finding_parameter_paths"][key].append("params.Tw")),
+            (0, "其他分区", lambda row: row["finding_parameter_paths"].update({key: ["reported.Tw"]})),
+            (0, "多字段", lambda row: row["finding_fields"].update({key: [["Tw"], ["Tw", "Pcu"]]})),
+            (0, "组内重复", lambda row: row["finding_fields"].update({key: [["Tw", "Tw"]]})),
+            (0, "重复组", lambda row: row["finding_fields"].update({key: [["Tw"], ["Tw"]]})),
+            (0, "空字段组", lambda row: row["finding_fields"].update({key: None})),
+            (0, "已核实", lambda row: raw(row)["params"]["Tw"].update(verified=True)),
+            (0, "缺值", lambda row: raw(row)["params"]["Tw"].pop("value")),
+            (0, "缺参数", lambda row: raw(row)["params"].pop("Tw")),
+            (0, "工程来源冲突", lambda row: row["engineering_audit"].update(source="other.jsonl:1")),
+            (0, "原案 ID 冲突", lambda row: raw(row).update(case_id="Other")),
+            (0, "CSV", csv_source),
+            (0, "缩放", lambda row: row["plugins"].append("scaling")),
+            (0, "插件缺失", lambda row: row.update(plugins=None)),
+            (0, "证据结构错误", lambda row: row.update(finding_parameter_paths=0)),
+            (1, "缺域", lambda row: raw(row).pop("domain")),
+            (1, "域字段错位", lambda row: raw(row).update(domain={"Ta": [19, 21]})),
+        )
+        for index, name, mutate in mutations:
+            with self.subTest(name=name):
+                previous = deepcopy(current)
+                altered = previous["rows"][index]
+                mutate(altered)
+                summary = compare_reports(previous, current)
+                self.assertEqual(summary["finding_parameter_paths_unknown"], [altered["case_id"]])
+                self.assertTrue(all("finding_parameter_path_changes" not in change for change in summary["changes"]))
+
+        conflict = deepcopy(twin)
+        conflict["reported"]["Tw"]["value"] = 50
+        row = review.review_one("twin.jsonl:1", parse_case_doc(conflict, "twin.jsonl:1"),
+                                load_config(), "thermal", purpose="thermal")
+        self.assertNotIn("finding_parameter_paths", row)
+        row["finding_parameter_paths"] = {key: ["params.Tw"]}
+        summary = compare_reports({"rows": [row], "versions": current["versions"]}, current)
+        self.assertEqual(summary["finding_parameter_paths_unknown"], ["Twin"])
+        self.assertTrue(all("finding_parameter_path_changes" not in change for change in summary["changes"]))
+
+    def test_parameter_paths_reject_unit_mismatch_only_in_the_same_reported_field(self):
+        from copy import deepcopy
+        from mdca.audit_core import parse_case_doc
+        from mdca.grading import load_config
+        from mdca.review_compare import compare_reports
+
+        twin = {
+            "schema": "1.0", "case_id": "Twin",
+            "params": {"Pcu": {"value": 10, "unit": "W"}, "Pfe": {"value": 1, "unit": "W"},
+                       "Ta": {"value": 20, "unit": "C"}, "Tw": {"value": 49.942, "unit": "C", "verified": False}},
+            "limits": {"Tw_max": 155},
+        }
+
+        def report(document):
+            row = review.review_one("twin.json", parse_case_doc(document, "twin.json"), load_config(),
+                                    "thermal", purpose="thermal")
+            return {"rows": [row], "versions": row["versions"]}
+
+        for section in ("reported", "_ai_reported"):
+            for finding in ("BLOCK:V2_unverified", "REVIEW:D1_out_of_domain", "REVIEW:V2_benchmark_exempt"):
+                with self.subTest(section=section, finding=finding):
+                    doc = deepcopy(twin)
+                    doc[section] = {"Tw": {"value": 49.942, "unit": "℃"}}
+                    if finding == "REVIEW:D1_out_of_domain":
+                        doc["params"]["Tw"]["verified"] = True
+                        doc["domain"] = {"Tw": [20, 49]}
+                    if finding == "REVIEW:V2_benchmark_exempt":
+                        doc["benchmark"] = "SYN-基准名称"
+                    current = report(doc)
+                    paths = current["rows"][0]["finding_parameter_paths"]
+                    self.assertEqual(paths, {finding: ["params.Tw"]})
+                    doc[section]["Tw"]["unit"] = "K/W"
+                    old = report(doc)
+                    row = old["rows"][0]
+                    self.assertIn("V1_unit", row["block_codes"])
+                    self.assertEqual(row["finding_unit_sources"]["positions"], [f"{section}.Tw"])
+                    self.assertNotIn("finding_parameter_paths", row)
+                    row["finding_parameter_paths"] = paths
+                    summary = compare_reports(old, current)
+                    self.assertEqual(summary["finding_parameter_paths_unknown"], ["Twin"])
+                    self.assertTrue(all("finding_parameter_path_changes" not in change for change in summary["changes"]))
+
+        for section, field, unit in (("reported", "Ts", "K/W"), ("_ai_reported", "Ts", "K/W"),
+                                     ("params", "Tw", "K/W")):
+            with self.subTest(section=section, field=field):
+                doc = deepcopy(twin)
+                doc["reported"] = {"Tw": {"value": 49.942, "unit": "°C"}}
+                doc["params"]["Pfe"]["verified"] = False
+                old = report(doc)
+                doc.setdefault(section, {}).setdefault(field, {"value": 45})["unit"] = unit
+                doc["params"]["Pfe"]["verified"] = True
+                current = report(doc)
+                row = current["rows"][0]
+                self.assertEqual(row["finding_unit_sources"]["positions"], [f"{section}.{field}"])
+                summary = compare_reports(old, current)
+                self.assertNotIn("finding_parameter_paths_unknown", summary)
+                change, = summary["changes"]
+                self.assertEqual(change["finding_parameter_path_changes"], [
+                    {"severity": "BLOCK", "code": "V2_unverified",
+                     "before": ["params.Pfe", "params.Tw"], "after": ["params.Tw"]},
+                ])
+
+    def test_named_benchmark_retains_valid_parameter_path_changes(self):
+        from copy import deepcopy
+        from mdca.audit_core import parse_case_doc
+        from mdca.grading import load_config
+        from mdca.review_compare import compare_reports
+
+        document = {
+            "schema": "1.0", "case_id": "Benchmark", "benchmark": "SYN-基准名称",
+            "params": {"Pcu": {"value": 10, "unit": "W"}, "Pfe": {"value": 1, "unit": "W", "verified": False},
+                       "Ta": {"value": 20, "unit": "C"}, "Tw": {"value": 49.942, "unit": "C", "verified": False}},
+            "reported": {"Tw": {"value": 49.942, "unit": "C"}}, "limits": {"Tw_max": 155},
+        }
+        source = str(self.path / "named-benchmark.json")
+
+        def report(raw):
+            row = review.review_one("named-benchmark.json", parse_case_doc(raw, source), load_config(),
+                                    "thermal", purpose="thermal")
+            return {"rows": [row], "versions": row["versions"]}
+
+        before = report(document)
+        updated = deepcopy(document)
+        updated["params"]["Pfe"]["verified"] = True
+        after = report(updated)
+        summary = compare_reports(before, after)
+        self.assertNotIn("finding_parameter_paths_unknown", summary)
+        change, = summary["changes"]
+        self.assertEqual(change["finding_parameter_path_changes"], [
+            {"severity": "REVIEW", "code": "V2_benchmark_exempt",
+             "before": ["params.Pfe", "params.Tw"], "after": ["params.Tw"]},
+        ])
+
     def test_raw_json_custom_parameter_keys_do_not_claim_known_fields(self):
         from verification_cases import cases
 

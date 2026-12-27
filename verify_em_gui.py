@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
+from mdca.em_evidence import _PLACEHOLDER_TOKENS
 from mdca.local_server import create_server
 from mdca.motorcad import parse_mot
 from mdca.motorcad_mapping import MAPPING_RULES, MAPPING_VERSION, MappingConfirmation, preview_mapping
@@ -107,6 +108,54 @@ check(count('[data-result=risk]')===1&&count('[data-result=wait]')===2&&
 await load(csv+'相电阻;1;Ohms;\n');await declare();await run();
 check(count('[data-result=ok]')===2&&count('[data-result=wait]')===1&&
       count('#emRow-R_phase button')===2,'duplicate');
+// 两份残表恰好补全分区签名时，也不能把它们当作同一次运行。
+const splitEarly=csv.replace('转速[RPM];','驱动\n转速[RPM];');
+await load(splitEarly);await declare();await run();
+check(count('[data-result=wait]')===3&&find('#emRow-n_rpm').textContent.includes('重复表头')&&
+      !find('#emRow-I_rms').textContent.includes('重复表头'),'two-incomplete');
+const initialOnly=csv.replace('驱动\n','驱动\n驱动;;;\n驱动\n');
+await load(initialOnly);await declare();await run();
+check(count('[data-result=ok]')===3&&mrFiles.get('EMagnetic').restartLine===null,'empty-starts');
+// 空白或导出工具补齐的空列不构成取数依据。有实值的同名字段仍是普通行。
+for(const head of ['\u3000驱动\u00a0','驱动;;;','"\t温度\n"; ;\t;','\u0085温度\u001f']){
+ const joined=csv.replace('电枢直流铜耗 （带载）;12.00;Watts;\n','')+head+'\n损耗\n电枢直流铜耗 （带载）;12.00;Watts;\n';
+ await load(joined);await declare();await run();
+ check(count('[data-result=ok]')===2&&find('#emRow-Pcu').textContent.includes('重复表头'),'restart-padded');
+}
+await load(csv.replace('损耗\n','驱动;320;Watts;\n损耗\n'));await declare();await run();
+check(count('[data-result=ok]')===3&&mrFiles.get('EMagnetic').restartLine===null,'ordinary-data');
+const heat='温度\n环境;35;°C;\nNode Temperatures\nNode to Node Thermal Resistances\nNode to Node Heat Flow\n端部\n轴[前]->环境;10;Watts;\n温度 \n损耗\n环境总散热;31;Watts;\n';
+await mrRead('SteadyState',new File([heat],'thermal.csv',{type:'text/csv'}));
+const importedHeat=mrFiles.get('SteadyState');
+check(importedHeat?.restartLine===8&&importedHeat.rows.length===3,'restart-thermal-preview');
+importedHeat.line=10;
+const laterHeat=drCSV().find(r=>r.result_type==='SteadyState');
+check(laterHeat.value==='31'&&!drCanTranscribe(laterHeat,'Watts')&&drOrigin(laterHeat).note.includes('重复表头'),'restart-thermal-transcribe');
+importedHeat.line=7;
+check(!drOrigin(drCSV().find(r=>r.result_type==='SteadyState')).blocked,'first-thermal');
+const restoreConfirm=window.confirm;
+window.confirm=prompt=>prompt.startsWith('从本页移除');
+click('#mrRemove');window.confirm=restoreConfirm;
+check(!mrFiles.has('SteadyState'),'removed-thermal');
+// 第二张残表的驱动段没有数据行。保留表头才能知道随后的损耗行来自哪一段。
+const reappeared=csv.replace('电枢直流铜耗 （带载）;12.00;Watts;\n','')+
+  '驱动\n损耗\n电枢直流铜耗 （带载）;12.00;Watts;\n合成损耗;300;W;\n';
+await load(reappeared);await declare();await run();
+check(count('[data-result=ok]')===2&&count('[data-result=wait]')===1&&
+      find('#emRow-Pcu').textContent.includes('重复表头')&&
+      find('#emRow-Pcu').textContent.includes('12.00'),'restart-field');
+click('#emRow-Pcu button');
+check(find('#mrSide').textContent.includes('重复表头'),'restart-row');
+const tailed=mrFiles.get('EMagnetic');
+const tail=tailed.rows.find(r=>mrField(r)==='合成损耗');
+tailed.line=tail.line;
+const held=drCSV().find(r=>r.result_type==='EMagnetic');
+check(held.value==='300'&&!drCanTranscribe(held,'W')&&drOrigin(held).note.includes('重复表头'),'restart-transcribe');
+tailed.line=tailed.rows[0].line;
+check(!drOrigin(drCSV().find(r=>r.result_type==='EMagnetic')).blocked,'restart-independent-row');
+await load(csv.replace('转速[RPM];600;rpm;\n','')+'驱动\n转速[RPM];600;rpm;\n');
+await declare();await run();
+check(count('[data-result=ok]')===2&&find('#emRow-n_rpm').textContent.includes('重复表头'),'restart-rpm');
 await load(csv.replace('系统效率;80','系统效率;75'));await declare();await run();
 check(count('[data-result=review]')===1,'review-severity');
 await load(csv.replace('相电阻;1;Ohms;',''));await declare();await run();
@@ -162,6 +211,8 @@ check(find('#abEvidence .abOK')&&count('[data-ab-key]')===13&&
       value('torque_ripple').cells[3].textContent.includes('-0.1')&&
       value('torque_ripple_pct').cells[3].textContent.includes('-10 个百分点')&&
       value('torque_ripple_pct').cells[4].textContent.includes('-50%'),'delta');
+check(find('#abEvidence .abVerdict').textContent.includes('CSV 申报值严格相等')&&
+      find('.abScope').textContent.includes('相电流')&&find('.abScope').textContent.includes('未核对更高精度读数'),'csv-only');
 click('#abFilter');
 check(value('eta').hidden&&!value('torque_ripple').hidden,'filter');
 let report='';
@@ -176,6 +227,16 @@ click('#abSame');await pair();
 check(!find('#abContext').checked&&find('.abHold')&&value('eta').cells[3].textContent==='—','withdraw');
 await openB(two.replace(';48;Volts',';48.000000000000000001;Volts'));await mark();await compare();
 check(find('.abHold')&&find('.abBad').textContent.includes('48.000000000000000001'),'exact');
+// 第二张表从另一个类型的表头开始。缺失的口径或脉动不从后半段取值。
+await openB(two.replace('直流母线电压;48;Volts;\n','')+'驱动\n直流母线电压;48;Volts;\n');
+await mark();await compare();
+check(find('.abHold')&&value('U_bus').textContent.includes('重复表头')&&
+      value('eta').cells[3].textContent==='—','restart-condition');
+await openB(two.replace('转矩脉动(MsVw);0.1;Nm;\n','')+'温度\n电磁\n转矩脉动(MsVw);0.7;Nm;\n');
+await mark();await compare();
+check(find('.abOK')&&value('torque_ripple').textContent.includes('重复表头')&&
+      value('torque_ripple').cells[3].textContent==='原值不可用'&&
+      value('torque_ripple_pct').cells[3].textContent.includes('-10 个百分点'),'restart-metric');
 await openB(one);await mark();await compare();
 check(find('.abHold').textContent.includes('摘要相同'),'same-file');
 await openB(two);await mark();
@@ -208,6 +269,104 @@ change(find('#abOrigin'),'export_recalculation');await pair();
 check(find('#abOrigin').disabled&&find('#abRun').disabled,'isolated');
 click('#emShow');click('#emBasis');await loaded();click('#emPair');
 check(!find('#abLoad')&&!find('#abEvidence'),'reset');
+// 两份表同时让铜耗、效率恰好等于阈值。只允许真实回执进入对照。
+const edge=text=>text.replace(';2;Amps',';1;Amps').replace(';1;Ohms',';0.1;Ohms').replace(';12.00;',';0.291;')
+ .replace(';100;Watts',';939;Watts').replace(';25;Watts',';61;Watts').replace(';80;%;',';93.98;%;')
+ .replace('1.5915494309189535','14.945');
+await load(edge(one));await declare();await run();
+check(count('[data-result=ok]')===3,'decimal-boundaries');
+click('#emPair');await openB(edge(two).replace(';0.291;',';0.309;'));await mark();await compare();
+check(find('#abEvidence .abOK')&&value('Pcu').cells[3].textContent.includes('0.018'),'decimal-pair');
+await load(edge(one));await declare();
+window.fetch=async (url,opts)=>{
+ const res=await original(url,opts);
+ if(!url.endsWith('/em-review'))return res;
+ const data=await res.json();
+ data.checks.find(c=>c.id==='C3b').comparison.metric.value=0.07999999999999999;
+ return Response.json(data);
+};
+click('#emSame');click('#emBasis');click('#emRun');await wait(()=>find('#emRetry'),'one-step-drift');
+check(!count('.emCheck'),'bad-projection');
+window.fetch=original;click('#emRetry');await loaded();
+await load(csv.replace(';2;Amps',';1.25317420001135;Amps').replace(';1;Ohms',';0.1;Ohms')
+ .replace(';12.00;',';0.4852676828523929;'));await declare();await run();
+check(find('[data-em-check=C2a]').dataset.result==='risk'&&
+ find('[data-em-check=C2a] .emExact').textContent.includes('精确比较超阈'),'rounded-to-limit');
+await load(csv.replace(';80;%;',';74.92;%;'));await declare();await run();
+check(count('[data-result=review]')===1,'denominator-edge');
+// 机械功率边界相邻的四个申报值。复算浮点显示相同，原始比较结果仍有区别。
+for(const [watt,expected]of [['0.9283406291357839','risk'],['0.928340629135784','ok'],
+                            ['0.956614963018092','ok'],['0.9566149630180921','risk']]){
+ await load(csv.replace(';600;rpm',';60;rpm').replace(';1.5915494309189535;',';0.15;').replace(';100;Watts',';'+watt+';Watts'));
+ await declare();await run();
+ const power=find('[data-em-check=C3a]');
+ check(power.dataset.result===expected&&power.querySelector('.emExact').textContent.includes('高精度 π'),'power-adjacent');
+}
+// 同一浮点投影两侧的原表数字。校验时不能从 Number 拼回原文。
+{
+ const select=(input,eta)=>input.replace(';25;Watts',';100;Watts').replace(';80;%;',';'+eta+';%;');
+ const precise='50.080000000000001';
+ const watts='6.3774330867872803';
+ const current='3.09000000000000001';
+ for(const [body,key,raw] of [
+  [select(one,precise),'C3b',precise],
+  [one.replace(';1;Ohms',';0.25;Ohms').replace(';12.00;',';'+current+';'),'C2a',current],
+  [one.replace(';600;rpm',';60;rpm').replace(';1.5915494309189535;',';1;').replace(';100;Watts',';'+watts+';Watts'),'C3a',watts]
+ ]){
+  await load(body);await declare();await run();
+  const item=find('[data-em-check="'+key+'"]');
+  check(item.dataset.result==='risk'&&item.querySelector('.emExact').textContent.includes(raw+' ')&&
+   item.querySelector('.emExact').textContent.includes('残差（浮点显示）'),'csv-precision-'+key);
+ }
+ await load(select(one,'50.08'));await declare();await run();
+ check(count('[data-result=ok]')===3,'csv-inclusive');
+ click('#emPair');await openB(select(two,precise));await mark();await compare();
+ check(find('#abEvidence .abHold')&&find('.abSources').textContent.includes(precise)&&
+  find('.abSources').textContent.includes('C3b 异常')&&find('.abSources').textContent.includes('残差（浮点显示）')&&
+  !find('.abOK'),'csv-pair-precision');
+}
+// 合法输入不能凭空变成停审，计算中间值越界也不能靠篡改响应变成正常。
+async function badStatus(input,id,fake){
+ let altered=false;
+ await load(input);await declare();
+ window.fetch=async (url,opts)=>{
+  const res=await original(url,opts);
+  if(!url.endsWith('/em-review'))return res;
+  const data=await res.json(),row=data.checks.find(c=>c.id===id);
+  if(fake==='metric-drift'){
+   const z=row.comparison;
+   check(z.reference===100&&z.metric.value>0&&!row.findings.length,'expected-precise-error');
+   z.metric.value=0;
+  }else if(fake==='reference-drift'){
+   const z=row.comparison;
+   check(z.reference===100&&z.metric.value===0.01499999999999991&&!row.findings.length,'expected-power-limit');
+   z.reference=99.99999999999999;z.residual=z.reported-z.reference;
+   z.metric.value=z.residual/z.reference;
+  }else if(fake===null){
+   check(row.status==='EXECUTED','expected-executed');
+   Object.assign(row,{status:'SKIPPED',comparison:null,reasons:['numeric_comparison_unavailable']});
+  }else{
+   check(row.status==='SKIPPED'&&row.reasons.includes('numeric_comparison_unavailable'),'expected-skipped');
+   Object.assign(row,{status:'EXECUTED',comparison:fake,reasons:[]});
+  }
+  altered=true;return Response.json(data);
+ };
+ click('#emSame');click('#emBasis');click('#emRun');
+ await wait(()=>find('#emRetry'),'contradictory-status-'+id);
+ check(altered&&!count('.emCheck'),'reject-contradictory-status');
+ window.fetch=original;click('#emRetry');await loaded();click('#emRun');await loaded();
+ check(find('[data-em-check="'+id+'"]').dataset.result===(fake===null||fake==='reference-drift'||fake==='metric-drift'?'ok':'wait'),'restore-status');
+}
+const forged=(v,eff)=>({reported:v,reference:v,residual:0,unit:eff?'%':'W',residual_unit:eff?'percentage_point':'W',
+ metric:{kind:eff?'absolute_difference':'relative_error',value:0,threshold:eff?0.08:0.03,
+ unit:eff?'percentage_point':'ratio',display_factor:eff?1:100,operator:'>'}});
+await badStatus(csv,'C2a',null);
+await badStatus(csv,'C3a',null);
+await badStatus(csv,'C3a','metric-drift');
+await badStatus(csv.replace(';100;Watts',';101.5;Watts'),'C3a','reference-drift');
+await badStatus(csv.replace(';2;Amps',';1e155;Amps').replace(';1;Ohms',';1e-310;Ohms').replace(';12.00;',';3;'),'C2a',forged(3,false));
+await badStatus(csv.replace(';100;Watts',';1e-310;Watts').replace(';25;Watts',';1;Watts')
+ .replace(';80;%;',';1e-308;%;'),'C3b',forged(1e-308,true));
 """
 
 
@@ -222,14 +381,19 @@ const mode=async m=>{change(find('#abMode'),m);await pair()};
 const near=two.replace('1.5915494309189535','1.5914494309189535');
 await openB(near);await mark();await mode('same_torque');await compare();
 check(verdict()==='NOT_COMPARABLE'&&bound().includes('0.0001 N·m')&&find('#abRule').value==='strict','strict-torque');
+check(bound().includes('CSV |B − A|')&&find('.abScope').textContent.includes('轴转矩'),'scope-torque');
 rule('absolute');
 check(cleared()&&find('#abApproved').disabled&&find('#abContext').disabled,'tolerance-start');
 for(const raw of ['',' 0.1','-1','1e-4','0x1','0.'.padEnd(65,'0'),'NaN','0.0001%']){
  set(raw);check(find('#abApproved').disabled&&cleared(),'malformed-limit');
 }
-for(const ref of ['','N-A','UN-KNOWN','path/file','<b>TOL-1</b>']){
+// 用后端词表生成合法分段的占位编号，同一词中多插一个短横线也不能成为依据。
+const invalidRefs=__AB_PLACEHOLDER_TOKENS__.map(s=>s.slice(0,2)+'-'+s.slice(2));
+for(const ref of ['','N-A','UN-KNOWN','path/file','<b>TOL-1</b>','NO-SOURCE','NOT-YET-CONFIRMED',...invalidRefs]){
  set('0.0001',ref);check(find('#abApproved').disabled&&cleared(),'malformed-proof');
 }
+set('0.00010','LAB-NO-DATA-01');
+check(!find('#abApproved').disabled,'allowed-provenance-token');
 set('0.00010');check(!find('#abApproved').disabled&&find('#abContext').disabled,'needs-approval');
 approve();await compare();
 check(verdict()==='EQUIVALENT'&&find('.abWithin')&&bound().includes('0.00010 N·m')&&
@@ -239,7 +403,7 @@ let file=null;URL.createObjectURL=blob=>{file=blob;return 'blob:synthetic'};HTML
 click('#abExport');
 const doc=new DOMParser().parseFromString(await file.text(),'text/html');
 check(!doc.querySelector('script,button,input')&&doc.querySelector('[data-qualification=EQUIVALENT]')&&
-      ['工程等效','TOL-SPEC-001','0.00010 N·m','0.0001 N·m','1.5914494309189535','1.5915494309189535'].every(x=>doc.body.textContent.includes(x)),'paper');
+      ['工程等效','未核对更高精度读数','磁钢温度','CSV |B − A|','TOL-SPEC-001','0.00010 N·m','0.0001 N·m','1.5914494309189535','1.5915494309189535'].every(x=>doc.body.textContent.includes(x)),'paper');
 file=null;change(find('#abLimitRef'),'TOL-SPEC-002');oldButton.click();
 check(cleared()&&!find('#abApproved').checked&&file===null,'changed-ref');
 URL.createObjectURL=save;HTMLAnchorElement.prototype.click=download;
@@ -259,13 +423,18 @@ rule('absolute');set('0.001');approve();await compare();
 check(verdict()==='NOT_COMPARABLE'&&find('.abWithin')&&find('.abBad').textContent.includes('48.000000000000000001')&&
       value('Pcu').cells[3].textContent==='—','other-conditions-strict');
 await openB(other);check(find('#abRule').value==='strict'&&!find('#abApproved'),'new-table');await mark();
-for(const field of ['qualification','evidence_ref','allowed_difference','absolute_difference','value']){
+for(const field of ['qualification','evidence_ref','allowed_difference','absolute_difference','value',
+                     'basis','fields','higher_precision_checked','other_conditions','empty_scope','unexpected_scope']){
  rule('relative_pct');set('0.05');approve();
  window.fetch=async (url,opts)=>{
   const res=await original(url,opts);
   if(!url.endsWith('/em-compare'))return res;
   const data=await res.json(),c=data.comparability;
   if(field==='evidence_ref'||field==='value')c.tolerance[field]=field==='value'?'0.050':'OTHER-1';
+  else if(field==='empty_scope')c.scope=null;
+  else if(field==='unexpected_scope')c.scope.extra_condition='Tmag';
+  else if(Object.hasOwn(c.scope,field))c.scope[field]=field==='fields'?['n_rpm','U_bus','T_conductor','T_out']:
+    field==='higher_precision_checked'?true:'verified';
   else c[field]=field==='qualification'?'EXACT':'0';
   return Response.json(data);
  };
@@ -273,6 +442,16 @@ for(const field of ['qualification','evidence_ref','allowed_difference','absolut
  check(cleared()&&!find('#abApproved').checked,'reject-wrong');
  window.fetch=original;click('#abRetry');await pair();
 }
+// 旧接口无 scope 时，仍明确标出显示的是 CSV 读数。
+window.fetch=async (url,opts)=>{
+ const res=await original(url,opts);
+ if(!url.endsWith('/em-compare'))return res;
+ const data=await res.json();delete data.comparability.scope;
+ return Response.json(data);
+};
+await compare();
+check(find('.abScope').textContent.includes('旧接口')&&find('.abScope').textContent.includes('未核对更高精度读数'),'legacy-scope');
+window.fetch=original;
 let finish;
 window.fetch=async (url,opts)=>{
  const response=await original(url,opts);
@@ -290,7 +469,7 @@ finish();await new Promise(resolve=>setTimeout(resolve,40));
 check(cleared()&&!find('#abApproved').checked&&find('#abLimitValue').value==='0.0009'&&
       !find('#abLoad').disabled&&!find('#abInput').disabled,'discard-late');
 window.fetch=original;
-"""
+""".replace("__AB_PLACEHOLDER_TOKENS__", json.dumps(sorted(_PLACEHOLDER_TOKENS)))
 
 
 _MODEL = "[Miscellaneous]\nAmbient_Temperature=22.00\nShaftSpeed=6000\n"

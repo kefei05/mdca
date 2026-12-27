@@ -7,7 +7,7 @@ import json
 
 from .audit_core import OPTIONAL, REQUIRED_A
 from .design_compare import _CONDITIONS, _COOLING, _STEADY, _case_basis, _text
-from .inverter import CHECK_REQUIREMENTS
+from .check_catalog import CHECK_REQUIREMENTS, OPTIONAL_CHECK_REQUIREMENTS
 from .palette import MIX_BLOCKING
 from .schema import PALETTE_ENUMS, TEMP_TYPES
 
@@ -83,16 +83,41 @@ def mapping_view(report: dict, declarations: list[dict]) -> dict:
             "targets": targets, "diagnostics": report["diagnostics"]}
 
 
+def archive_report_states(report):
+    """只取原报告明确记录的工程与执行状态。"""
+    engineering = _record(report.get("engineering_audit"))
+    status = engineering.get("status")
+    execution = _record(engineering.get("execution")).get("status")
+    states = {}
+    if status in ("PASS", "BLOCK", "INCOMPLETE"):
+        states["engineering_status"] = status
+    if execution in ("COMPLETED", "EXECUTION_ERROR", "INPUT_ERROR"):
+        states["execution_status"] = execution
+    return states
+
+
+def archive_manifest_state_conflict(row, states):
+    return any(row.get(key) is not None and row[key] != value for key, value in states.items())
+
+
+def _archive_check_table(engineering):
+    rows = engineering.get("checks")
+    if not isinstance(rows, list) or not rows or any(
+            not isinstance(row, dict) or not isinstance(row.get("check"), str) for row in rows):
+        return None
+    checks = {row["check"]: row for row in rows}
+    return checks if len(checks) == len(rows) else None
+
+
 def audit_view(report: dict) -> dict:
     """保留原生证据对象和数值；旧报告缺少工程状态或完整精度时显式标记。"""
-    engineering = report.get("engineering_audit")
-    has_engineering = isinstance(engineering, dict) and engineering.get("status") in ("PASS", "BLOCK", "INCOMPLETE")
-    result = engineering if isinstance(engineering, dict) else {}
-    checks = {row["check"]: row for row in result.get("checks", [])}
-    precision = "native_report" if has_engineering and result.get("version") and checks else "precision_limited"
-    physical = report.get("consistency") or {}
-    return {"kind": "audit", "status": result["status"] if has_engineering else "UNKNOWN",
-            "execution_status": (result.get("execution") or {}).get("status", "UNKNOWN"), "precision": precision,
+    result = _record(report.get("engineering_audit"))
+    state = archive_report_states(report)
+    checks = _archive_check_table(result) or {}
+    precision = "native_report" if "engineering_status" in state and result.get("version") and checks else "precision_limited"
+    physical = _record(report.get("consistency"))
+    return {"kind": "audit", "status": state.get("engineering_status", "UNKNOWN"),
+            "execution_status": state.get("execution_status", "UNKNOWN"), "precision": precision,
             "checks": checks, "coverage": result.get("coverage"),
             "engineering": {k: v for k, v in result.items()
                             if k not in ("source", "case_hash", "code_digest", "original_input",
@@ -102,12 +127,118 @@ def audit_view(report: dict) -> dict:
                        if k not in ("case_id", "source_file", "description", "provenance", "engineering_audit", "consistency")}}
 
 
-def _trace(manifest, row, problem=None):
+def _shared_values_match(saved, reference):
+    """核对两份记录重叠的内容。旧快照缺少可选字典字段时没有相反声明。"""
+    pending = [(saved, reference)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            pending.extend((left[key], right[key]) for key in left.keys() & right.keys())
+        elif isinstance(left, list):
+            if len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif left != right:
+            return False
+    return True
+
+
+def _check_projection_conflicts(saved, reference, path, *, with_nodes=False):
+    conflicts = set()
+    for name in saved.keys() | reference.keys():
+        row_path = _path(path, name)
+        old, raw = saved.get(name), reference.get(name)
+        if not isinstance(raw, dict) or not isinstance(old, dict):
+            conflicts.add(row_path)
+            continue
+        if any(not _shared_values_match(old[key], raw[key])
+               for key in old.keys() & raw.keys() if not (with_nodes and key == "nodes")):
+            conflicts.add(row_path)
+        if with_nodes:
+            old_nodes, raw_nodes = old.get("nodes"), raw.get("nodes")
+            if isinstance(old_nodes, dict) and isinstance(raw_nodes, dict):
+                conflicts.update(_check_projection_conflicts(old_nodes, raw_nodes, row_path + "/nodes"))
+            elif "nodes" in old and "nodes" in raw and not _shared_values_match(old_nodes, raw_nodes):
+                conflicts.add(row_path)
+    return conflicts
+
+
+def bind_archive_audit_view(view, report, archive_warning, *, manifest=None):
+    """比较工作视图取自校验过的原报告，稳定视图仅用来定位明确冲突。"""
+    bound = audit_view(report)
+    engineering = _record(report.get("engineering_audit"))
+    bound["_declared_input"] = engineering.get("original_input")
+    bound["_input_basis"] = engineering.get("input_basis")
+    states = archive_report_states(report)
+    bound["_archive_states"] = states
+    if archive_warning:
+        bound["_archive_warning"] = archive_warning
+    common = (view.keys() & bound.keys()) - {"checks", "precision"}
+    # 旧报告的空覆盖和 UNKNOWN 来自视图默认值，不能当作原有声明。
+    for key, present in (("status", "engineering_status" in states), ("execution_status", "execution_status" in states),
+                         ("coverage", "coverage" in engineering), ("engineering", isinstance(report.get("engineering_audit"), dict)),
+                         ("consistency", isinstance(report.get("consistency"), dict))):
+        if not present:
+            common.discard(key)
+    conflicts = set()
+    if (archive_manifest_state_conflict(_record(manifest), states)
+            or any(not _shared_values_match(view[key], bound[key]) for key in common if not key.startswith("_"))):
+        conflicts.add("/report")
+
+    saved_report = _record(view.get("report"))
+    saved_scope = _record(view.get("engineering"))
+    if (any(not _shared_values_match(saved_report[key], bound["report"][key])
+            for key in _THERMAL_REPORT_FIELDS & saved_report.keys() & bound["report"].keys())
+            or ("thermal_interval_coverage" in engineering and "thermal_interval_coverage" in saved_scope
+                and not _shared_values_match(saved_scope["thermal_interval_coverage"],
+                                             engineering["thermal_interval_coverage"]))):
+        bound["_thermal_copy_conflict"] = True
+    if bound["checks"]:
+        conflicts.update(_check_projection_conflicts(view["checks"], bound["checks"], "/checks", with_nodes=True))
+    else:
+        bound["_archive_checks_unknown"] = True
+    if conflicts:
+        bound["_view_conflicts"] = sorted(conflicts)
+    return bound
+
+
+def _archive_pair_warnings(left, right):
+    warnings = []
+    for side, view in (("before", _record(left)), ("after", _record(right))):
+        if view.get("_archive_warning"):
+            warnings.append({"side": side, "code": view["_archive_warning"], "path": "/report"})
+        paths = set()
+        for path in view.get("_view_conflicts", ()):
+            _, group, *parts = path.split("/")
+            if group == "report":
+                paths.add("/report")
+                continue
+            if not parts or parts[0] not in _PUBLIC_ARCHIVE_CHECKS:
+                paths.add("/checks")
+                continue
+            if len(parts) == 3 and parts[1] == "nodes" and parts[2] in ("Tw", "Ts", "Tr"):
+                paths.add(path)
+            else:
+                paths.add(f"/checks/{parts[0]}")
+        warnings.extend({"side": side, "code": AUDIT_VIEW_EVIDENCE_CONFLICT, "path": path}
+                        for path in sorted(paths))
+    return warnings
+
+
+def _trace(manifest, row, problem=None, *, view=None):
     if row is None:
         return None
+    states = _record(view).get("_archive_states") if row["kind"] == "audit" else None
+    status, execution = row.get("engineering_status"), row.get("execution_status")
+    if isinstance(states, dict):
+        status = states.get("engineering_status", "UNKNOWN")
+        execution = states.get("execution_status", execution)
     return {"run_id": manifest["run_id"], "sequence": row["sequence"], "key_sha256": row.get("key_sha256"),
-            "archive_status": row["archive_status"], "engineering_status": row.get("engineering_status"),
-            "execution_status": row.get("execution_status"), "input_sha256": row.get("input_sha256"),
+            "archive_status": row["archive_status"],
+            "engineering_status": status, "execution_status": execution,
+            "input_sha256": row.get("input_sha256"),
             "case_hash": row.get("case_hash"), "case_hash_version": row.get("case_hash_version"),
             "source_sha256": row.get("source_sha256"), "configuration_sha256": row.get("configuration_sha256"),
             "confirmations_sha256": row.get("confirmations_sha256"),
@@ -134,8 +265,12 @@ def _diff(before, after, path=""):
                "before_present": before is not _ABSENT, "after_present": after is not _ABSENT}
 
 
-def _coverage_events(before, after, *, comparable=True) -> list:
+def _coverage_events(before, after, *, comparable, archive_views=None) -> list:
     events = []
+    left, right = archive_views or (before, after)
+    if left.get("_archive_checks_unknown") or right.get("_archive_checks_unknown"):
+        return events
+    conflicts = set(left.get("_view_conflicts", ())) | set(right.get("_view_conflicts", ()))
 
     def inspect(left, right, path):
         state = (right or {}).get("status")
@@ -143,16 +278,18 @@ def _coverage_events(before, after, *, comparable=True) -> list:
         fully_executed = state == "EXECUTED" and (right or {}).get("executed", True) is True
         if previously_executed and (not fully_executed) and (state != "PARTIAL" or left.get("status") == "EXECUTED"):
             events.append({"code": "coverage_lost", "path": path, "before": left, "after": right})
-        elif comparable and left.get("anomaly") is True and fully_executed and right.get("anomaly") is False:
+        elif (comparable and left.get("anomaly") is True and fully_executed and right.get("anomaly") is False
+              and not any(conflict == path or conflict.startswith(path + "/nodes/") for conflict in conflicts)):
             events.append({"code": "anomaly_resolved", "path": path, "before": left, "after": right})
 
     for key, left in sorted(before.get("checks", {}).items()):
         right = after.get("checks", {}).get(key)
         path = _path("/checks", key)
         inspect(left, right, path)
-        for node, node_left in sorted(left.get("nodes", {}).items()):
-            node_right = ((right or {}).get("nodes") or {}).get(node)
-            inspect(node_left, node_right, _path(path + "/nodes", node))
+        for node, node_left in sorted(_record(left.get("nodes")).items()):
+            node_right = _record(_record(right).get("nodes")).get(node)
+            if isinstance(node_left, dict) and (isinstance(node_right, dict) or node_right is None):
+                inspect(node_left, node_right, _path(path + "/nodes", node))
     return events
 
 
@@ -185,7 +322,13 @@ PUBLIC_COMPARABILITY_PATHS = frozenset({
 })
 _EXECUTION_FIELDS = ("status", "executed", "required", "declared", "applicable", "reason", "applicability_reason",
                      "missing_fields", "rejected_fields", "invalid_units", "anomaly", "finding_codes")
-_VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input", "_input_basis"}
+_VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input", "_input_basis", "_archive_states",
+                  "_archive_warning", "_archive_checks_unknown", "_view_conflicts", "_thermal_copy_conflict"}
+ARCHIVE_EVIDENCE_CONFLICT = "archive_evidence_conflict"
+AUDIT_VIEW_EVIDENCE_CONFLICT = "audit_view_evidence_conflict"
+_PUBLIC_ARCHIVE_CHECKS = CHECK_REQUIREMENTS.keys() | OPTIONAL_CHECK_REQUIREMENTS.keys()
+_THERMAL_REPORT_FIELDS = {"model", "coupling", "temperature", "verdict_point", "verdict_box",
+                          "box_coupling", "stress_tests"}
 _BASIS_CHECKS = ("I1_thermal_kcl", "I2_implied_resistance")
 _BASIS_FIELDS = ("Peddy", "Tref", "alpha")
 _THERMAL_FIELDS = {
@@ -381,22 +524,40 @@ def _audit_comparability(before, after, left, right, *, scope_change, version_ch
             basis_paths.update(f"/params/{key}/{field}" for field in fields)
     return ("measurement_basis_changed" if basis_changed else "comparable"), sorted(basis_paths)
 
-def _execution_view(view: dict) -> dict:
+def _execution_view(view: dict, *, omit_checks=False) -> dict:
     """只投影可直接观察的执行事实，省略残差、阈值及工程证据数值。"""
     def fields(record):
         return {key: record[key] for key in _EXECUTION_FIELDS if key in record}
 
+    if omit_checks:
+        return {key: view.get(key) for key in ("status", "execution_status")}
     checks = {}
     for name, check in view["checks"].items():
         checks[name] = fields(check)
         if "nodes" in check:
-            checks[name]["nodes"] = {node: fields(record) for node, record in check["nodes"].items()}
+            checks[name]["nodes"] = {node: fields(record) for node, record in _record(check["nodes"]).items()
+                                     if isinstance(record, dict)}
     return {"status": view["status"], "execution_status": view["execution_status"],
             "coverage": view.get("coverage"), "checks": checks}
 
 
-def _engineering_view(view: dict) -> dict:
-    return {key: value for key, value in view.items() if key not in _VIEW_METADATA}
+def _engineering_view(view: dict, *, omit_thermal=False, omit_checks=False) -> dict:
+    result = {key: value for key, value in view.items() if key not in _VIEW_METADATA}
+    if omit_checks:
+        result.pop("checks", None)
+        result.pop("coverage", None)
+    if omit_thermal:
+        result["report"] = {key: value for key, value in _record(result.get("report")).items()
+                            if key not in _THERMAL_REPORT_FIELDS}
+        engineering = {key: value for key, value in _record(result.get("engineering")).items()
+                       if key != "thermal_equilibrium"}
+        if "thermal_interval_coverage" in engineering:
+            engineering["thermal_interval_coverage"] = {
+                key: value for key, value in _record(engineering["thermal_interval_coverage"]).items()
+                if key not in ("winding", "rotor")
+            }
+        result["engineering"] = engineering
+    return result
 
 
 def _basis_changes(left, right):
@@ -428,7 +589,8 @@ def _basis_changes(left, right):
 def _qualify_thermal_resolution(events, basis_changes, left, right):
     """按判据依赖核对两轮声明，仅修饰比较事件。"""
     before, after = (view.get("_declared_input") for view in (left, right))
-    if not isinstance(before, dict) or not isinstance(after, dict):
+    if (left.get("_archive_checks_unknown") or right.get("_archive_checks_unknown")
+            or not isinstance(before, dict) or not isinstance(after, dict)):
         return events
     old_facts, _, _, _ = _case_basis(before, None, None)
     new_facts, _, _, risks = _case_basis(after, None, None)
@@ -436,11 +598,11 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
     for check in _BASIS_CHECKS:
         path = "/checks/" + check
         old_check, new_check = (view["checks"].get(check, {}) for view in (left, right))
-        old_nodes, new_nodes = old_check.get("nodes", {}), new_check.get("nodes", {})
+        old_nodes, new_nodes = _record(old_check.get("nodes")), _record(new_check.get("nodes"))
         for node, prior in sorted(old_nodes.items()):
             current = new_nodes.get(node, {})
             node_path = path + "/nodes/" + node
-            if prior.get("declared") and not current.get("declared") and not any(
+            if (_record(prior).get("declared") and isinstance(current, dict) and not current.get("declared")) and not any(
                 event["code"] == "coverage_lost" and event["path"] == node_path for event in events
             ):
                 events.append({"code": "coverage_lost", "path": node_path, "before": prior,
@@ -512,15 +674,18 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
 def _compare_pair(left_manifest, right_manifest, before, after, left_view, right_view):
     left, left_problem = left_view
     right, right_problem = right_view
-    result = {"before": _trace(left_manifest, before, left_problem), "after": _trace(right_manifest, after, right_problem),
+    result = {"before": _trace(left_manifest, before, left_problem, view=left),
+              "after": _trace(right_manifest, after, right_problem, view=right),
               "factors": [], "changes": [], "coverage_events": []}
+    warnings = []
     if before["kind"] == "audit":
         result["basis_changes"] = None
+        warnings = _archive_pair_warnings(left, right)
+        if warnings:
+            result["archive_warnings"] = warnings
     if left_problem or right_problem or not left or not right:
         return {**result, "comparison": "unavailable"}
-    if before.get("execution_status") in ("EXECUTION_ERROR", "INPUT_ERROR") or after.get("execution_status") in (
-        "EXECUTION_ERROR", "INPUT_ERROR"
-    ):
+    if any(result[side]["execution_status"] in ("EXECUTION_ERROR", "INPUT_ERROR") for side in ("before", "after")):
         return {**result, "comparison": "execution_unavailable"}
 
     inputs = ("input_sha256", "source_sha256")
@@ -543,13 +708,18 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
     result["confirmation_order_changed"] = bool(order_change)
     result["precision"] = {"before": left.get("precision", "original_strings"),
                            "after": right.get("precision", "original_strings")}
+    omit_thermal = not mapping and any(view.get("_archive_warning") or view.get("_thermal_copy_conflict")
+                                       for view in (left, right))
+    omit_checks = not mapping and any(view.get("_archive_checks_unknown") for view in (left, right))
     if not mapping:
         comparability, paths = _audit_comparability(before, after, left, right, scope_change=scope_change,
                                                     version_change=version_change)
         if paths:
             result["comparability_paths"] = paths
+        if omit_checks and comparability == "comparable":
+            comparability = "context_unavailable"
         comparable = comparability == "comparable"
-        result["engineering_comparability"] = comparability
+        result["engineering_comparability"] = ARCHIVE_EVIDENCE_CONFLICT if comparable and warnings else comparability
         if comparable:
             result["basis_changes"] = _basis_changes(left, right)
     if input_change or scope_change:
@@ -558,34 +728,43 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
         if not mapping:
             if comparable:
                 changes.extend(_diff(left["_declared_input"], right["_declared_input"], "/input/fields"))
-            project = _engineering_view if comparable else _execution_view
-            prior, current = project(left), project(right)
+            if comparable:
+                prior, current = (_engineering_view(view, omit_thermal=omit_thermal) for view in (left, right))
+            else:
+                prior, current = (_execution_view(view, omit_checks=omit_checks) for view in (left, right))
             changes.extend(_diff(prior, current))
             if "UNKNOWN" not in (left["status"], right["status"]):
-                events = _coverage_events(prior, current, comparable=comparable)
+                events = _coverage_events(prior, current, comparable=comparable, archive_views=(left, right))
                 result["coverage_events"] = _qualify_thermal_resolution(events, result["basis_changes"], left, right)
         return {**result, "comparison": "multifactor" if len(factors) > 1 else factors[0], "changes": changes}
     if (mapping and (not left.get("equivalence_verified") or not right.get("equivalence_verified"))) or (
         not mapping and "UNKNOWN" in (left.get("status"), right.get("status"))
     ):
         return {**result, "comparison": "needs_review"}
-    changes = list(_diff(_engineering_view(left), _engineering_view(right)))
+    changes = list(_diff(*(_engineering_view(view, omit_thermal=omit_thermal, omit_checks=omit_checks)
+                           for view in (left, right))))
     if len(factors) > 1:
         classification = "multifactor"
     elif order_change and changes:
         classification = "needs_review"
     elif factors:
         classification = factors[0]
+    elif warnings and not changes:
+        classification = "needs_review"
     else:
         classification = "engineering_changed" if changes else "same_engineering"
     if not mapping:
         result["coverage_events"] = _qualify_thermal_resolution(
-            _coverage_events(left, right), result["basis_changes"], left, right)
+            _coverage_events(left, right, comparable=comparable), result["basis_changes"], left, right)
     return {**result, "comparison": classification, "changes": changes}
 
 
 def compare_entries(before: dict, after: dict, before_views: dict, after_views: dict) -> dict:
     """只按两侧唯一稳定标识配对，重复正式 case_id 也留作待复核。"""
+    def trace(manifest, row, views):
+        view, problem = views[row["sequence"]]
+        return _trace(manifest, row, problem, view=view)
+
     def group(manifest, views):
         grouped = defaultdict(list)
         audit_ids = Counter(row.get("audit_case_id_sha256") for row in manifest["entries"]
@@ -595,7 +774,7 @@ def compare_entries(before: dict, after: dict, before_views: dict, after_views: 
             if row.get("key_sha256"):
                 grouped[row["kind"], row["key_sha256"]].append(row)
             else:
-                orphans.append(_trace(manifest, row, views[row["sequence"]][1]))
+                orphans.append(trace(manifest, row, views))
         return grouped, audit_ids, orphans
 
     first, first_audit, first_orphans = group(before, before_views)
@@ -608,8 +787,8 @@ def compare_entries(before: dict, after: dict, before_views: dict, after_views: 
             for row in items)
         if duplicate or not left or not right:
             rows.append({"comparison": "duplicate_identity" if duplicate else "unpaired",
-                         "before": [_trace(before, row, before_views[row["sequence"]][1]) for row in left],
-                         "after": [_trace(after, row, after_views[row["sequence"]][1]) for row in right]})
+                         "before": [trace(before, row, before_views) for row in left],
+                         "after": [trace(after, row, after_views) for row in right]})
         else:
             a, b = left[0], right[0]
             rows.append(_compare_pair(before, after, a, b, before_views[a["sequence"]], after_views[b["sequence"]]))

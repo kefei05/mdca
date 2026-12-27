@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from fractions import Fraction
 from math import isclose, isfinite, ulp
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ import subprocess
 
 from . import __version__, audit, parse_case_doc
 from .audit_result import RESULT_VERSION, THERMAL_INPUT_UNITS
+from .precision import shortest_fraction
 from .provenance import CONSTRAINT_VERSION, code_fingerprint, fingerprint_digest, sha256_file
 from .verification_diff import (
     CASE_ID,
@@ -200,11 +202,109 @@ def _thermal_comparison(check, tw_fields):
     return detail, comp
 
 
-def _thermal_candidates(detail, comparison):
+def _exact_value(data, key):
+    value = data.get(key) if isinstance(data, dict) else None
+    try:
+        if isinstance(value, str):
+            exact = Fraction(value)
+            if str(exact) == value:
+                return exact
+    except (ValueError, ZeroDivisionError):
+        pass
+    raise VerificationError("I1 缺少有效的原始有理数比较值")
+
+
+_THERMAL_RESIDUAL_FIELDS = ("reported_C", "model_C", "residual_K", "limit_K")
+
+
+def _has_exact_receipt(comparison, nodes):
+    if {"gain_exact", "Tw_exact", "Tr_exact", "Tr_candidate_window"} & comparison.keys():
+        return True
+    if any(f"{node}_exact" in (nodes[node].get("evidence") or {}) for node in ("Tw", "Tr")):
+        return True
+    windows = comparison.get("Tw_windows")
+    return isinstance(windows, list) and any(
+        isinstance(row, dict) and {"low_exact_C", "high_exact_C"} & row.keys() for row in windows)
+
+
+def _exact_residual(comparison, nodes, node):
+    key = f"{node}_exact"
+    if key not in comparison:
+        if f"{node}_residual_K" in comparison or nodes[node]["status"] == "EXECUTED":
+            raise VerificationError("I1 已执行节点缺少原始有理数比较值")
+        return None
+    values = comparison[key]
+    node_evidence = nodes[node].get("evidence") or {}
+    if node_evidence.get(key) != values:
+        raise VerificationError("I1 节点证据与有理数比较量不一致")
+    exact = {field: _exact_value(values, field) for field in _THERMAL_RESIDUAL_FIELDS}
+    reported, model, residual, limit = exact.values()
+    if reported - model != residual or limit <= 0:
+        raise VerificationError("I1 有理数温差证据不一致")
+    if comparison.get(f"{node}_exceeded") is not (abs(residual) > limit):
+        raise VerificationError("I1 温差是否越限与原始有理数比较值不一致")
+    return exact
+
+
+def _matches_projection(exact, recorded):
+    try:
+        return _numeric(recorded) and float(exact) == recorded
+    except OverflowError:
+        return False
+
+
+class ExactProjectionError(VerificationError):
+    """拒收有原始证据冲突的案例，同时保留验收差异定位。"""
+
+    def __init__(self, message, actual):
+        super().__init__(message)
+        self.actual = actual
+
+
+def _verify_exact_projection(detail, comparison, nodes, receipts):
+    gain = _exact_value(comparison, "gain_exact")
+    if not _matches_projection(gain, comparison.get("gain")):
+        raise VerificationError("I1 反馈增益投影与原始有理数不一致")
+    if (gain >= 1) != (detail.get("status") == "feedback_divergent_g_ge_1"):
+        raise VerificationError("I1 反馈稳定状态与原始有理数不一致")
+    for node, exact in receipts.items():
+        node_evidence = nodes[node]["evidence"]
+        for field, value in exact.items():
+            key = f"{node}_{field}"
+            if (not _matches_projection(value, comparison.get(key))
+                    or not _matches_projection(value, node_evidence.get(key))):
+                raise VerificationError(f"I1 {key} 投影或节点副本与原始有理数不一致")
+        flag = f"{node}_exceeded"
+        if node_evidence.get(flag) is not comparison[flag]:
+            raise VerificationError("I1 节点越限标记与比较量不一致")
+
+
+def _window_match(row, comparison, node, tolerance, exact_reported):
+    low, high = row["low_C"], row["high_C"]
+    if not _numeric(low) or not _numeric(high) or low > high:
+        raise VerificationError("I1 候选窗口边界无效")
+    if exact_reported is not None:
+        exact_low = _exact_value(row, "low_exact_C")
+        exact_high = _exact_value(row, "high_exact_C")
+        if (not _matches_projection(exact_low, low) or not _matches_projection(exact_high, high)
+                or exact_high - exact_low != 2 * shortest_fraction(tolerance)):
+            raise VerificationError("I1 候选窗口边界与原始有理数比较值不一致")
+        matched = exact_low <= exact_reported <= exact_high
+    else:
+        if not isclose(high - low, 2 * tolerance, rel_tol=0, abs_tol=max(1e-9, ulp(low) + ulp(high))):
+            raise VerificationError("I1 候选窗口边界无效")
+        matched = low <= comparison[f"{node}_reported_C"] <= high
+    if row["matched"] is not matched:
+        raise VerificationError("I1 候选窗口命中标记与原始比较值不一致")
+    return matched
+
+
+def _thermal_candidates(detail, comparison, nodes, receipts):
     candidates = [row["fingerprint"] for row in detail.get("Tw_fingerprint_candidates", [])]
     if "Tw_residual_K" in comparison:
-        exceeded = abs(comparison["Tw_residual_K"]) > comparison["Tw_limit_K"]
-        if comparison.get("Tw_exceeded") is not exceeded:
+        tw = receipts.get("Tw", {}).get("reported_C")
+        exceeded = comparison.get("Tw_exceeded")
+        if tw is None and exceeded is not (abs(comparison["Tw_residual_K"]) > comparison["Tw_limit_K"]):
             raise VerificationError("I1 绕组温差是否越限与原始比较值不一致")
         windows = comparison.get("Tw_windows")
         if exceeded:
@@ -215,24 +315,28 @@ def _thermal_candidates(detail, comparison):
                     or len(windows) != len(WINDOW_FINGERPRINTS)
                     or {row["fingerprint"] for row in windows} != WINDOW_FINGERPRINTS):
                 raise VerificationError("I1 绕组越限但候选窗口缺项或重复")
-            hits = []
-            for row in windows:
-                low, high = row["low_C"], row["high_C"]
-                if (not _numeric(low) or not _numeric(high) or low > high
-                        or not isclose(high - low, 2 * tolerance, rel_tol=0,
-                                       abs_tol=max(1e-9, ulp(low) + ulp(high)))):
-                    raise VerificationError("I1 候选窗口边界无效")
-                matched = low <= comparison["Tw_reported_C"] <= high
-                if row["matched"] is not matched:
-                    raise VerificationError("I1 候选窗口命中标记与原始比较值不一致")
-                if matched:
-                    hits.append(row["fingerprint"])
+            hits = [row["fingerprint"] for row in windows
+                    if _window_match(row, comparison, "Tw", tolerance, tw)]
             if sorted(hits) != sorted(candidates):
                 raise VerificationError("I1 绕组候选与窗口命中不一致")
         elif windows is not None or candidates:
             raise VerificationError("I1 绕组温差在限内却生成了越限候选")
-    if "Tr_fingerprint" in detail:
-        candidates.append(detail["Tr_fingerprint"])
+    rotor_candidate = detail.get("Tr_fingerprint")
+    tr = receipts.get("Tr", {}).get("reported_C")
+    if tr is not None:
+        window = comparison.get("Tr_candidate_window")
+        matched = False
+        if window is not None:
+            tolerance = comparison.get("Tr_window_K")
+            if (comparison.get("Tr_exceeded") is not True or not isinstance(window, dict)
+                    or not _numeric(tolerance) or tolerance <= 0
+                    or window != nodes["Tr"]["evidence"].get("Tr_candidate_window")):
+                raise VerificationError("I1 转子候选窗口与节点证据不一致")
+            matched = _window_match(window, comparison, "Tr", tolerance, tr)
+        if rotor_candidate != ("topo_rotor_on_winding" if matched else None):
+            raise VerificationError("I1 转子候选与窗口命中不一致")
+    if rotor_candidate is not None:
+        candidates.append(rotor_candidate)
     return sorted(candidates)
 
 
@@ -243,13 +347,31 @@ def project_actual(evidence, case_input):
     i1, i2 = (checks[name] for name in (I1, I2))
     thermal, comparison = _thermal_comparison(i1, ("Tw_reported_C", "Tw_model_C", "Tw_residual_K", "Tw_limit_K"))
     _, inversion = _thermal_comparison(i2, ("Tw_C", "rise_K", "Pcu_W", "total_loss_W"))
-    return {"status": evidence["status"], "i1": i1["status"], "i2": i2["status"],
-            "codes": sorted(evidence["anomalies"]), "candidates": _thermal_candidates(thermal, comparison),
-            "model_C": comparison.get("Tw_model_C"), "residual_K": comparison.get("Tw_residual_K"),
-            "threshold_K": comparison["Tw_limit_K"] if "Tw_residual_K" in comparison else None,
-            "gain": comparison.get("gain"), "rws_KpW": inversion.get("Rws_given_Rsa"),
-            "defaults": sorted({row["field"] for row in basis if row["source"] == "default"}),
-            "basis": sorted(f"{row['check'][:2]}.{row['field']}={row['source']}" for row in basis)}
+    nodes = i1["nodes"]
+    modern = _has_exact_receipt(comparison, nodes)
+    receipts = {}
+    if modern:
+        for node in ("Tw", "Tr"):
+            exact = _exact_residual(comparison, nodes, node)
+            if exact is not None:
+                receipts[node] = exact
+    actual = {
+        "status": evidence["status"], "i1": i1["status"], "i2": i2["status"],
+        "codes": sorted(evidence["anomalies"]),
+        "candidates": _thermal_candidates(thermal, comparison, nodes, receipts),
+        "model_C": comparison.get("Tw_model_C"), "residual_K": comparison.get("Tw_residual_K"),
+        "threshold_K": comparison["Tw_limit_K"] if "Tw_residual_K" in comparison else None,
+        "gain": comparison.get("gain"), "rws_KpW": inversion.get("Rws_given_Rsa"),
+        "defaults": sorted({row["field"] for row in basis if row["source"] == "default"}),
+        "basis": sorted(f"{row['check'][:2]}.{row['field']}={row['source']}" for row in basis),
+    }
+    if modern:
+        try:
+            _verify_exact_projection(thermal, comparison, nodes, receipts)
+        except VerificationError as error:
+            raise ExactProjectionError(str(error), actual) from error
+    return actual
+
 
 def _case_row(fixture, index):
     label = f"条目 {index}"
@@ -302,10 +424,14 @@ def _run_case(fixture, index, seen, parse_case, run_audit):
             return row
         if execution["status"] != "COMPLETED" or execution["reason"] is not None:
             raise VerificationError("工程审计执行状态无效")
-        row["actual"] = project_actual(evidence, row["input"])
+        try:
+            row["actual"] = project_actual(evidence, row["input"])
+        except ExactProjectionError as error:
+            row["actual"] = error.actual
+            row["error"] = error_record(stage, error)
         row["evidence"] = evidence
         row["differences"] = expected_changes(row["id"], row["expected"], row["actual"])
-        row["outcome"] = "fail" if row["differences"] else "pass"
+        row["outcome"] = "fail" if row["differences"] or row["error"] else "pass"
     except Exception as error:
         row["error"] = error_record(stage, error)
     return row

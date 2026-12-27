@@ -1,6 +1,7 @@
 """P0 工程结论、前置门控与兼容入口回归。"""
 import ast
 import contextlib
+from fractions import Fraction
 import io
 import json
 import math
@@ -39,13 +40,24 @@ class EngineeringAuditTest(unittest.TestCase):
         return next(row for row in result["engineering_audit"]["checks"] if row["check"] == check)
 
     def test_01_pass_requires_both_thermal_checks(self):
-        report = self.run_case(thermal_case())
-        result = report["engineering_audit"]
-        self.assertEqual(result["status"], "PASS")
-        self.assertEqual(result["required_checks"], list(THERMAL_REQUIRED))
-        self.assertEqual(result["coverage"]["required_executed"], 2)
-        self.assertTrue(result["evidence"]["complete"])
-        self.assertEqual(self.record(report, THERMAL_REQUIRED[0])["evidence"]["comparison"]["Tw_residual_K"], 0)
+        strict_zero = thermal_case(50)
+        strict_zero["params"]["Peddy"]["value"] = 0
+        for label, case in (("decimal_residual", thermal_case()), ("exact_zero", strict_zero)):
+            with self.subTest(case=label):
+                report = self.run_case(case)
+                result = report["engineering_audit"]
+                self.assertEqual(result["status"], "PASS")
+                self.assertEqual(result["required_checks"], list(THERMAL_REQUIRED))
+                self.assertEqual(result["coverage"]["required_executed"], 2)
+                self.assertTrue(result["evidence"]["complete"])
+
+                # 固定网络的温升为 [25 + 2(1 + Peddy)] / 0.9，末尾才投影到浮点。
+                peddy = Fraction(str(case["params"]["Peddy"]["value"]))
+                model = 20 + (25 + 2 * (1 + peddy)) / Fraction(9, 10)
+                residual = Fraction(str(case["reported"]["Tw"])) - model
+                comparison = self.record(report, THERMAL_REQUIRED[0])["evidence"]["comparison"]
+                self.assertEqual(comparison["Tw_model_C"], float(model))
+                self.assertEqual(comparison["Tw_residual_K"], float(residual))
 
     def test_02_thermal_disagreement_blocks(self):
         result = self.run_case(thermal_case(51))

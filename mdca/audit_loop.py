@@ -10,14 +10,17 @@ import re
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
 
+from .case_io import CaseInputUnderflow, UNREPRESENTABLE_CASE_NUMBER, check_case_input_numbers, loads_case_input
 from .design_compare import compare_designs
 from .motorcad_native import ORIGIN_FIELDS, describe_result_origin
 from .replay import (AuditConfig, AuditInput, ReplayError, archive_run, compare_runs,
                      load_manifest, replay_run)
 from .replay_compare import (
-    PUBLIC_COMPARABILITY_PATHS, PUBLIC_LOAD_CASE_PATHS, _point_identity_claims, load_case_claims, load_case_conflict_paths,
+    ARCHIVE_EVIDENCE_CONFLICT, AUDIT_VIEW_EVIDENCE_CONFLICT, PUBLIC_COMPARABILITY_PATHS, PUBLIC_LOAD_CASE_PATHS,
+    _point_identity_claims, archive_manifest_state_conflict, archive_report_states, load_case_claims, load_case_conflict_paths,
 )
 from .schema import CASE_ID_RE, SCHEMA_VERSION
+from .thermal_receipt import thermal_receipt_warning
 
 
 MAX_REQUEST = 8 * 1024 * 1024
@@ -28,7 +31,8 @@ _RECEIPT = "audit-loop.json"
 _COMPLETION = ".audit-loop.complete"
 _READ_FAILURES = {"case_too_large", "invalid_case_utf8", "case_read_failed"}
 _CASE_FAILURES = _READ_FAILURES | {"invalid_case_payload", "case_hash_mismatch", "not_formal_case",
-                                  "invalid_case_id", "invalid_case_json", "duplicate_case_id"}
+                                  "invalid_case_id", "invalid_case_json", "duplicate_case_id",
+                                  UNREPRESENTABLE_CASE_NUMBER}
 _IDENTITY_KEYS = ("design_id", "version", "point_id")
 _HEX64 = re.compile(r"[a-f0-9]{64}")
 _HEX32 = re.compile(r"[a-f0-9]{32}")
@@ -121,11 +125,19 @@ def _read(root, filename, limit=_MAX_ARTIFACT):
     path = root / filename
     if not _local_kind(path, S_ISREG):
         raise _mismatch()
+    chunks = []
+    size = 0
     with path.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
+        # 分块读取，避免小文件按归档上限分配缓冲区。读到上限时再探测一个字节。
+        while size <= limit:
+            chunk = stream.read(min(64 * 1024, limit + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    if size > limit:
         raise _mismatch()
-    return data
+    return b"".join(chunks)
 
 
 def _ref(value):
@@ -186,7 +198,7 @@ def _inspect_case(item):
             elif not _matches(_HEX64, item["sha256"]) or row["input_sha256"] != item["sha256"]:
                 failure["code"] = "case_hash_mismatch"
             else:
-                document = _decode(raw)
+                document = loads_case_input(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
                 _encode(document)
                 if (not isinstance(document, dict) or document.get("schema") != SCHEMA_VERSION
                         or not all(isinstance(document.get(key), dict) for key in ("params", "limits"))
@@ -196,8 +208,11 @@ def _inspect_case(item):
                 elif not _matches(CASE_ID_RE, document.get("case_id")):
                     failure["code"] = "invalid_case_id"
                 else:
+                    check_case_input_numbers(document)
                     row["case_id"] = document["case_id"]
                     return row, raw
+        except CaseInputUnderflow:
+            failure["code"] = UNREPRESENTABLE_CASE_NUMBER
         except (ValueError, RecursionError):
             failure["code"] = "invalid_case_json"
     row["failure"] = failure
@@ -428,6 +443,9 @@ def _summary(ref, metadata, manifest, reports, load_conflicts):
         # 摘要绑定客户端实际收到的脱敏正文。
         report_view_hashes.append(_digest(_encode(_safe_value(report))) if report is not None else None)
         case_hash = result.get("case_hash")
+        warning = thermal_receipt_warning(report) if report is not None else None
+        states = archive_report_states(report) if report is not None else {}
+        engineering_status = states.get("engineering_status", "UNKNOWN") if report is not None else entry.get("engineering_status")
         checks = result.get("checks", [])
         coverage = Counter(dict.fromkeys(_COVERAGE.values(), 0))
         issues = []
@@ -447,13 +465,17 @@ def _summary(ref, metadata, manifest, reports, load_conflicts):
         case_summaries.append({
             "sequence": sequence, "entry": index, "case_id": row["case_id"], "input_sha256": row["input_sha256"],
             "case_hash": case_hash if _matches(_HEX64, case_hash) else None,
-            "archive_status": status, "engineering_status": entry.get("engineering_status"),
-            "execution_status": entry.get("execution_status"),
+            "archive_status": status, "engineering_status": engineering_status,
+            "execution_status": states.get("execution_status", entry.get("execution_status")),
             "coverage": dict(coverage), "required_total": required, "required_executed": executed,
             "issues": issues, "status_reasons": result.get("status_reasons", []),
             "input_basis": _safe_value(result.get("input_basis")),
             "failure": row["failure"] or entry.get("failure"),
         })
+        if warning:
+            case_summaries[-1]["archive_warning"] = warning
+        if archive_manifest_state_conflict(entry, states):
+            case_summaries[-1]["archive_warnings"] = [{"code": AUDIT_VIEW_EVIDENCE_CONFLICT, "path": "/report"}]
         if load_conflicts.get(index):
             case_summaries[-1]["load_case_conflict_paths"] = load_conflicts[index]
     revision = {"revision": _safe_value(metadata["revision"])} if "revision" in metadata else {}
@@ -504,7 +526,7 @@ def _comparison(left, right):
             entry["engineering_comparability"] = "design_changed" if not same_design else "operating_context_changed"
             entry.pop("comparability_paths", None)
             entry["changes"] = []
-        elif entry.get("engineering_comparability") == "comparable":
+        elif entry.get("engineering_comparability") in ("comparable", ARCHIVE_EVIDENCE_CONFLICT):
             conflicting_paths = set()
             for side, run in (("before", left), ("after", right)):
                 report = run["reports"].get(entry[side]["sequence"], {}).get("engineering_audit", {})
@@ -516,7 +538,8 @@ def _comparison(left, right):
                 entry["engineering_comparability"] = "operating_context_changed"
                 entry["comparability_paths"] = sorted(conflicting_paths)
                 entry["changes"] = []
-        comparable = (entry.get("engineering_comparability", "comparable") == "comparable"
+        # 档内局部冲突不撤销原报告已核实的独立判据事实。
+        comparable = (entry.get("engineering_comparability", "comparable") in ("comparable", ARCHIVE_EVIDENCE_CONFLICT)
                       and entry["comparison"] not in ("unavailable", "execution_unavailable", "unpaired",
                                                       "duplicate_identity", "missing_pairing_identity", "needs_review"))
         if not comparable and "engineering_comparability" not in entry:

@@ -39,6 +39,10 @@ jobs:
           set -euo pipefail
           python -B -m unittest discover -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
           python -B formula_chain_review.py 2>&1 | tee "$RUNNER_TEMP/formula.log"
+          python -B formula_chain_review.py --json > "$RUNNER_TEMP/formula.json"
+          python -B -m json.tool "$RUNNER_TEMP/formula.json" > /dev/null
+          python -B formula_chain_review.py --extended --json > "$RUNNER_TEMP/formula-extended.json"
+          python -B -m json.tool "$RUNNER_TEMP/formula-extended.json" > /dev/null
           python -B verify_inventory.py \
             --unittest-log "$RUNNER_TEMP/unittest.log" \
             --formula-log "$RUNNER_TEMP/formula.log"

@@ -15,11 +15,170 @@ import threading
 from time import monotonic
 
 from mdca.audit_loop import audit_loop
+from mdca.audit_result import PURPOSES
+from mdca.check_catalog import CHECK_REQUIREMENTS, OPTIONAL_CHECK_REQUIREMENTS
 from mdca.local_server import create_server
 from mdca.query_bundle import build_query_bundle
 from mdca.verification import build_report
 from verification_cases import cases
 from verification_view import render_html
+
+
+def _loss_reports():
+    """通过正式接口生成峰值、双申报和多工况分母样本。"""
+    from mdca import audit, parse_case_doc
+    from mdca.grading import load_config
+    from mdca.review import review_one
+
+    def value(x, unit):
+        return {"value": x, "unit": unit, "verified": True, "palette": {}}
+
+    doc = {"schema": "1.0", "case_id": "SYN-LOSS", "source_type": "human",
+           "params": {k: value(v, u) for k, v, u in
+                      (("Pcu", 3, "W"), ("Pfe", 2, "W"), ("Ta", 7, "C"), ("Rws", 1, "K/W"),
+                       ("Rsa", 2, "K/W"), ("R_phase", .25, "Ohm"), ("I_peak", 1, "A"))},
+           "limits": {"Tw_max": 150}, "reported": {"Tw": 20},
+           "operating_points": [
+               {"Ta": 20, "Ts": 30, "Tw": 40, "Pcu": 10, "Ptot": 5, "Pfe": 2},
+               {"Ta": 20, "Ts": 40, "Tw": 60, "Pcu": 20, "Pfe": value(4, "W"), "Peddy": None}]}
+    case = parse_case_doc(doc, "synthetic")
+    audit_case = audit(case, plugins=(), purpose="thermal")
+    review = review_one("synthetic", case, load_config(), None, purpose="thermal")
+    entry = build_query_bundle(audit_case)["cases"][0]
+    doc["params"]["I_rms"] = value(2, "A")
+    doc.pop("operating_points")
+    return {"peak": audit_case, "locate": entry["locate"],
+            "current": entry["explain"]["C2a_copper_loss_ohm"],
+            "points": entry["explain"]["I3_multipoint_consistency"],
+            "review": {"schema": "1.0", "generated_by": "review.py", "rows": [review]},
+            "both": audit(parse_case_doc(doc, "synthetic"), plugins=(), purpose="thermal")}
+
+
+def _thermal_source_reports():
+    """经真实审计和查询接口生成 Tr 单节点、Ts 反推与 I3 参考温度样例。"""
+    from mdca import audit, parse_case_doc
+
+    def single(name, **temperatures):
+        def p(v, u):
+            return {"value": v, "unit": u, "verified": True, "palette": {}}
+        data = {k: p(v, u) for k, v, u in (("Ta", 20, "C"), ("Pcu", 10, "W"), ("Pfe", 2, "W"),
+                ("Peddy", 0, "W"), ("alpha", 0, "1/K"), ("Rws", 1, "K/W"), ("Rsa", 2, "K/W"))}
+        doc = {"schema": "1.0", "case_id": "SYN-" + name, "source_type": "human", "params": data,
+               "_ai_reported": temperatures, "limits": {"Tw_max": 100, "Tr_max": 100}}
+        if name in ("TS", "INFO"):
+            data.update(Ts=p(30, "C"), Rsa=p(2, "kW" if name == "TS" else "K/W"))
+            doc["meta"] = {"A_case": .5}
+            if name == "TS":
+                doc["meta"]["cooling_type"] = "natural"
+        if name == "SERIES":
+            doc["limits"]["Tw_max"] = 40
+            doc["operating_points"] = [
+                {"P_kW": i, "Tw_calc": a, "Tw_exp": b} for i, (a, b) in enumerate(
+                    [(30.002, 32.002), (40, 40.00000000000001), (39.5, 44.001)], 1)]
+        return audit(parse_case_doc(doc, "synthetic"), plugins=(), purpose="thermal")
+
+    def views(doc, key):
+        entry = build_query_bundle(doc)["cases"][0]
+        return [doc, entry["locate"], entry["explain"][key]]
+    return {"rotor": single("TR", Tr=45), "cool": views(single("TS", Tw=40), "I2_implied_resistance"),
+            "info": views(single("INFO", Tw=40), "I2_implied_resistance"),
+            "residual": views(single("SERIES", Tw=54), "I3_multipoint_consistency")}
+
+
+def _temperature_limit_reports():
+    """同一热网络分别申报平均温度和热点温度，并保留一项独立的 I1 拦截。"""
+    from mdca import audit, parse_case_doc
+
+    rows = []
+    for source, tw_type, limit_type, value in (
+            ("params", "hotspot", "mean", 20), ("reported", "mean", "hotspot", "２０"),
+            ("_ai_reported", "hotspot", "mean", "2_2"), ("reported", "mean", "mean", 20)):
+        params = {k: {"value": v, "unit": u, "verified": True, "palette": {}}
+                  for k, v, u in (("Pcu", 3, "W"), ("Pfe", 2, "W"), ("Ta", 7, "C"), ("Tref", 20, "C"),
+                                  ("alpha", 0.004, "1/K"), ("Rws", 1, "K/W"), ("Rsa", 2, "K/W"))}
+        doc = {"schema": "1.0", "case_id": f"SYN-LIMIT-{len(rows)}", "source_type": "human",
+               "params": params, "limits": {"Tw_max": 150, "temperature_type": limit_type},
+               "calibration": {"source_type": "simulation_hifi", "delta_cal_K": 0}}
+        doc.setdefault(source, {})["Tw"] = {"value": value, "unit": "C", "verified": True,
+                                            "palette": {"temp_basis": tw_type}}
+        rows.append(audit(parse_case_doc(doc, "synthetic"), plugins=("thermal",), purpose="thermal"))
+    from mdca.grading import load_config
+    from mdca.review import review_one
+    case = parse_case_doc(rows[0]["engineering_audit"]["original_input"], "synthetic")
+    row = review_one("synthetic", case, load_config(), "thermal", purpose="thermal")
+    bundle = build_query_bundle({"schema": "1.0", "reports": rows[:3]})
+    return {"reports": rows, "review": {"schema": "1.0", "generated_by": "review.py", "rows": [row]},
+            "bundle": bundle}
+
+
+def _compact_thermal_reviews():
+    """同一申报的预审摘要。冲突来自显式注入的报告副本，比较仍走正式接口。"""
+    from unittest.mock import patch
+    from mdca import parse_case_doc, review
+    from mdca.review_compare import compare_reports
+
+    def project(report):
+        case = parse_case_doc(report["engineering_audit"]["original_input"], "synthetic")
+        with patch.object(review, "audit", return_value=report):
+            row = review.review_one("synthetic", case, review.load_config(), "thermal", purpose="thermal")
+        return {"schema": "1.0", "generated_by": "review.py", "versions": row["versions"],
+                "trace": [row["trace"]], "rows": [review._review_json_row(row, None)],
+                "failures": [], "duplicate_ids": []}
+
+    normal, held = [project(item["report"]) for item in _disputed_bundle()["cases"]]
+    return [{**held, "comparison": compare_reports(normal, held)},
+            {**normal, "comparison": compare_reports(held, normal)}]
+
+
+def _disputed_bundle():
+    """同一输入重复归档，第二份报告的转子显示值与判定副本不同。"""
+    from copy import deepcopy
+
+    original = _interval_reports()[1]
+    changed = deepcopy(original)
+    original["input_sequence"], changed["input_sequence"] = 1, 2
+    changed["temperature"]["rotor_point_C"] = 999
+    return build_query_bundle({"schema": "1.0", "reports": [original, changed]})
+
+
+def _interval_reports():
+    """从两份合成申报生成完整热审计记录。预期独立写在下方浏览器检验里。"""
+    from mdca import audit, parse_case_doc
+
+    rows = []
+    for label, bounds in (("partial", [0, 9]), ("fixed", [1, 1]), ("rotor", [1, 1]),
+                          ("zero-cu", [1, 1]), ("zero-cu-alpha", [1, 1])):
+        params = {k: {"value": v, "unit": unit, "palette": {}, "verified": True}
+                  for k, v, unit in (("Pcu", 3, "W"), ("Pfe", 2, "W"), ("Ta", 20, "C"),
+                                     ("Tref", 20, "C"), ("Rws", 1, "K/W"), ("Rsa", 2, "K/W"),
+                                     ("alpha", 0.004, "1/K"), ("Peddy", 1, "W"), ("Rrs", 3, "K/W"))}
+        if label == "rotor":
+            params["Ta"]["interval"] = [20, 32]
+        else:
+            params["Rws"]["interval"] = [1, 1] if label == "fixed" else [0.99, 1.01]
+        params["Peddy"]["interval"] = bounds
+        doc = {"schema": "1.0", "case_id": "SYN-" + label, "source_type": "human", "params": params,
+               "limits": {"Tw_max": 46, "temperature_type": "mean", "Tr_max": 150},
+               "reported": {"Tw": 35.56}, "calibration": {"source_type": "simulation_hifi", "delta_cal_K": 0}}
+        if label == "rotor":
+            doc["limits"].update(Tw_max=85, Tr_max=42)
+        if label.startswith("zero-cu"):
+            params["Pcu"]["value"] = 0
+            doc["reported"]["Tw"] = 26
+            if label == "zero-cu-alpha":
+                del params["Rws"]["interval"]
+                params["alpha"]["interval"] = [0, 0.004]
+        rows.append(audit(parse_case_doc(doc, "synthetic"), plugins=("thermal",), purpose="thermal"))
+    # 上界旧迭代值与精确定点分处限值两侧，用于检查显示来源。
+    params = {key: {"value": val, "unit": unit, "verified": True}
+              for key, val, unit in (("Pcu", 25, "W"), ("Pfe", 5, "W"), ("Rws", 1, "K/W"),
+                                     ("Rsa", 2, "K/W"), ("Ta", 20, "C"), ("Tref", 20, "C"), ("alpha", 0.004, "1/K"))}
+    params["Ta"]["interval"] = [20, 50]
+    doc = {"schema": "1.0", "case_id": "SYN-precision", "source_type": "human", "params": params,
+           "limits": {"Tw_max": 184.28570118948963, "temperature_type": "mean"}, "reported": {"Tw": 990 / 7},
+           "calibration": {"source_type": "simulation_hifi", "delta_cal_K": 0}}
+    rows.append(audit(parse_case_doc(doc, "synthetic"), plugins=("thermal",), purpose="thermal"))
+    return rows
 
 
 _COMMON = r"""
@@ -412,6 +571,56 @@ const idx=pair.data.entries.findIndex(e=>e.before?.case_id==='T04');
 const button=side=>'[data-al-pair="'+idx+'"][data-al-side="'+side+'"]';
 const left=button('before'),right=button('after');
 const entry=pair.data.entries[idx];
+// 用已回查的 T04 副本检查归档冲突的展示。清单声明与热插件凭据分别处理。
+{
+ const shadow=structuredClone(pair),record=shadow.data.entries[idx];
+ const seq=record.after.case_sequence,summary=shadow.after.cases[seq-1];
+ const heat='invalid_thermal_equilibrium',projection='audit_view_evidence_conflict';
+ check(sameQueryRecord([...alCopyChecks].sort(),__ARCHIVE_CHECKS__),'archive-paths');
+ summary.archive_warning=heat;
+ shadow.data.comparable=false;
+ record.engineering_comparability='archive_evidence_conflict';
+ record.archive_warnings=[{side:'after',code:heat,path:'/report'},
+  {side:'before',code:projection,path:'/checks/I1_thermal_kcl/nodes/Tw'}];
+ const probe=document.createElement('div'),original=al.current;
+ try{
+  al.current=alCheckRun(shadow.after);
+  al.diff=shadow;
+  probe.innerHTML=alCase(summary,seq-1);
+  check(probe.querySelector('[data-archive-warning]')?.textContent.includes('暂缓送审')&&
+   probe.querySelector('h4').textContent.includes('原记录 BLOCK'),'archive-loop-block');
+  probe.innerHTML=alChange(record,idx);
+  const note=probe.querySelector('[data-al-archive="bound"]');
+  check(note?.textContent.includes('原轮 · 归档摘要冲突')&&note.textContent.includes('本轮 · 热凭据冲突')&&
+   note.textContent.includes('/checks/I1_thermal_kcl/nodes/Tw')&&
+   probe.querySelectorAll('[data-al-side]').length===2,'archive-paired');
+  const missing=structuredClone(record);
+  Object.assign(missing,{before:[],after:[record.after],comparison:'unpaired',engineering_comparability:'context_unavailable',
+   changes:[],basis_changes:null,coverage_events:[]});
+  delete missing.archive_warnings;
+  probe.innerHTML=alChange(missing,idx);
+  check(probe.querySelector('[data-al-archive="single"]')?.textContent.includes('本轮 · 热凭据冲突')&&
+   probe.querySelector('.alhead small').textContent.includes('原记录 BLOCK')&&probe.querySelectorAll('[data-al-side]').length===1,
+   'archive-one-side');
+  record.archive_warnings[0].side='before';
+  probe.innerHTML=alChange(record,idx);
+  check(probe.querySelector('[data-al-archive="unbound"]')&&!probe.querySelector('[data-al-side]'),'archive-swap');
+  record.archive_warnings[0].side='after';
+  record.archive_warnings[1].path='/checks/untrusted';
+  probe.innerHTML=alChange(record,idx);
+  check(probe.querySelector('[data-al-archive="unbound"]')&&!probe.innerHTML.includes('untrusted'),'archive-path');
+  delete summary.archive_warning;
+  summary.archive_warnings=[{code:projection,path:'/report'}];
+  probe.innerHTML=alCase(summary,seq-1);
+  check(probe.textContent.includes('归档摘要冲突')&&!probe.querySelector('[data-archive-warning]'),'archive-summary');
+  summary.archive_warnings[0].path='/untrusted';
+  let refused=false;
+  try{alCheckRun(shadow.after)}catch{refused=true}
+  check(refused,'archive-invalid-summary');
+ }finally{
+  al.current=original;al.diff=pair;
+ }
+}
 // 前四条是录入依据，实际温度变化必须先可见。展开明细不重新读归档。
 {
  const panel=find('[data-al-changes="'+idx+'"]');
@@ -832,6 +1041,16 @@ const choose=(run,n)=>pcChoices().find(x=>x.r===run&&x.c.sequence===n);
 pcPick([choose(base,2),choose(now,3)]);
 await wait(()=>!pcState.waiting&&find('[data-pc-report="0"]'),'matrix');
 const matrix=pcState.result;
+{
+ const copy=structuredClone(matrix);
+ copy.cases[1].engineering_status='PASS';
+ copy.cases[1].risks=[{code:'invalid_thermal_equilibrium',path:'/report'}];
+ const cell=document.createElement('div');
+ cell.innerHTML=pcMatrix(copy);
+ const warning=cell.querySelector('tbody tr:first-child td:last-child');
+ check(warning?.textContent.includes('原记录 PASS')&&warning.textContent.includes('热凭据冲突')&&
+  !warning.querySelector('.alok'),'matrix-archived-warning');
+}
 click('[data-pc-report="0"]');
 await wait(reportReady,'matrix-open');
 check(selected(a,2,50)&&find('#alBack').textContent==='返回方案对比','matrix-source');
@@ -843,9 +1062,10 @@ await wait(()=>!pcState.waiting,'matrix-reject');
 window.fetch=fetchReal;
 check(view===8&&pcState.error&&pcState.notice.includes('不符')&&selectedOrigin(),'matrix-mismatch');
 function selectedOrigin(){return rvOrigins.get(item())?.run.ref.run_id===a.run_id}
-"""
+""".replace("__ARCHIVE_CHECKS__", json.dumps(sorted(CHECK_REQUIREMENTS.keys() | OPTIONAL_CHECK_REQUIREMENTS.keys())))
 _BATCH = r"""
 await wait(()=>find('#drBody'),'batch-ready');
+check(sameQueryRecord(reportScopes,__SCOPES__),'engineering-scopes');
 const item=()=>D.cases[caseIndex];
 const realFetch=window.fetch;
 let requests=0;
@@ -862,6 +1082,461 @@ click('#tabs [data-v="0"]');
   dt.items.add(new File([JSON.stringify(payload)],'audit.json'));
   el.files=dt.files;await el.onchange();
  };
+ // 同一案例名、输入哈希和原状态，归档冲突必须只出现在第二条。
+ {
+  const archived=__DISPUTED__,[a,b]=archived.cases;
+  const held=()=>find('#pane [data-archive-warning][role=alert]')?.dataset.archiveWarning==='invalid_thermal_equilibrium';
+  const state=()=>find('#pane .verdict');
+  const title=()=>state()?.innerText.includes('原记录 PASS')&&!state().innerText.includes('通过');
+  check(a.case_hash===b.case_hash&&a.case_id===b.case_id&&a.locate.status==='PASS','archive-identity');
+  {
+  // 从原始字节导入。相同字符串出现在不同对象时合法，同一对象内的别名要按解码后比较。
+  const openText=async body=>{
+   const el=find('#file'),dt=new DataTransfer();
+   dt.items.add(new File([body],'audit-synthetic.json'));
+   el.files=dt.files;await el.onchange();
+  };
+  const saved=JSON.stringify(a.locate);
+  const changed=(s,patch)=>'{'+patch+','+s.slice(1);
+  const unique=changed(saved, String.raw`"SYN1":{"a":1,"A":2,"aa":3,"a\\":4,"x":[{"a":8},{"a":10}],"s":"\"a\":5, { \"a\":6 }"},"SYN2":{"a":"\u00e9","e\u0301":1,"é":2}`);
+  await openText('\ufeff'+unique);
+  check(query?.mode==='locate'&&query.status==='PASS'&&query.SYN1.x[1].a===10&&query.SYN1['a\\']===4,'literal-keys');
+  const keptQuery=query,previousState=find('#pane .verdict'),prior=previousState.innerText;
+  const dupe='{"k":1,"\\u006b":2}';
+  const noLeak='SYN-HIDDEN-KEY';
+  const badKeys=[
+   changed(saved,'"status":"BLOCK"'),changed(saved,'"\\u0073tatus":"PASS"'),
+   changed(saved,'"note":[{"a":0},'+dupe+']'),
+   changed(saved,'"emoji":{"\\ud83d\\ude00":1,"😀":2}'),
+   changed(saved,'"object":{"__proto__":9,"__proto__":9}'),
+   changed(saved,'"object":{"'+noLeak+'":"A","'+noLeak+'":"B"}'),
+   changed(saved,'"object":{"":1,"" \r\n:\t2}'),
+   changed(JSON.stringify(b.explain.I1_thermal_kcl),'"status":"PASS"'),
+   changed(JSON.stringify(archived),'"cases":[]'),
+   changed(JSON.stringify(block),'"engineering_audit":{}'),
+   changed(JSON.stringify({reports:[block,pass]}),'"reports":[]'),
+   changed(saved,'"csv_numeric_plan":null,"row":'+dupe),
+   '{"generated_by":"review.py","schema":"1.0","rows":[],"rows":[]}'
+  ];
+  for(const [ix,body] of badKeys.entries()){
+   await openText(body);
+   const hint=find('#importNotice').textContent;
+   check(query===keptQuery&&find('#pane .verdict')===previousState&&previousState.innerText===prior&&hint.includes('重复键')&&
+    !hint.includes(noLeak)&&!find('#file').value,'ambiguous-report-'+ix);
+  }
+  const broken=new TextEncoder().encode(changed(saved,'"x":"!"'));
+  broken[broken.indexOf(33)]=255;
+  await openText(broken);
+  check(query===keptQuery&&find('#importNotice').textContent.includes('UTF-8'),'strict-report-encoding');
+  }
+  for(const q of [b.locate,b.explain.I1_thermal_kcl]){
+   await open(q);
+   check(held()&&title()&&query?.mode===q.mode,'archive-single-'+q.mode);
+  }
+  await open(archived);
+  check(bundle?.length===2&&!held()&&state()?.dataset.state==='PASS','archive-clean');
+  const color=getComputedStyle(state()).getPropertyValue('--tone');
+  change(find('#choose'),'1');
+  check(held()&&title()&&color!==getComputedStyle(state()).getPropertyValue('--tone')&&
+   find('[data-action="filter"][data-v="PASS"]').textContent.includes('待核 1'),'archive-dispute');
+  check(!find('#pane [data-thermal-scope]')&&find('#pane .thermalstrip')&&
+   find('#pane [data-disputed-report] pre').textContent.includes('"rotor_point_C": 999'),'archive-origin');
+  for(const tab of ['locate','explain','audit']){
+   click('[data-action=section][data-v="'+tab+'"]');
+   check(held()&&title()&&section===tab,'archive-'+tab);
+  }
+  change(find('#choose'),'0');
+  check(!held()&&find('#pane [data-thermal-scope]'),'archive-reset');
+  const kept=bundle,bad=structuredClone(archived);
+  delete bad.cases[1].explain.I1_thermal_kcl.archive_warning;
+  for(const location of ['audit','verdict_point','verdict_box']){
+   const refused=structuredClone(archived),r=refused.cases[1].report;
+   r[location]={...r[location],reasons:['equilibrium_evidence_invalid']};
+   await open(refused);
+   check(bundle===kept&&!held()&&find('#importNotice').textContent.includes('读取失败'),'archive-rejection-'+location);
+  }
+  for(const wrong of [bad,{...b.locate,archive_warning:null},{...b.report,archive_warning:b.locate.archive_warning}]){
+   await open(wrong);
+   check(bundle===kept&&!held()&&find('#importNotice').textContent.includes('读取失败'),'archive-refuse');
+  }
+ }
+ // 预审只有精简行。本轮没有记录警告时，不据此推断基准轮的问题已解除。
+ {
+  const [now,prior]=__THERMAL_REVIEWS__;
+  const hold=()=>find('#pane [data-archive-warning]')?.dataset.archiveWarning==='invalid_thermal_equilibrium';
+  const pair=()=>find('#pane [data-review-archive]');
+  await open(now);
+  check(hold()&&pair()?.dataset.reviewArchive==='after'&&!find('#pane [data-thermal-scope]')&&
+   !find('#pane [data-disputed-report]')&&find('#pane .thermalstrip'),'review-archive-current');
+  await open(prior);
+  check(!hold()&&pair()?.dataset.reviewArchive==='before'&&pair().textContent.includes('未记录')&&
+   find('#pane [data-thermal-scope]'),'review-archive-baseline');
+  for(const change of [
+   d=>{d.comparison.unidentified_failures.reference=1;d.comparison.partial=true},
+   d=>d.report_id=d.comparison.reference_report_id='R-'+'c'.repeat(32),
+   d=>{delete d.versions;delete d.comparison.current_version},
+   d=>d.comparison.changes.push({case_id:d.rows[0].case_id,after:'AUDIT_BLOCKED'}),
+  ]){
+   const stale=structuredClone(prior);
+   change(stale);
+   await open(stale);
+   check(!hold()&&pair()?.dataset.reviewArchive==='unbound'&&pair().textContent.includes('暂缓送审')&&
+    find('#pane .thermalstrip'),'review-archive-unbound');
+  }
+  const wrong=structuredClone(now);
+  wrong.comparison.archive_warnings[0].case_id='SYN-UNRELATED';
+  await open(wrong);
+  check(hold()&&pair()?.dataset.reviewArchive==='unbound','review-archive-not-linked');
+  const invalid=structuredClone(prior);
+  invalid.rows[0].archive_warning=null;
+  await open(invalid);
+  check(find('#importNotice').textContent.includes('读取失败')&&hold(),'review-archive-invalid');
+ }
+ // 混入 B 路报告仍须逐案展示。分级与工程结论分开，两个来源重复保存的异常只列一次。
+ {
+  const thermal=structuredClone(block),normal=structuredClone(pass);
+  thermal.audit.overall_status=thermal.engineering_audit.legacy_status='POINT_PASS';
+  thermal.consistency.issues=thermal.validation.issues;
+  thermal.validation={issues:[],blocked:false,block_count:0,review_count:0};
+  normal.audit.overall_status=normal.engineering_audit.legacy_status='BOX_PASS';
+  normal.input_sequence=2;
+  await open({reports:[thermal,normal]});
+  check(!find('#displayGaps')&&D.cases.length===2&&find('.verdict')?.dataset.state==='BLOCK'&&
+   find('#pane').textContent.includes('旧版 POINT_PASS')&&D.cases[0].issues.filter(x=>x.code==='I1_kcl_violation').length===1,'thermal-dual');
+  change(find('#choose'),'1');
+  check(find('.verdict')?.dataset.state==='PASS'&&find('#pane').textContent.includes('BOX_PASS'),'thermal-box');
+  const temp=__TEMPERATURE_SOURCES__;
+  await open(temp.rotor);
+  check([...document.querySelectorAll('#pane .finding')].some(t=>t.textContent.includes('转子')&&
+    t.querySelector('.readings')?.textContent.includes('45')&&t.querySelector('.readings')?.textContent.includes('44')),
+    'rotor-only-brief');
+  for(const [i,sample] of temp.cool.entries()){
+   await open(sample);
+   const area=find('.coolingNote');
+   check(area?.querySelector('[data-raw="params.Ts"]')&&!area.querySelector('[data-raw="params.Rsa"]')&&
+    area.textContent.includes('反推 Rsa'),'cooling-ts-source-'+i);
+   change(find('#rawFilter'),'no-result');
+   area.querySelector('[data-raw="params.Ts"]').click();
+   check(document.activeElement?.dataset.path==='params.Ts'&&!find('#rawFilter').value,'cooling-ts-link-'+i);
+  }
+  const tempAlerts=r=>r.findings??[...r.consistency.issues,...r.validation.issues];
+  for(const [i,sample]of temp.cool.entries()){
+   const old=structuredClone(sample);
+   for(const f of tempAlerts(old))if(f.code===coolingMismatch)f.params=['Rsa'];
+   await open(old);
+   let panel=i===1?[...document.querySelectorAll('.query article')].find(x=>x.querySelector('h2')?.textContent===coolingMismatch):find('.query');
+   if(!i){
+    const idx=reportIssues(old).findIndex(f=>f.code===coolingMismatch);
+    if(!find('#evidence-'+idx)?.textContent)click('[data-action="issue"][data-v="'+idx+'"]');
+    panel=find('#evidence-'+idx);
+   }
+   check(panel?.querySelector('[data-raw="params.Ts"]')&&!panel.querySelector('[data-raw="params.Rsa"]'),'cooling-ts-body-'+i);
+  }
+  for(const i of [0,2]){
+   const old=structuredClone(temp.info[i]),refCode='I2_boglietti_cooling_ref';
+   check(tempAlerts(old).some(f=>f.code===refCode),'cooling-info-present-'+i);
+   for(const f of tempAlerts(old))if(f.code===refCode)f.params=['Rsa'];
+   await open(old);
+   let panel=find('.query');
+   if(!i){
+    const idx=reportIssues(old).findIndex(f=>f.code===refCode);
+    if(!find('#evidence-'+idx)?.textContent)click('[data-action="issue"][data-v="'+idx+'"]');
+    panel=find('#evidence-'+idx);
+   }
+   check(panel?.querySelector('[data-raw="params.Ts"]')&&!panel.querySelector('[data-raw="params.Rsa"]'),'cooling-info-body-'+i);
+  }
+  const oldTs=structuredClone(temp.cool[1]);oldTs.inputs.params.Ts.value=32;
+  await open(oldTs);
+  check(!find('.coolingNote [data-raw="params.Ts"]')&&!find('.coolingNote [data-raw="params.Rsa"]'),'cooling-ts-stale');
+  check(!find('.query [data-raw="params.Ts"]')&&find('.query').textContent.includes('字段位置待核'),'cooling-ts-stale-body');
+  for(const [i,sample] of temp.residual.entries()){
+   await open(sample);
+   const series=find('[data-reference-points]');
+   check(series&&series.querySelectorAll('[data-raw]').length===6&&
+    ['30.002','40.00000000000001','44.001','计算值','基准值'].every(v=>series.textContent.includes(v)),
+    'thermal-series-'+i);
+   series.closest('details').open=true;
+   change(find('#rawFilter'),'not-a-field');
+   series.querySelector('[data-raw="operating_points[1].Tw_exp"]').click();
+   check(document.activeElement?.dataset.path==='operating_points[1].Tw_exp'&&!find('#rawFilter').value,'thermal-series-link-'+i);
+  }
+  for(const [i,edit] of [
+   c=>c.inputs.operating_points[1].Tw_exp=40,
+   c=>c.findings.find(f=>f.code==='I3_missed_violation_detected').detail.source_paths[0]='operating_points[1].Ta',
+   c=>c.findings.find(f=>f.code==='I3_systematic_underestimation').detail.worst_point.index=1
+  ].entries()){
+   const alt=structuredClone(temp.residual[1]);edit(alt);
+   await open(alt);
+   check(!find('[data-reference-points]')&&!find('[data-raw^="operating_points["]'),'thermal-series-unbound-'+i);
+  }
+  for(const [i,sample]of temp.residual.entries()){
+   for(const mode of ['missed','worst']){
+    const alt=structuredClone(sample);
+    for(const f of tempAlerts(alt)){
+     if(f.code!==(mode==='missed'?'I3_missed_violation_detected':'I3_systematic_underestimation'))continue;
+     const d=f.detail,point=d.rows[0];
+     if(mode==='missed'){d.missed_violations=[point];d.missed_violation_count=1}
+     else d.worst_point=point;
+     d.source_paths=point.source_paths;
+    }
+    await open(alt);
+    check(!find('[data-reference-points]')&&!find('[data-raw^="operating_points["]')&&
+     find('#pane').textContent.includes('与工况原值的对应关系待核'),'thermal-series-owner-'+mode+'-'+i);
+   }
+  }
+  const copper=__LOSS_REPORTS__;
+  for(const name of ['peak','locate','review','current','points']){
+   await open(copper[name]);
+   check(!find('#importNotice').textContent.includes('读取失败')&&find('.verdict')?.dataset.state==='BLOCK','loss-import-'+name);
+   if(name!=='points'){
+    const detail=find('#pane [data-copper-source]');
+    check(detail?.dataset.copperSource==='params.I_peak'&&detail.textContent.includes('正弦波')&&
+     detail.textContent.includes('1 A')&&!detail.textContent.includes('复算铜耗'),'loss-peak-'+name);
+    for(const el of [...document.querySelectorAll('#pane details')])el.open=true;
+    detail.querySelector('[data-raw]').click();
+    check(document.activeElement?.dataset.path==='params.I_peak','loss-current-link-'+name);
+   }
+   if(name!=='current'){
+    const group=find('#pane [data-point-loss]');
+    check(group&&['取 Ptot','5 W','Ptot 缺失','20 W','4 W','Peddy 空值按 0 W'].every(s=>group.textContent.includes(s))&&
+     !group.textContent.includes('[0].Pfe')&&!group.querySelector('[data-raw$=".Peddy"]'),'loss-origin-'+name);
+    group.closest('details').open=true;
+    change(find('#rawFilter'),'params.Pcu');
+    group.querySelector('[data-raw="operating_points[1].Pfe"]').click();
+    check(document.activeElement?.dataset.path==='operating_points[1].Pfe'&&!find('#rawFilter').value,'loss-point-link-'+name);
+   }
+  }
+  for(const name of ['peak','locate','review']){
+   const test=structuredClone(copper[name]);
+   const records=name==='locate'?test.findings.map(f=>f.detail):
+    (name==='review'?test.rows[0]:test).engineering_audit.checks.map(x=>x.evidence);
+   for(const r of records){
+    if(r?.current_input)r.comparison.reference=999;
+    if(r?.points?.[0]?.loss_basis)r.points[0].loss_basis.Rsa.denominator_exact_W='123';
+   }
+   await open(test);
+   const source=find('#pane [data-point-loss]'),amps=find('#pane [data-copper-source]');
+   check(!find('#importNotice').textContent.includes('读取失败')&&source&&amps&&
+    !source.textContent.includes('123')&&!amps.textContent.includes('999'),'loss-raw-'+name);
+  }
+  for(const name of ['locate','current','peak']){
+   const copy=structuredClone(copper[name]);
+   if(name==='peak'){
+    const row=copy.engineering_audit.checks.find(x=>x.check==='C2a_copper_loss_ohm');
+    row.status='SKIPPED';row.executed=false;row.evidence=null;
+   }else copy.findings.find(x=>x.code==='C2_copper_loss_mismatch').params=['Pcu','I_rms','R_phase'];
+   await open(copy);
+   check(find('#importNotice').textContent.includes('读取失败')||
+    (!find('#pane [data-copper-source]')&&!find('#pane [data-raw="params.I_peak"]')),'loss-status-'+name);
+  }
+  await open(copper.both);
+  check(find('[data-copper-source]')?.dataset.copperSource==='params.I_rms'&&
+   !find('#pane [data-point-loss]')&&!find('[data-copper-source]').textContent.includes('正弦波'),'loss-choose-rms');
+  for(const bad of [false,true]){
+   const r=structuredClone(copper.peak);
+   for(const x of r.engineering_audit.checks){
+    if(x.check==='C2a_copper_loss_ohm'){
+     if(bad)x.evidence.current_input.path='params.Pfe';
+     else delete x.evidence.current_input;
+    }
+    if(x.check==='I3_multipoint_consistency')for(const p of x.evidence.points){
+     if(bad)p.loss_basis.Rsa.inputs[0].path='operating_points[0].Pfe';
+     else delete p.loss_basis;
+    }
+   }
+   await open(r);
+   check(!find('#importNotice').textContent.includes('读取失败')&&!find('#pane [data-copper-source]')&&
+    !find('#pane [data-point-loss]')&&!find('#original tr[data-path^="operating_points"]'),'loss-no-source-'+bad);
+  }
+  const sample=__LIMIT_REPORTS__,limits=sample.reports;
+  for(const [i,path] of ['params.Tw','reported.Tw','_ai_reported.Tw'].entries()){
+   await open(limits[i]);
+   const badge=find('#pane [data-limit-basis="UNAVAILABLE"]'),buttons=badge?.querySelectorAll('[data-raw]');
+   check(!find('#importNotice').textContent.includes('读取失败')&&
+    find('.verdict')?.dataset.state===(i===2?'BLOCK':'INCOMPLETE')&&
+    ['绕组裕量不可用','暂缓送审','申报 Tw · '+(i===1?'平均温度':'热点温度'),'绕组限值 · '+(i===1?'热点温度':'平均温度'),
+     path+'.palette.temp_basis','limits.temperature_type'].every(s=>badge?.textContent.includes(s))&&
+    buttons?.length===2&&find('.thermalstrip')?.textContent.includes('复算'),'winding-limit-'+i);
+   check(find('[data-thermal-exact]')?.textContent.includes('定点复算')&&
+    !find('[data-thermal-exact]')?.textContent.includes('定点判定'),'winding-disabled-equilibrium');
+   for(const [j,field] of [path,'limits.temperature_type'].entries()){
+    buttons[j].click();
+    check(document.activeElement?.dataset.path===field,'winding-source-'+i+'-'+j);
+   }
+  }
+  for(const alter of [
+   (x,e)=>x.winding[0].path='reported.Tw.palette.temp_basis',x=>x.limit.temperature_type='hotspot',
+   x=>x.winding[0].temperature_type='mean',x=>x.reason='unverified',x=>x.winding=[],
+   (_,e)=>e.original_input.limits.temperature_type='hotspot',(_,e)=>e.status_reasons=[],
+   (_,e)=>delete e.thermal_limit_comparison,(_,e)=>e.status='PASS',(_,e)=>e.status='BLOCK',
+   (_,e)=>e.original_input.params.Tw.value=120,(_,e)=>delete e.original_input.params.Tw.value,
+   (_,e)=>e.original_input.params.Tw.unit='kW',(_,e,r)=>r.temperature.winding_precision.point.margin_K=130
+  ]){
+   const copy=structuredClone(limits[0]),record=copy.engineering_audit;
+   alter(record.thermal_limit_comparison,record,copy);await open(copy);
+   check(find('#importNotice').textContent.includes('读取失败'),'winding-reject');
+  }
+  const lower=structuredClone(limits[2]);
+  lower.engineering_audit.status='INCOMPLETE';await open(lower);
+  check(find('#importNotice').textContent.includes('读取失败'),'winding-block-priority');
+  await open(sample.review);
+  check(!find('#importNotice').textContent.includes('读取失败')&&find('#pane [data-limit-basis]'),'winding-review');
+  sample.review.rows[0].plugins=[];await open(sample.review);
+  check(find('#importNotice').textContent.includes('读取失败'),'winding-review-off');
+  await open(sample.bundle);
+  check(!find('#importNotice').textContent.includes('读取失败')&&D.cases.length===3,'winding-bundle');
+  for(const read of [entry=>entry.locate,entry=>entry.explain.I1_thermal_kcl]){
+   const changed=structuredClone(sample.bundle);
+   delete read(changed.cases[0]).status_reasons;
+   await open(changed);
+   check(find('#importNotice').textContent.includes('读取失败'),'winding-bundle-reason');
+   for(const [i,entry] of sample.bundle.cases.entries()){
+    const q=read(entry);await open(q);
+    check(!find('#importNotice').textContent.includes('读取失败')&&find('#pane [data-limit-basis]')&&
+     !find('#pane').textContent.includes('仍有未审项'),'winding-query');
+    const flip=structuredClone(q);flip.status=i===2?'INCOMPLETE':'BLOCK';await open(flip);
+    check(find('#importNotice').textContent.includes('读取失败'),'winding-query-state');
+   }
+   for(const alter of [x=>x.status_reasons.push(1),x=>x.inputs.params.Tw.palette.temp_basis='mean']){
+    const copy=structuredClone(read(sample.bundle.cases[0]));alter(copy);await open(copy);
+    check(find('#importNotice').textContent.includes('读取失败'),'winding-query-reject');
+   }
+  }
+  await open(limits[3]);
+  check(find('.verdict')?.dataset.state==='PASS'&&!find('#pane [data-limit-basis]'),'winding-clear');
+  const [partial,fixed,rotor,...noCopper]=__INTERVAL_REPORTS__,e=partial.engineering_audit;
+  await open(partial);
+  const scope=find('[data-thermal-scope="INCOMPLETE"]');
+  check(find('.verdict')?.dataset.state==='INCOMPLETE'&&scope&&
+   ['未审全','Peddy','[0, 9] W','固定值 1 W','Rws','转子仅点值','35.5932'].every(v=>scope.textContent.includes(v)),'partial-interval');
+  await open(rotor);
+  const missingRotor=find('[data-thermal-scope="INCOMPLETE"]');
+  check(missingRotor&&find('.verdict')?.dataset.state==='INCOMPLETE'&&
+   ['已展开 Tw','区间未审 Tr','35.373','绕组区间','48.008'].every(s=>missingRotor.textContent.includes(s))&&
+   !missingRotor.textContent.includes('绕组仅覆盖部分区间'),'rotor-uncovered');
+  const crossing=noCopper.pop();
+  await open(crossing);
+  const exact=find('[data-thermal-exact="v1"]'),detail=exact?.closest('details');
+  check(!find('#importNotice').textContent.includes('读取失败')&&detail&&
+   crossing.verdict_box.status==='MODEL_REVIEW'&&
+   ['定点判定区间上界','1290/7','184.2857142857','990/7'].every(x=>exact.textContent.includes(x))&&
+   detail.textContent.includes('校正后迭代区间')&&detail.textContent.includes('184.285688093')&&
+   !detail.textContent.includes('校正后比较值'),'equilibrium-near-limit');
+  detail.querySelector('summary').click();
+  check(detail.open&&exact.getClientRects().length,'equilibrium-evidence-visible');
+  for(const alter of [
+   (r,w)=>w.corrected_interval_exact_C.reverse(),(r,w)=>w.corrected_point_exact_C='20',
+   (r,w)=>w.corrected_interval_exact_C[1]='1290/0',(r,w)=>w.corrected_interval_exact_C[0]='990/7\n',
+   (r,w)=>w.corrected_interval_exact_C[1]='2580/14',(r,w)=>w.comparison_basis='custom',
+   (r,w)=>delete w.corrected_point_exact_C,(r,w)=>delete r.engineering_audit.thermal_equilibrium,
+   r=>r.engineering_audit.thermal_equilibrium.branches=['point'],
+   r=>r.verdict_box.winding_precision.equilibrium.limit_exact_C='185',
+   r=>delete r.temperature.winding_precision.interval.equilibrium,
+   r=>{for(const p of [r.verdict_box.winding_precision,r.temperature.winding_precision.interval])
+    p.equilibrium.margin_exact_K='0'},
+   r=>{for(const p of [r.verdict_box.winding_precision,r.temperature.winding_precision.interval])
+    p.equilibrium.uncorrected_exact_C[0]='0'},
+   (r,w)=>{const a='0'.repeat(4200);w.corrected_interval_exact_C[1]=a}
+  ]){
+   const broken=structuredClone(crossing);
+   alter(broken,broken.engineering_audit.thermal_interval_coverage.winding);await open(broken);
+   check(find('#importNotice').textContent.includes('读取失败'),'equilibrium-reject');
+  }
+  check(noCopper.length===2,'zero-fixtures');
+  for(const empty of noCopper){
+   await open(empty);
+   check(find('.verdict')?.dataset.state==='BLOCK'&&find('[data-thermal-scope="COVERED"]')?.textContent.includes('铜耗恒为零'),
+    'no-copper-loss');
+  }
+  await open(fixed);
+  check(find('.verdict')?.dataset.state==='PASS'&&find('[data-thermal-scope="COVERED"]')?.textContent.includes('两端等于标称值'),'fixed-axis');
+  for(const [original,tamper] of [
+   [rotor,c=>c.axes.Ta.uncovered_temperatures=[]],[rotor,c=>c.axes.Ta.covered_temperatures=['Tw','Tr']],
+   [rotor,c=>c.axes.Ta.status='EXPANDED'],[rotor,c=>c.node_coverage_version=true],
+   [partial,c=>c.uncovered_axes=[]],[partial,c=>c.axes.Rws.effective_interval=[1,2]],
+   [fixed,c=>c.axes.Peddy.effective_interval=[0,9]],[fixed,c=>c.axes.Peddy.fixed_value=400],
+   [fixed,c=>c.winding.compared_interval_C=[35.0625,52.19]],[fixed,c=>c.rotor.point_C=900],
+   [fixed,c=>{for(const k of ['raw_interval_C','compared_interval_C','corrected_interval_C'])c.winding[k]=[1,2]}],
+   [fixed,(_,r)=>r.plugins.active=[]],[fixed,c=>c.reason='thermal_interval_uncovered'],
+   [fixed,c=>c.winding.box_reason='g_interval_crosses_instability'],
+   [fixed,(_,r)=>r.engineering_audit.thermal_equilibrium.extra=true],
+   [fixed,(_,r)=>delete r.engineering_audit.thermal_equilibrium],
+   [fixed,(_,r)=>r.verdict_box.reasons=['equilibrium_evidence_invalid']],
+   [fixed,(_,r)=>r.verdict_point.reasons=['equilibrium_evidence_invalid']],
+   [fixed,(c,r)=>{
+     delete r.verdict_box.winding_precision.equilibrium;
+     delete r.temperature.winding_precision.interval.equilibrium;
+     c.winding.corrected_interval_exact_C=null;
+     r.engineering_audit.thermal_equilibrium.branches=['point'];
+   }],
+   [fixed,(c,r)=>{
+     delete r.verdict_point.winding_precision.equilibrium;
+     delete r.temperature.winding_precision.point.equilibrium;
+     c.winding.corrected_point_exact_C=null;
+     r.engineering_audit.thermal_equilibrium.branches=['interval'];
+   }],
+   [fixed,(c,r)=>{
+     delete r.box_coupling.equilibrium_check;
+     delete r.verdict_box.winding_precision.equilibrium;
+     const p=r.temperature.winding_precision.interval;
+     delete p.equilibrium;
+     p.uncorrected_C=p.corrected_C=c.winding.raw_interval_C=c.winding.compared_interval_C=[35,47];
+     c.winding.corrected_interval_exact_C=null;
+     r.temperature.winding_corrected_interval_C=c.winding.corrected_interval_C=[35,47];
+     r.engineering_audit.thermal_equilibrium.branches=['point'];
+   }],
+   [fixed,(c,r)=>{
+     delete r.verdict_point.rotor_equilibrium;
+     delete r.verdict_point.winding_precision.equilibrium;
+     delete r.temperature.winding_precision.point.equilibrium;
+     c.winding.corrected_point_exact_C=null;
+     r.temperature.winding_corrected_C=c.winding.corrected_point_C=47;
+     r.engineering_audit.thermal_equilibrium.branches=['interval'];
+   }],
+   [fixed,(_,r)=>r.audit.overall_status=r.engineering_audit.legacy_status='AUDIT_PASS']
+  ]){
+   const altered=structuredClone(original);tamper(altered.engineering_audit.thermal_interval_coverage,altered);
+   await open(altered);check(find('#importNotice').textContent.includes('读取失败'),'mismatched-interval');
+  }
+  const damaged=structuredClone(partial);
+  delete damaged.engineering_audit.thermal_interval_coverage;await open(damaged);
+  check(find('#importNotice').textContent.includes('读取失败'),'equilibrium-missing-coverage');
+  // 模拟精确回执出现前的旧报告。先保留当时实际的迭代区间，再模拟更早没有覆盖段的版本。
+  delete e.thermal_equilibrium;
+  const w=e.thermal_interval_coverage.winding;
+  for(const key of ['comparison_basis','corrected_point_exact_C','corrected_interval_exact_C'])delete w[key];
+  for(const rec of [partial.temperature.winding_precision.point,partial.temperature.winding_precision.interval,
+    partial.verdict_point.winding_precision,partial.verdict_box.winding_precision])delete rec.equilibrium;
+  delete partial.verdict_point.rotor_equilibrium;
+  delete partial.box_coupling.equilibrium_check;
+  await open(partial);
+  check(!find('#importNotice').textContent.includes('读取失败')&&!find('[data-thermal-exact]')&&
+    find('[data-thermal-scope]')?.textContent.includes('校正后比较值'),'legacy-iteration');
+  delete e.thermal_interval_coverage;
+  await open(partial);check(find('#pane').textContent.includes('热区间覆盖未记录'),'historical-interval');  const both=structuredClone(block);
+  both.consistency.issues=structuredClone(both.validation.issues);
+  await open(both);
+  check(D.cases.length===1&&D.cases[0].issues.filter(x=>x.code==='I1_kcl_violation').length===1,'thermal-once');
+  for(const update of [
+   x=>{x.engineering_audit.legacy_status='MODEL_FAIL'},
+   x=>{x.engineering_audit.checks=[]},
+   x=>{x.engineering_audit.purpose=null},
+   x=>{x.engineering_audit.evidence.unresolved={Tw:'pending'}},
+   x=>{x.engineering_audit.coverage.executed=[]},
+   x=>{x.engineering_audit.coverage.unreviewed.push('I1_thermal_kcl')},
+   x=>{x.engineering_audit.coverage.not_applicable.push('I2_implied_resistance')},
+   x=>{x.engineering_audit.required_configuration='other'},
+   ...['execution','evidence','input_status','legacy_status'].map(k=>x=>{x.engineering_audit[k]=null}),
+   x=>{x.engineering_audit.coverage.required_fully_executed=['X','Y']},
+   x=>{x.consistency.issues=thermal.consistency.issues}
+  ]){
+   const copy=structuredClone(normal);update(copy);await open(copy);
+   check(find('#importNotice').textContent.includes('读取失败')&&find('.verdict')?.dataset.state==='BLOCK','thermal-contradiction');
+  }
+  delete normal.engineering_audit;
+  await open(normal);
+  check(!find('section.verdict')&&find('#pane').textContent.includes('工程三态未记录')&&find('#pane').textContent.includes('BOX_PASS'),'thermal-history');
+ }
  // 两个工况都使用 Pfe。异常的单位、原值与链接只能来自报告明确定位的那一行。
  {
   const data=structuredClone(block),doc=data.engineering_audit.original_input,path='operating_points[1].Pfe';
@@ -1085,7 +1760,8 @@ click('#tabs [data-v="0"]');
   check(!find('#checks .csvGuide')&&find('#csvSource')?.textContent.includes('来源不一致'),'csv-basis-source');
   const other=structuredClone(example);other.engineering_audit.original_input.case_id='OTHER';
   await open(other);
-  check(!find('#checks .csvGuide')&&find('#csvSource')?.textContent.includes('第 7 行'),'csv-basis-id');
+  check(!find('#checks .csvGuide')&&find('#csvSource')?.textContent.includes('第 7 行')&&
+    find('#pane').textContent.includes('先核实归属'),'csv-basis-id');
   eng.original_input.params.Kt.palette={current_basis:'peak'};
   await open(example);
   check(fields().join()==='R_phase.winding_constraint','csv-basis-present');
@@ -1303,6 +1979,52 @@ click('#tabs [data-v="0"]');
    !find('#findingDelta [data-raw="params.Pcu"]')&&!find('#findingUnknown'),'move-present');
   change(find('#rawFilter'),'Pcu');click('#findingDelta [data-raw="params.Pfe"]');
   check(document.activeElement?.dataset.path==='params.Pfe'&&!find('#rawFilter').value,'move-focus');
+  // 参数区和申报区都出现相同温度时，只认补件清单明确绑定的参数位置。
+  for(const section of ['reported','_ai_reported']){
+   const twin=structuredClone(pair),r=twin.rows[0],v=twin.comparison.changes[0],e=r.engineering_audit;
+   r.source=e.source='SYN-twins.jsonl:1';r.plugins=[];
+   e.original_input.params.Tw={value:50,unit:'C',verified:false,conservatism:'optimistic'};
+   e.original_input[section]={Tw:{value:50,unit:'C'}};
+   r.finding_fields[reason]=[['Tw']];r.finding_parameter_paths={[reason]:['params.Tw']};
+   v.finding_field_changes[0].after=[['Tw']];
+   v.finding_parameter_path_changes=[{severity:'BLOCK',code:'V2_optimistic',before:['params.Pcu'],after:['params.Tw']}];
+   await open(twin);
+   check(find('#parameterSources')?.textContent.includes('基准轮 params.Pcu')&&find('#parameterSources [data-raw="params.Tw"]')&&
+    !find('#parameterSources [data-raw="'+section+'.Tw"]')&&!find('#parameterSources [data-raw="params.Pcu"]'),'parameter-target');
+   change(find('#rawFilter'),section+'.Tw');click('#parameterSources [data-raw]');
+   check(document.activeElement?.dataset.path==='params.Tw'&&!find('#rawFilter').value,'parameter-focus');
+   for(const edit of [t=>t.finding_parameter_paths[reason]=[section+'.Tw'],t=>t.finding_parameter_paths[reason].push('params.Tw'),
+    t=>t.plugins=['scaling'],t=>t.engineering_audit.original_input.params.Tw.verified=true,
+    t=>{t.block_codes.push('V1_unit');t.finding_unit_sources={count:1,positions:[section+'.Tw']};
+        t.engineering_audit.original_input[section].Tw.unit='K/W'},
+    t=>{t.block_codes.push('V1_unit');t.finding_unit_sources={count:0,positions:[]};t.finding_fields['BLOCK:V1_unit']=[['Tw']];
+        t.engineering_audit.original_input[section].Tw.unit='K/W';t.engineering_audit.checks[0].rejected_fields={Tw:['invalid_unit']}},
+    t=>{t.block_codes.push('V3_palette_mix');t.engineering_audit.original_input[section].Tw.value=51;
+        t.engineering_audit.checks[0].rejected_fields={Tw:['conflicting_declarations']}}]){
+    const bad=structuredClone(twin);edit(bad.rows[0]);await open(bad);
+    check(!find('#parameterSources')&&find('#parameterUnknown')&&!find('#findingDelta [data-raw]'),'parameter-pending');
+   }
+   delete r.finding_parameter_paths;delete v.finding_parameter_path_changes;
+   await open(twin);
+   check(!find('#parameterSources')&&!find('#findingDelta [data-raw]')&&find('#findingDelta'),'old-no-guess');
+  }
+  const oldChange=structuredClone(pair);
+  oldChange.rows[0].source=oldChange.rows[0].engineering_audit.source='changes.json';oldChange.rows[0].plugins=[];
+  for(const edit of [
+   t=>t.rows[0].source=t.rows[0].engineering_audit.source='old.CSV:2',
+   t=>t.rows[0].plugins=['scaling'],t=>t.rows[0].engineering_audit.source='other.json',
+   t=>t.rows[0].engineering_audit.original_input.operating_points=[{Pfe:1}],
+   t=>t.comparison.finding_parameter_paths_unknown=[id]
+  ]){
+   const legacy=structuredClone(oldChange);edit(legacy);await open(legacy);
+   check(find('#findingDelta')&&!find('#findingDelta [data-raw]'),'legacy-ambiguous');
+  }
+  const benchmark=structuredClone(oldChange),ben=benchmark.rows[0],benInput=ben.engineering_audit.original_input;
+  ben.block_codes=[];ben.review_codes=['V2_benchmark_exempt'];benInput.benchmark='SYN-01';benInput.params.Pfe.verified=false;
+  ben.engineering_audit.source='folder/changes.json';delete benchmark.comparison;
+  ben.finding_fields={'REVIEW:V2_benchmark_exempt':[['Pfe']]};ben.finding_parameter_paths={'REVIEW:V2_benchmark_exempt':['params.Pfe']};
+  await open(benchmark);
+  check(find('#parameterSources [data-raw="params.Pfe"]'),'benchmark-label');
   const extra=structuredClone(pair);
   extra.rows[0].review_codes=['D1_out_of_domain','V2_benchmark_exempt'];
   for(const key of extra.rows[0].review_codes){
@@ -1447,6 +2169,24 @@ click('#tabs [data-v="0"]');
   find('.coolingNote [data-raw="params.Rsa"]')&&!find('.coolingNote [data-raw="reported.Ts"]'),'cooling-declared');
  change(find('#rawFilter'),'no-result');click('.coolingNote [data-raw="meta.A_case"]');
  check(document.activeElement.dataset.path==='meta.A_case'&&!find('#rawFilter').value,'cooling-area');
+ const edgeCase=structuredClone(cooling),detail=edgeCase.findings[0].detail;
+ edgeCase.inputs.meta.A_case=0.03819709702062643;detail.multiplier_vs_natural_convection=2.2;detail.implied_h_eff_W_m2K=13.09;
+ detail.comparison.cooling={multiplier:2.2,range:{operator:'<=',lower:0.5,upper:2.2,lower_exact:'1/2',upper_exact:'11/5',within:false},
+  exact:{multiplier:'1000000000000000000/454545454545454517'}};
+ await open(edgeCase);
+ check(['原倍率高于上限','1000000000000000000/454545454545454517','11/5'].every(s=>find('[data-cooling-edge]')?.textContent.includes(s)),'upper-rounding');
+ for(const edit of [c=>c.exact.multiplier='3',c=>c.range.upper_exact='1/2',c=>c.multiplier=0.5]){
+  const mismatch=structuredClone(edgeCase);
+  edit(mismatch.findings[0].detail.comparison.cooling);
+  await open(mismatch);
+  check(!find('[data-cooling-edge]')&&find('.coolingNote')?.textContent.includes('不一致'),'unbound-cooling');
+ }
+ detail.comparison.cooling.exact.multiplier='11/5';
+ await open(edgeCase);
+ check(!find('[data-cooling-edge]')&&find('.coolingNote')?.textContent.includes('不一致'),'contradictory-fraction');
+ detail.multiplier_vs_natural_convection=0.5;detail.comparison.cooling.multiplier=0.499999999;detail.comparison.cooling.exact.multiplier='499999999/1000000000';
+ await open(edgeCase);
+ check(find('[data-cooling-edge]')?.textContent.includes('原倍率低于下限'),'lower-rounding');
  await open({...cooling,original_inputs_available:false});
  check(!find('.coolingNote [data-raw]'),'cooling-legacy');
  await open(one.locate);
@@ -1507,7 +2247,12 @@ click('#tabs [data-v="0"]');
  window.fetch=realFetch;
  check(requests===0,'batch-offline');
 }
-""".replace("__LEGACY__", json.dumps(build_query_bundle({
+""".replace("__TEMPERATURE_SOURCES__", json.dumps(_thermal_source_reports())).replace(
+            "__LOSS_REPORTS__", json.dumps(_loss_reports())).replace(
+    "__LIMIT_REPORTS__", json.dumps(_temperature_limit_reports())).replace(
+    "__THERMAL_REVIEWS__", json.dumps(_compact_thermal_reviews())).replace(
+    "__DISPUTED__", json.dumps(_disputed_bundle())).replace(
+    "__INTERVAL_REPORTS__", json.dumps(_interval_reports())).replace("__SCOPES__", json.dumps(PURPOSES)).replace("__LEGACY__", json.dumps(build_query_bundle({
     "schema": "1.0", "case_id": "LEG-A", "audit": {"overall_status": "AUDIT_PASS"},
 }))).replace("__SKIPPED__", json.dumps(build_query_bundle({
     "schema": "1.0", "case_id": "LEG-SKIP", "audit": {"overall_status": "AUDIT_PASS"},

@@ -144,6 +144,60 @@ def verify_tests(baseline, discovered, executed):
         raise InventoryError("\n".join(problems))
 
 
+# 旧公式链保留原有 6 组身份。以下路径在 unittest 中执行，不计入原 13 个场景。
+CROSS_CHAINS = {
+    "CopperToHeat": ("reference_and_hot_losses", "bad_phase_unit", "bad_copper_unit", "unreported_winding"),
+    "ShaftToEfficiency": ("energy_closure", "missing_loss", "output_as_denominator", "bad_power_unit"),
+    "ExportToComparison": ("match_core_to_export", "strict_torque", "approved_boundary", "beyond_or_changed_temperature"),
+}
+
+
+def verify_cross_chains(executed, skips):
+    """跨模块的合成计算无需专用硬件。漏跑、重复和跳过均不能当作通过。"""
+    skipped = {key for key, _ in skips}
+    needed = [f"test_cross_formula.{name}.test_{scenario}"
+              for name, cases in CROSS_CHAINS.items() for scenario in cases]
+    bad = [key for key in needed if executed.get(key) != 1 or key in skipped]
+    if bad or len(needed) != len(set(needed)):
+        raise InventoryError("跨模块公式链未逐项通过或清单重复 " + "、".join(bad))
+    return len(CROSS_CHAINS), len(needed)
+
+
+# 独立于原跨模块用例清单，防止新增验收同时从发现与执行中消失。
+CROSS_EXTENSION_IDS = (
+    "test_cross_formula_extension.CrossFormulaExtension."
+    "test_peak_copper_reference_does_not_replace_reported_heat_loss",
+    "test_cross_formula_extension.CrossFormulaExtension."
+    "test_system_total_loss_does_not_replace_per_point_denominators",
+    "test_cross_formula_extension.CrossFormulaExtension."
+    "test_rotor_point_coverage_and_winding_limit_basis_survive_reload",
+)
+FORMULA_CONTRACT_IDS = (
+    "test_formula_contract.FormulaContractTests.test_execution_producers_have_registered_rows",
+    "test_formula_contract.FormulaContractTests.test_required_checks_match_execution_rows",
+    "test_formula_contract.FormulaContractTests.test_findings_stay_with_producing_checks",
+    "test_formula_contract.FormulaContractTests.test_native_em_checks_match_core_contract",
+)
+
+
+def verify_formula_extensions(discovered, executed, skips):
+    """验收两组新增测试的独立发现、执行和通过记录。"""
+    required = CROSS_EXTENSION_IDS + FORMULA_CONTRACT_IDS
+    if len(required) != len(set(required)):
+        raise InventoryError("扩展公式链或结构契约清单存在重复 ID")
+    skipped = {test_id for test_id, _ in skips}
+    problems = []
+    for test_id in required:
+        found = discovered.get(test_id, 0)
+        ran = executed.get(test_id, 0)
+        if found != 1 or ran != 1 or test_id in skipped:
+            skip_note = "，有跳过记录" if test_id in skipped else ""
+            problems.append(f"{test_id}（发现 {found} 次，执行 {ran} 次{skip_note}）")
+    if problems:
+        raise InventoryError("扩展公式链或结构契约未逐项通过 " + "、".join(problems))
+    return len(CROSS_EXTENSION_IDS), len(FORMULA_CONTRACT_IDS)
+
+
 def verify_formula(log):
     """以输出顺序还原原场景编号，并要求每个场景完整对照。"""
     lines = [line for line in log.splitlines() if line.strip()]
@@ -210,10 +264,14 @@ def main():
         for test_id, reason in sorted(skips):
             print(f"unittest 跳过 {test_id}，平台 {sys.platform}，原因 {reason}")
         verify_tests(baseline, discovered, executed)
+        paths, cases = verify_cross_chains(executed, skips)
+        extensions, contracts = verify_formula_extensions(discovered, executed, skips)
+        print(f"跨模块公式链验收通过，{paths} 组 {cases} 个场景，已计入单测")
         print(f"unittest 验收通过，发现 {sum(discovered.values())} 项，运行记录 {sum(executed.values())} 项（含跳过），"
               f"跳过记录 {len(skips)} 条，覆盖 P4.76 基准 {len(baseline)} 项")
         groups, scenarios = verify_formula(args.formula_log.read_text(encoding="utf-8-sig"))
         print(f"公式链验收通过，{groups} 组 {scenarios} 个场景，差异 0 项，执行错误 0 项")
+        print(f"扩展公式链 {extensions} 项，结构契约 {contracts} 项，已计入单测")
     except InventoryError as exc:
         print(str(exc), file=sys.stderr)
         return 1

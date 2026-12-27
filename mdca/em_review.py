@@ -9,8 +9,9 @@ import re
 import sys
 
 from .audit_draft import _NUMERIC, _number
-from .inverter import audit_electromagnetic_chain
-from .motorcad_native import NativeCSVHashMismatch, preview_native_csv_bytes
+from .inverter import (C2A_COPPER_LOSS_RELATIVE_THRESHOLD, C3A_MECHANICAL_POWER_RELATIVE_THRESHOLD,
+                       C3B_EFFICIENCY_DIFFERENCE_THRESHOLD_PP, _NativeEMInputs, audit_electromagnetic_chain)
+from .motorcad_native import NativeCSVHashMismatch, _result_table_restart_line, preview_native_csv_bytes
 
 
 MAX_RESULT_BYTES = 2 * 1024 * 1024
@@ -28,16 +29,19 @@ _FIELDS = {
 }
 _NATIVE_LABELS = {(spec[0], spec[1]): key for key, spec in _FIELDS.items()}
 _SAFE_UNITS = {spec[2] for spec in _FIELDS.values()}
+# 每个判据的首个输入是内核 comparison.reported 必须回显的申报字段。
 _CHECKS = (
-    ("C2a", "C2a_copper_loss_ohm", ("Pcu", "I_rms", "R_phase")),
-    ("C3a", "C3a_mech_power", ("P_out", "T_out", "n_rpm")),
-    ("C3b", "C3b_efficiency_closure", ("eta", "P_out", "P_loss")),
+    ("C2a", "C2a_copper_loss_ohm", ("Pcu", "I_rms", "R_phase"), C2A_COPPER_LOSS_RELATIVE_THRESHOLD),
+    ("C3a", "C3a_mech_power", ("P_out", "T_out", "n_rpm"), C3A_MECHANICAL_POWER_RELATIVE_THRESHOLD),
+    ("C3b", "C3b_efficiency_closure", ("eta", "P_out", "P_loss"), C3B_EFFICIENCY_DIFFERENCE_THRESHOLD_PP),
 )
-_FINDINGS = {
-    "C2a": {"C2_copper_loss_mismatch": "BLOCK"},
-    "C3a": {"C3_mech_power_mismatch": "BLOCK"},
-    "C3b": {"C3_efficiency_denom_bug": "REVIEW", "C3_efficiency_mismatch": "BLOCK"},
+_BLOCK_FINDINGS = {
+    "C2a": "C2_copper_loss_mismatch",
+    "C3a": "C3_mech_power_mismatch",
+    "C3b": "C3_efficiency_mismatch",
 }
+_INVALID_ENGINE_RESULT = "invalid_em_engine_result"
+_AMBIGUOUS_RESTART = "ambiguous_result_table_restart"
 _ORIGIN_FIELDS = {"result_origin": 32, "recalculation_run_id": 128, "recalculation_evidence_ref": 512}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _OPTIONAL = {*_ORIGIN_FIELDS, "same_solution", "basis_confirmed"}
@@ -85,6 +89,7 @@ def _validate(raw, expected_sha256, declarations, same_solution, basis_confirmed
 
 
 def _field_rows(native):
+    restart_line = _result_table_restart_line(native, "EMagnetic")
     matches = defaultdict(list)
     for row in native:
         if row["kind"] != "data":
@@ -103,6 +108,8 @@ def _field_rows(native):
         elif len(rows) > 1:
             reasons.append("duplicate_field")
         for line, raw_value, raw_unit in rows:
+            if restart_line is not None and line >= restart_line:
+                reasons.append(_AMBIGUOUS_RESTART)
             number = _number(raw_value)
             if raw_unit != unit:
                 reasons.append("invalid_unit")
@@ -117,8 +124,49 @@ def _field_rows(native):
                        "unit": unit, "target_unit": target_unit, "records": records,
                        "reasons": sorted(set(reasons))}
         if state == "VALID":
-            values[key] = {"value": float(number), "unit": target_unit}
+            values[key] = {"value": number, "unit": target_unit}
     return fields, values
+
+
+def _exact_flag(detail, key, metric, threshold, *, within=False):
+    # 浮点展示值恰好等于阈值时，两侧可能舍入到同一个值。
+    flag = detail.get(key)
+    if (type(flag) is not bool or metric < threshold and flag is not within
+            or metric > threshold and flag is within):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    return flag
+
+
+def _checked_findings(check, detail, findings, declared, expected_threshold):
+    """核对内核回显、比较量与实际发现是否符合当前判据契约。"""
+    metric = detail.get("difference" if check == "C3b" else "relative_error")
+    reported, reference, threshold = detail.get("reported"), detail.get("reference"), detail.get("threshold")
+    nonnegative = (reference, metric)
+    numbers = (reported, threshold)
+    if check == "C3b":
+        nonnegative += (detail.get("alternate_difference"),)
+        numbers += (detail.get("alternate"),)
+    if (detail.get("operator") != ">" or any(type(value) not in (int, float) for value in numbers + nonnegative)
+            or reported != declared or threshold != expected_threshold or any(value < 0 for value in nonnegative)):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    # 错分母算出的效率可以为负，但正确效率、绝对主偏差和错分母效率上界均为 100。
+    if check == "C3b" and (reference > 100 or metric > 100 or detail["alternate"] > 100):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+
+    exceeds = _exact_flag(detail, "exceeds_threshold", metric, threshold)
+
+    alternate_within = check == "C3b" and _exact_flag(
+        detail, "alternate_within_threshold", detail["alternate_difference"], threshold, within=True)
+    if len(findings) != int(exceeds):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    if not exceeds:
+        return []
+    expected = ("C3_efficiency_denom_bug", "REVIEW") if alternate_within else (_BLOCK_FINDINGS[check], "BLOCK")
+    finding, = findings
+    code, severity = getattr(finding, "code", None), getattr(finding, "severity", None)
+    if (code, severity) != expected:
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    return [{"code": code, "severity": severity}]
 
 
 def _comparison(check, detail, values):
@@ -133,9 +181,8 @@ def _comparison(check, detail, values):
     residual = reported - reference
     metric = detail["relative_error" if relative else "difference"]
     threshold = detail["threshold"]
-    if (detail["operator"] != ">"
-            or not isfinite(residual)
-            or any(type(value) in (int, float) and not isfinite(value) for value in detail.values())):
+    if not isfinite(residual) or any(type(value) in (int, float) and not isfinite(value)
+                                     for value in detail.values()):
         return None
     return {"reported": reported, "reference": reference, "residual": residual,
             "unit": "W" if relative else "%", "residual_unit": "W" if relative else "percentage_point",
@@ -145,30 +192,51 @@ def _comparison(check, detail, values):
                        "display_factor": 100 if relative else 1, "operator": detail["operator"]}}
 
 
-def _check(check, engine_id, required, fields, values, gate):
+def _check(check, engine_id, required, threshold, fields, values, gate):
     reasons = gate + [reason for key in required for reason in fields[key]["reasons"]]
     result = {"id": check, "status": "SKIPPED", "fields": list(required), "reasons": sorted(set(reasons)),
               "findings": [], "comparison": None}
     if reasons:
         return result
-    if check == "C3b" and not isfinite(values["P_out"]["value"] + values["P_loss"]["value"]):
+    if check == "C3b" and not isfinite(float(values["P_out"]["value"]) + float(values["P_loss"]["value"])):
         result["reasons"] = ["numeric_comparison_unavailable"]
         return result
     try:
-        report, findings = audit_electromagnetic_chain({key: values[key] for key in required})
-        if engine_id not in report["checks_run"]:
-            result["reasons"] = ["precondition_unmet"]
-            return result
-        comparison = _comparison(check, report["details"][engine_id]["comparison"], values)
+        response = audit_electromagnetic_chain(_NativeEMInputs((key, values[key]) for key in required))
+    except EMReviewError:
+        raise
     except (ArithmeticError, ValueError):
+        result["reasons"] = ["numeric_comparison_unavailable"]
+        return result
+
+    if not isinstance(response, (list, tuple)) or len(response) != 2:
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    report, findings = response
+    if not isinstance(report, dict):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    checks_run, details = report.get("checks_run"), report.get("details")
+    expected_checks = [] if check == "C3b" and values["P_out"]["value"] == 0 else [engine_id]
+    if (checks_run != expected_checks or not isinstance(details, dict) or details.keys() != set(expected_checks)
+            or not isinstance(findings, (list, tuple)) or not checks_run and findings):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    if not checks_run:
+        result["reasons"] = ["precondition_unmet"]
+        return result
+
+    engine_detail = details[engine_id]
+    detail = engine_detail.get("comparison") if isinstance(engine_detail, dict) else None
+    if not isinstance(detail, dict):
+        raise EMReviewError(HTTPStatus.INTERNAL_SERVER_ERROR, _INVALID_ENGINE_RESULT)
+    declared = float(values[required[0]]["value"])
+    public_findings = _checked_findings(check, detail, findings, declared, threshold)
+    try:
+        comparison = _comparison(check, detail, values)
+    except OverflowError:
         comparison = None
     if comparison is None:
         result["reasons"] = ["numeric_comparison_unavailable"]
         return result
-    result.update(status="EXECUTED", comparison=comparison, findings=[
-        {"code": finding.code, "severity": _FINDINGS[check][finding.code]}
-        for finding in findings if finding.code in _FINDINGS[check]
-    ])
+    result.update(status="EXECUTED", comparison=comparison, findings=public_findings)
     return result
 
 
@@ -195,7 +263,8 @@ def review_em_csv_bytes(raw, *, expected_sha256, result_origin="unknown", same_s
     if not basis_confirmed:
         gate.append("basis_confirmation_required")
     fields, values = _field_rows(native["rows"])
-    checks = [_check(check, engine, required, fields, values, gate) for check, engine, required in _CHECKS]
+    checks = [_check(check, engine, required, threshold, fields, values, gate)
+              for check, engine, required, threshold in _CHECKS]
     return {"sha256": native["sha256"], "origin": origin, "ready": not gate,
             "fields": list(fields.values()), "checks": checks}
 

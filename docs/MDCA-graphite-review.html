@@ -116,7 +116,7 @@ pre{white-space:pre-wrap;background:#eef2f6;padding:12px}
 @media(max-width:760px){#open{margin-left:0}.tools{gap:6px}.tabs{flex-wrap:wrap!important}.intro{flex-wrap:wrap}}
 
 section.verdict{display:grid;grid-template-columns:2fr repeat(4,1fr);background:white;border:1px solid var(--line);border-left:5px solid var(--tone);--tone:var(--accent);padding:17px 0;margin:12px 0 0;align-items:center;border-radius:6px}
-section.verdict[data-state=BLOCK]{--tone:var(--red)}section.verdict[data-state=PASS]{--tone:var(--pass)}section.verdict[data-state=INCOMPLETE]{--tone:var(--orange)}
+section.verdict[data-state=BLOCK]{--tone:var(--red)}section.verdict[data-state=PASS]{--tone:var(--pass)}section.verdict[data-archive-hold][data-state=PASS]{--tone:var(--orange)}section.verdict[data-state=INCOMPLETE]{--tone:var(--orange)}
 section.verdict>div{padding:0 20px;min-width:0;overflow-wrap:anywhere}section.verdict>div+div{border-left:1px solid var(--line)}section.verdict strong{display:block;font:650 21px/1.45 system-ui;font-variant-numeric:tabular-nums}section.verdict>div:first-child strong{color:var(--tone);font-size:18px}section.verdict small,.jump{font-size:13px;color:var(--mute)}
 .jump{display:flex;gap:20px;flex-wrap:wrap;margin:10px 0 15px}.jump a{color:var(--accent)}.jump a:last-child{margin-left:auto}
 .auditlist{padding:18px 22px;overflow-wrap:anywhere;margin-top:14px;scroll-margin-top:12px}.auditlist h2{margin:0 0 12px;font-size:17px}.trace{border-top:1px solid var(--line);padding:9px 0}.trace summary{color:var(--accent);cursor:pointer;font-weight:600}.auditrow{display:grid;grid-template-columns:32% minmax(0,1fr);padding:11px 0;gap:12px;border-top:1px solid var(--line)}.auditrow p{margin:5px 0}.rawgrid{overflow:auto}.rawgrid table{width:100%;text-align:left;border-collapse:collapse}.rawgrid td,.rawgrid th{padding:9px 12px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.rawgrid th,.lead{background:#f4f7fc}.rawgrid td:nth-child(2){font-weight:600}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}.lead{padding:15px;border:1px solid var(--line);border-radius:6px}.query pre,.trace pre{max-height:330px;overflow:auto;overflow-wrap:anywhere}.tools{flex-wrap:wrap}.tools select{max-width:100%}.tools #open{background:#244782;color:white}.tools #open:hover{background:#183465}
@@ -205,7 +205,8 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 #unitSources{border-left:3px solid var(--accent);background:#f1f6fc;padding:9px 12px;margin:6px 0;overflow-wrap:anywhere}
 #unitSources p,#pointDelta p,#findingDelta p{margin:5px 0}
 .finding .unit-place{display:block;margin-top:3px;overflow-wrap:anywhere;color:var(--mute)}
-.thermalstrip .rawpath{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.thermalstrip .rawpath,[data-limit-basis] .rawpath{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+[data-limit-basis] div{margin-top:5px}
 .thermalstrip .thermalSources{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;max-width:100%}
 @media(max-width:760px){.thermalstrip .thermalSources{grid-column:1/-1}}
 .watch{font-size:14px;color:var(--mute);margin:8px 0}.basis{font-size:14px;color:var(--mute);line-height:1.75}
@@ -1390,41 +1391,58 @@ dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-rad
        "g_true": 0.1,
        "comparison": {
         "gain": 0.1,
+        "gain_exact": "1/10",
         "Tw_reported_C": 50.0,
         "Tw_limit_K": 0.5,
         "Tw_window_K": 0.35,
         "Tw_model_C": 53.333333333333336,
-        "Tw_residual_K": -3.3333333333333357,
+        "Tw_residual_K": -3.3333333333333335,
+        "Tw_exact": {
+         "reported_C": "50",
+         "model_C": "160/3",
+         "residual_K": "-10/3",
+         "limit_K": "1/2"
+        },
         "Tw_exceeded": true,
         "Tw_windows": [
          {
           "fingerprint": "kcl_missing_pcu_in_rsa",
-          "low_C": 29.854081632653063,
-          "high_C": 30.554081632653066,
+          "low_C": 29.85408163265306,
+          "high_C": 30.554081632653062,
+          "low_exact_C": "29257/980",
+          "high_exact_C": "29943/980",
           "matched": false
          },
          {
           "fingerprint": "kcl_missing_peddy",
           "low_C": 49.65,
           "high_C": 50.35,
+          "low_exact_C": "993/20",
+          "high_exact_C": "1007/20",
           "matched": true
          },
          {
           "fingerprint": "kcl_pfe_through_rws",
           "low_C": 54.37222222222222,
           "high_C": 55.07222222222222,
+          "low_exact_C": "9787/180",
+          "high_exact_C": "9913/180",
           "matched": false
          },
          {
           "fingerprint": "unconverged_1step",
           "low_C": 52.65,
           "high_C": 53.35,
+          "low_exact_C": "1053/20",
+          "high_exact_C": "1067/20",
           "matched": false
          },
          {
           "fingerprint": "unconverged_cold",
           "low_C": 49.65,
           "high_C": 50.35,
+          "low_exact_C": "993/20",
+          "high_exact_C": "1007/20",
           "matched": true
          }
         ]
@@ -1577,41 +1595,58 @@ dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-rad
       "g_true": 0.1,
       "comparison": {
        "gain": 0.1,
+       "gain_exact": "1/10",
        "Tw_reported_C": 50.0,
        "Tw_limit_K": 0.5,
        "Tw_window_K": 0.35,
        "Tw_model_C": 53.333333333333336,
-       "Tw_residual_K": -3.3333333333333357,
+       "Tw_residual_K": -3.3333333333333335,
+       "Tw_exact": {
+        "reported_C": "50",
+        "model_C": "160/3",
+        "residual_K": "-10/3",
+        "limit_K": "1/2"
+       },
        "Tw_exceeded": true,
        "Tw_windows": [
         {
          "fingerprint": "kcl_missing_pcu_in_rsa",
-         "low_C": 29.854081632653063,
-         "high_C": 30.554081632653066,
+         "low_C": 29.85408163265306,
+         "high_C": 30.554081632653062,
+         "low_exact_C": "29257/980",
+         "high_exact_C": "29943/980",
          "matched": false
         },
         {
          "fingerprint": "kcl_missing_peddy",
          "low_C": 49.65,
          "high_C": 50.35,
+         "low_exact_C": "993/20",
+         "high_exact_C": "1007/20",
          "matched": true
         },
         {
          "fingerprint": "kcl_pfe_through_rws",
          "low_C": 54.37222222222222,
          "high_C": 55.07222222222222,
+         "low_exact_C": "9787/180",
+         "high_exact_C": "9913/180",
          "matched": false
         },
         {
          "fingerprint": "unconverged_1step",
          "low_C": 52.65,
          "high_C": 53.35,
+         "low_exact_C": "1053/20",
+         "high_exact_C": "1067/20",
          "matched": false
         },
         {
          "fingerprint": "unconverged_cold",
          "low_C": 49.65,
          "high_C": 50.35,
+         "low_exact_C": "993/20",
+         "high_exact_C": "1007/20",
          "matched": true
         }
        ]
@@ -1675,41 +1710,58 @@ dialog.wpaste{color:#193451;border:1px solid #c1cede;background:white;border-rad
        "g_true": 0.1,
        "comparison": {
         "gain": 0.1,
+        "gain_exact": "1/10",
         "Tw_reported_C": 50.0,
         "Tw_limit_K": 0.5,
         "Tw_window_K": 0.35,
         "Tw_model_C": 53.333333333333336,
-        "Tw_residual_K": -3.3333333333333357,
+        "Tw_residual_K": -3.3333333333333335,
+        "Tw_exact": {
+         "reported_C": "50",
+         "model_C": "160/3",
+         "residual_K": "-10/3",
+         "limit_K": "1/2"
+        },
         "Tw_exceeded": true,
         "Tw_windows": [
          {
           "fingerprint": "kcl_missing_pcu_in_rsa",
-          "low_C": 29.854081632653063,
-          "high_C": 30.554081632653066,
+          "low_C": 29.85408163265306,
+          "high_C": 30.554081632653062,
+          "low_exact_C": "29257/980",
+          "high_exact_C": "29943/980",
           "matched": false
          },
          {
           "fingerprint": "kcl_missing_peddy",
           "low_C": 49.65,
           "high_C": 50.35,
+          "low_exact_C": "993/20",
+          "high_exact_C": "1007/20",
           "matched": true
          },
          {
           "fingerprint": "kcl_pfe_through_rws",
           "low_C": 54.37222222222222,
           "high_C": 55.07222222222222,
+          "low_exact_C": "9787/180",
+          "high_exact_C": "9913/180",
           "matched": false
          },
          {
           "fingerprint": "unconverged_1step",
           "low_C": 52.65,
           "high_C": 53.35,
+          "low_exact_C": "1053/20",
+          "high_exact_C": "1067/20",
           "matched": false
          },
          {
           "fingerprint": "unconverged_cold",
           "low_C": 49.65,
           "high_C": 50.35,
+          "low_exact_C": "993/20",
+          "high_exact_C": "1007/20",
           "matched": true
          }
         ]
@@ -4633,10 +4685,444 @@ class ReportFormatError extends Error{}
 function reportReason(e){
  return e instanceof ReportFormatError?e.message:'请核对报告结构和判据记录。';
 }
+// audit.json、review.json 和查询包共用同一份历史状态表。历史分级不决定工程状态。
+const legacyResults=new Set(['AUDIT_PASS','AUDIT_REVIEW','AUDIT_BLOCKED','POINT_PASS','BOX_PASS',
+ 'MODEL_REVIEW','MODEL_FAIL','SOLVER_UNKNOWN','COUPLING_FAILED']);
+// 与 mdca.audit_result.PURPOSES 核对。页面只验证报告所声明的用途和执行清单。
+const reportScopes={"thermal":["thermal-2",["I1_thermal_kcl","I2_implied_resistance"]]};
+// 热插件的区间执行范围独立于 I1/I2 的点值核验。历史记录没有这段时不推断。
+// 只核对报告中的现成分数、分支与镜像，不在浏览器求解热模型。
+// Python round(x, 3) 在恰好半格时取偶。能用二进制精确表示的中点都形如奇数 / 16。
+  function thermalShown(x){
+   const n=Math.abs(x)*16;
+   if(!Number.isSafeInteger(n)||n%2===0)return Number(x.toFixed(3));
+   const floor=BigInt(n)*125n/2n;
+   return Math.sign(x)*Number((floor+floor%2n)+'e-3');
+}
+function thermalFraction(text){
+ if(typeof text!=='string'||text.length>4096||!/^(?:0|-?[1-9][0-9]*(?:\/[1-9][0-9]*)?)$/.test(text)||text.trim()!==text)return null;
+ const [raw,den]=text.split('/'),n=BigInt(raw),d=den?BigInt(den):1n;
+ if(den&&d===1n)return null;
+ let a=n<0n?-n:n,b=d;
+ while(b)[a,b]=[b,a%b];
+ return a===1n?{n,d}:null;
+}
+function thermalDecimal(v){
+ if(!Number.isFinite(v))return null;
+ const [s,e='0']=String(v).split('e'),p=Number(e)-(s.split('.')[1]?.length??0);
+ return {n:BigInt(s.replace('.',''))*10n**BigInt(Math.max(p,0)),d:10n**BigInt(Math.max(-p,0))};
+}
+function thermalExactText(s){
+ const f=thermalFraction(s);
+ if(!f)return '—';
+ if(f.d===1n)return esc(s);
+ const value=ratioNumber(f.n<0n?-f.n:f.n,f.d);
+ const approx=Number.isFinite(value)&&value!==0?'约 '+esc(f.n<0n?-value:value)+' · ':'';
+ return approx+'<span style="overflow-wrap:anywhere">'+esc(s)+'</span>';
+}
+function checkThermalFractions(e,report,ok){
+ const w=e.thermal_interval_coverage?.winding,mark=e.thermal_equilibrium;
+ const branches=[['point','verdict_point'],['interval','verdict_box']];
+ const boxProof=isRecord(report?.box_coupling)&&Object.hasOwn(report.box_coupling,'equilibrium_check');
+ const rotorProof=isRecord(report?.verdict_point)&&Object.hasOwn(report.verdict_point,'rotor_equilibrium');
+ const rejected=['verdict_point','verdict_box','audit'].some(k=>report?.[k]?.reasons?.includes?.('equilibrium_evidence_invalid'));
+ if(rejected)ok(e.status!=='PASS');
+ const present=boxProof||rotorProof||branches.some(([key,v])=>[report?.temperature?.winding_precision?.[key],report?.[v]?.winding_precision]
+     .some(x=>isRecord(x)&&Object.hasOwn(x,'equilibrium')));
+ const keys=['comparison_basis','corrected_point_exact_C','corrected_interval_exact_C'];
+ if(!present&&!Object.hasOwn(e,'thermal_equilibrium')&&!keys.some(k=>isRecord(w)&&Object.hasOwn(w,k)))return;
+ ok(isRecord(w)&&keys.every(k=>Object.hasOwn(w,k))&&w.comparison_basis==='thermal_equilibrium_v1'&&
+    ['INTERVAL','PARTIAL_INTERVAL','POINT_ONLY'].includes(w.status)&&isRecord(mark)&&mark.version===1);
+ const point=w.corrected_point_exact_C,range=w.corrected_interval_exact_C;
+ const names=[...(point!==null?['point']:[]),...(range!==null?['interval']:[])];
+ ok(names.length>0&&sameQueryRecord(mark,{version:1,branches:names})&&
+    (!boxProof||range!==null)&&(!rotorProof||point!==null)&&
+    (range===null||(Array.isArray(range)&&range.length===2&&w.status!=='POINT_ONLY')));
+ const raw=e.original_input?.limits?.Tw_max;
+ const cap=isRecord(raw)?raw.value:(raw??155);
+ const limit=thermalDecimal(cap);
+ ok(limit&&limit.n>0n);
+ if(e.status==='PASS'){
+  // 混合精度仅核实有对应依据的一支。另一支保留迭代校正上界或原三位点值。
+  if(range===null&&w.compared_interval_C!=null)ok(Array.isArray(w.compared_interval_C)&&w.compared_interval_C[1]<=cap);
+  if(point===null)ok(w.corrected_point_C<=thermalShown(cap));
+ }
+ const delta=thermalDecimal(e.original_input?.calibration?.delta_cal_K??0);
+ ok(delta&&delta.n>=0n);
+ for(const [key,v]of branches){
+  const box=key==='interval',x=box?range:point;
+  const record=report?.temperature?.winding_precision?.[key],copy=report?.[v]?.winding_precision;
+  if(x===null){
+   ok([record,copy].every(r=>!isRecord(r)||!Object.hasOwn(r,'equilibrium')));
+   continue;
+  }
+  const fractions=(box?x:[x]).map(thermalFraction),hi=fractions.at(-1);
+  ok(fractions.every(Boolean)&&(!box||fractions[0].n*hi.d<=hi.n*fractions[0].d));
+  if(e.status==='PASS')ok(hi.n*limit.d<=limit.n*hi.d);
+  // 拒收原因、必需声明及工程快照仍须自洽。仅停用已声明冲突的插件数值副本。
+  if(!report||disputedReports.has(e))continue;
+  const eq=record?.equilibrium;
+  ok(isRecord(eq)&&eq.version===1&&sameQueryRecord(record,copy)&&sameQueryRecord(eq.corrected_exact_C,x));
+  const saved=thermalFraction(eq.limit_exact_C);
+  ok(saved&&saved.n*limit.d===limit.n*saved.d&&record.limit_C===cap&&
+     record.delta_cal_K===(e.original_input?.calibration?.delta_cal_K??0));
+  const initial=box?eq.uncorrected_exact_C:[eq.uncorrected_exact_C];
+  ok(Array.isArray(initial)&&initial.length===fractions.length);
+  fractions.forEach(({n,d},i)=>{
+   const prior=thermalFraction(initial[i]);
+   ok(prior&&n*prior.d*delta.d===d*(prior.n*delta.d+delta.n*prior.d));
+  });
+  if(e.thermal_limit_comparison){
+   ok(eq.margin_exact_K===null&&record.margin_K===null);
+  }else{
+   const m=thermalFraction(eq.margin_exact_K);
+   ok(m&&m.n*limit.d*hi.d===m.d*(limit.n*hi.d-hi.n*limit.d));
+   const numeric=ratioNumber(m.n<0n?-m.n:m.n,m.d);
+   ok(record.margin_K===(Number.isFinite(numeric)&&(numeric!==0||m.n===0n)?(m.n<0n?-numeric:numeric):null));
+  }
+ }
+}
+// 同一个输入可有多份快照。仅按已核对的聚合条目关联，不能按案例名或哈希共用警告。
+const disputedReports=new WeakMap();
+const thermalArchiveCode='invalid_thermal_equilibrium';
+function queryDispute(q){
+ if(!isRecord(q)||!Object.hasOwn(q,'archive_warning'))return false;
+ if(q.archive_warning!==thermalArchiveCode)
+  throw new ReportFormatError('无法识别查询中的归档警告，请核对导出版本。');
+ return true;
+}
+function archiveAlert(){
+ return '<aside class="caution" role="alert" data-archive-warning="'+thermalArchiveCode+'">'+
+  '<b>热凭据冲突 · 暂缓送审</b>　热模型记录不一致或缺少依据。请核对原报告中的温度、限值与判定记录。'+
+  '本页保留原状态和独立判据，暂停引用插件温度与裕量。</aside>';
+}
+function archiveSource(c){
+ const r=disputedReports.get(c.engineering_audit??c);
+ return r?'<div data-disputed-report>'+reportRecord('回查原报告（含争议值）',r)+'</div>':'';
+}
+function intervalScope(e,report){
+ // 冲突包中的插件副本只供展开回查。仍校验工程记录、原值、区间来源、覆盖与执行状态。
+ if(!Object.hasOwn(e,'thermal_interval_coverage')){
+  checkThermalFractions(e,report,ok);
+  return null;
+ }
+ const c=e.thermal_interval_coverage;
+ function ok(b){if(!b)throw new ReportFormatError('热区间覆盖与原始记录或工程状态不一致。')}
+ const bounds=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]<=r[1];
+ ok(isRecord(c)&&isRecord(c.axes)&&isRecord(c.winding)&&isRecord(c.rotor)&&
+    ['NOT_ENABLED','NOT_EVALUATED','POINT_ONLY','COVERED','INCOMPLETE'].includes(c.status));
+ checkThermalFractions(e,report,ok);
+ const rows=Object.entries(c.axes),nodes=Object.hasOwn(c,'node_coverage_version');
+ if(nodes)ok(c.node_coverage_version===1);
+ const expanded=a=>a?.status==='EXPANDED'||a?.status==='PARTIAL';
+ const enabled=c.status!=='NOT_ENABLED',assessed=enabled&&c.status!=='NOT_EVALUATED';
+ const fixed=c.fixed_values,input=e.original_input??{},params=input.params??{};
+ ok(isRecord(fixed));
+ if(report)ok(strings(report.plugins?.active)&&enabled===report.plugins.active.includes('thermal'));
+ if(!enabled)ok(!rows.length&&!Object.keys(fixed).length&&c.reason==='thermal_disabled'&&
+   c.winding.status==='NOT_EVALUATED'&&c.rotor.status==='NOT_EVALUATED'&&
+   !report?.temperature?.winding_precision&&(e.status!=='PASS'||e.legacy_status==='AUDIT_PASS'));
+ if(assessed){
+  const three=c.rotor.status==='POINT_ONLY';
+  const axes=['Rws','Rsa','Pcu','Pfe','Ta','alpha'];
+  const required=[...axes,'Peddy','Tref',...(three?['Rrs']:[])].filter(k=>!expanded(c.axes[k]));
+  ok(Object.keys(fixed).length===required.length&&required.every(k=>Number.isFinite(fixed[k]))&&three===(fixed.Peddy>0));
+  const scaled=k=>['Rws','Rsa','Rrs'].includes(k)&&isRecord(input.scaling)&&Object.keys(input.scaling).length>0;
+  for(const k of required){
+   if(report?.params?.[k])ok(fixed[k]===report.params[k].value);
+   if(params[k]&&(!scaled(k)||c.axes[k]?.source==='declared'))ok(fixed[k]===params[k].value);
+  }
+  for(const source of [params,report?.params??{}])for(const [k,p]of Object.entries(source))
+   if(alBasisNames.has(k)&&p?.interval!=null)ok(Object.hasOwn(c.axes,k));
+  const alwaysZero=k=>fixed[k]===0&&(!Object.hasOwn(c.axes,k)||sameQueryRecord(c.axes[k]?.effective_interval,[0,0]));
+  const noCopper=alwaysZero('Pcu'),noFeedback=noCopper||alwaysZero('alpha');
+  for(const [k,a] of rows){
+   ok(isRecord(a)&&Object.hasOwn(a,'fixed_value')&&a.fixed_value===(fixed[k]??null));
+   const orig=params[k]?.interval??null,eff=a.effective_interval;
+   ok((orig===null||bounds(orig))&&sameQueryRecord(orig,a.declared_interval));
+   if(a.source==='scaling'){
+    ok(scaled(k));
+    if(report)ok(report.plugins.active.includes('scaling')&&sameQueryRecord(eff,report.scaling?.intervals?.[k]??null));
+   }else ok(a.source==='declared'&&orig!==null&&sameQueryRecord(eff,orig));
+   if(report)ok(sameQueryRecord(eff,report.params?.[k]?.interval??null));
+   // 同一输入可在绕组中完成区间检查，而转子只算了标称点。
+   const tw=axes.includes(k)||k==='Peddy'||(k==='Tref'&&!noFeedback);
+   const roles=nodes&&noCopper&&['Rws','alpha'].includes(k)?[]:
+    tw?(three&&(k==='Peddy'||nodes&&(k!=='Rws'||!noFeedback))?['Tw','Tr']:['Tw']):
+    k==='Rrs'&&three?['Tr']:[];
+   ok(sameQueryRecord(a.temperatures,roles));
+   if(eff===null)ok(a.source==='scaling'&&orig!==null&&a.status==='SUPERSEDED'&&a.reason==='scaling_replaced_interval');
+   else if(!roles.length)ok(bounds(eff)&&a.status==='NOT_APPLICABLE'&&
+    a.reason===(nodes&&['Rws','alpha'].includes(k)?'no_copper_loss':
+     k==='Rrs'?'rotor_not_used':k==='Tref'?'no_temperature_feedback':'outside_temperature_model'));
+   else{
+    ok(bounds(eff));
+    if(expanded(a))ok(axes.includes(k)&&a.reason===(a.status==='PARTIAL'?'rotor_point_only':'winding_box_axis')&&
+     !(eff[0]===eff[1]&&eff[0]===(a.source==='scaling'?report?.params?.[k]?.value:params[k]?.value)));
+    else if(eff[0]===fixed[k]&&eff[1]===fixed[k])ok(a.status==='POINT'&&a.reason==='same_as_nominal');
+    else ok(a.status==='UNCOVERED'&&a.reason!=='same_as_nominal');
+   }
+  }
+ }
+ for(const [,a] of rows){
+  ok(isRecord(a)&&['EXPANDED','PARTIAL','UNCOVERED','POINT','NOT_APPLICABLE','SUPERSEDED','REJECTED','NOT_EVALUATED'].includes(a.status));
+  if(!nodes){
+   ok(a.status!=='PARTIAL'&&!Object.hasOwn(a,'covered_temperatures')&&!Object.hasOwn(a,'uncovered_temperatures'));
+   continue;
+  }
+  if(expanded(a))ok(sameQueryRecord(a.temperatures,a.status==='PARTIAL'?['Tw','Tr']:['Tw']));
+  const missing=a.status==='PARTIAL'?['Tr']:a.status==='UNCOVERED'?a.temperatures:[];
+  ok(sameQueryRecord(a.covered_temperatures,expanded(a)?['Tw']:[])&&sameQueryRecord(a.uncovered_temperatures,missing));
+ }
+ for(const [state,keys] of [['EXPANDED',c.expanded_axes],['UNCOVERED',c.uncovered_axes]]){
+  const actual=rows.filter(([,r])=>r.status===state||r.status==='PARTIAL').map(([k])=>k);
+  ok(strings(keys)&&new Set(keys).size===keys.length&&keys.length===actual.length&&actual.every(k=>keys.includes(k)));
+ }
+ const partial=c.status==='INCOMPLETE',w=c.winding;
+ const box=w.status==='INTERVAL'||w.status==='PARTIAL_INTERVAL';
+ ok(['NOT_EVALUATED','POINT_ONLY','INTERVAL','PARTIAL_INTERVAL'].includes(w.status));
+ ok(['POINT_ONLY','NOT_APPLICABLE','NOT_EVALUATED'].includes(c.rotor.status));
+ ok(partial===(c.uncovered_axes.length>0)&&(!partial||e.status!=='PASS')&&
+    (c.status!=='NOT_EVALUATED'||e.status!=='PASS'));
+ ok((w.status==='PARTIAL_INTERVAL')===(box&&c.uncovered_axes.some(k=>(nodes?c.axes[k].uncovered_temperatures:c.axes[k].temperatures)?.includes('Tw'))));
+ ok((!c.expanded_axes.length||box)&&(!box||['COVERED','INCOMPLETE'].includes(c.status)));
+ if(c.status==='COVERED')ok(w.status==='INTERVAL');
+ if(assessed&&c.status==='POINT_ONLY')ok(!box&&w.status==='POINT_ONLY'&&c.expanded_axes.length===0);
+ if(c.status==='NOT_EVALUATED')ok(!box&&!c.expanded_axes.length&&!c.uncovered_axes.length&&w.status==='NOT_EVALUATED');
+ if(box){
+  ok(bounds(w.corrected_interval_C)&&bounds(w.raw_interval_C)&&bounds(w.compared_interval_C)&&w.box_status==='CONVERGED');
+  const shown=thermalShown;
+  ok(w.compared_interval_C.every((x,i)=>shown(x)===w.corrected_interval_C[i]));
+ }else ok(w.corrected_interval_C==null&&w.compared_interval_C==null);
+ if(e.status==='PASS'){
+  if(!enabled)ok(sameQueryRecord(w,{status:'NOT_EVALUATED'})&&sameQueryRecord(c.rotor,{status:'NOT_EVALUATED'}));
+  else{
+   const usesBox=['Rws','Rsa','Pcu','Pfe','Ta','alpha'].some(k=>(nodes?['POINT','EXPANDED','NOT_APPLICABLE']:['POINT','EXPANDED']).includes(c.axes[k]?.status));
+   ok(assessed&&c.reason===null&&w.box_reason===null&&usesBox===box&&
+     (box?['POINT_PASS','BOX_PASS'].includes(e.legacy_status):e.legacy_status==='POINT_PASS'&&w.box_status===null&&
+       w.raw_interval_C===null&&w.corrected_interval_C===null&&w.compared_interval_C===null));
+  }
+ }
+ if(assessed){
+  ok(Number.isFinite(w.corrected_point_C)&&w.status!=='NOT_EVALUATED'&&
+    (c.rotor.status==='POINT_ONLY'?Number.isFinite(c.rotor.point_C):c.rotor.status==='NOT_APPLICABLE'&&c.rotor.point_C===null));
+  if(box){
+   const delta=input.calibration?.delta_cal_K??0;
+   ok(Number.isFinite(delta)&&w.raw_interval_C.every((x,i)=>x+delta===w.compared_interval_C[i]));
+  }
+  // 预审摘要仅有工程记录。完整报告另有点值、区间和比较原值，逐项核对，不重跑热模型。
+  if(report&&!disputedReports.has(e)){
+   const t=report.temperature,p=t?.winding_precision?.interval;
+   ok(t?.winding_corrected_C===w.corrected_point_C&&(t.rotor_point_C??null)===c.rotor.point_C&&
+      sameQueryRecord(t.winding_corrected_interval_C??null,w.corrected_interval_C)&&
+      sameQueryRecord(p?.uncorrected_C??null,w.raw_interval_C)&&sameQueryRecord(p?.corrected_C??null,w.compared_interval_C));
+  }
+ }
+ return c;
+}
+function intervalNotice(e){
+ const c=intervalScope(e);
+ if(!c)return '<div class="scopeLine">热区间覆盖未记录</div>';
+ if(c.status==='NOT_ENABLED')return '';
+ const reasons={
+  blocked_by_validation:'输入校验拦截',calibration_rejected:'校准输入被拒收',plugin_rejected_input:'热模型输入不足',
+  point_solver_no_solution:'点值求解未得到有效结果',box_solver_no_bounds:'区间求解未得到有效上下界',
+  peddy_crosses_zero_branch:'跨越两节点与三节点分支',fixed_at_nominal:'固定在标称值',
+  fixed_at_different_point:'申报端点与固定值不同',rotor_point_only:'转子仅核对点值',
+  same_as_nominal:'两端等于标称值',winding_box_axis:'已展开',input_rejected:'输入被拒收',
+  no_copper_loss:'铜耗恒为零，不影响温度',no_temperature_feedback:'没有铜耗温度反馈',rotor_not_used:'二节点未采用',outside_temperature_model:'不在温度复算范围',
+  scaling_replaced_interval:'已由缩放结果替代',invalid_interval:'无有效区间'
+ };
+ const reason=r=>Object.hasOwn(reasons,r)?reasons[r]:'请核对计算记录';
+ const units={Rws:'K/W',Rsa:'K/W',Rrs:'K/W',Pcu:'W',Pfe:'W',Peddy:'W',Tref:'°C',Ta:'°C',alpha:'1/K'};
+ const w=c.winding,detail=c.status==='INCOMPLETE',num=x=>Number.isFinite(x)?esc(x):'—';
+ const span=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)?'['+num(r[0])+', '+num(r[1])+']':'—';
+ if(c.status==='NOT_EVALUATED')return '<div class="scopeLine">热区间未评估 · '+reason(c.reason)+'</div>';
+ const lines=[];
+ if(!c.node_coverage_version)lines.push('历史报告未记录分节点区间覆盖');
+ if(w.status==='POINT_ONLY')lines.push('绕组仅点值 '+num(w.corrected_point_C)+' °C');
+ else if(w.corrected_interval_C)lines.push((w.status==='PARTIAL_INTERVAL'?'绕组仅覆盖部分区间 ':'绕组区间 ')+span(w.corrected_interval_C)+' °C');
+ if(c.rotor.status==='POINT_ONLY')lines.push('转子仅点值 '+num(c.rotor.point_C)+' °C');
+ const axis=k=>{
+  const row=c.axes[k],u=units[k];
+  const source=row.source==='scaling'?'申报 '+span(row.declared_interval)+' → 缩放后 ':'';
+  const fixed=Number.isFinite(row.fixed_value)?' · 固定值 '+num(row.fixed_value)+' '+u:'';
+  const covered=row.covered_temperatures?.length?' · 已展开 '+row.covered_temperatures.map(esc).join('、'):'';
+  const pending=row.uncovered_temperatures?.length?' · 区间未审 '+row.uncovered_temperatures.map(esc).join('、'):'';
+  return '<div>'+code(k)+' '+source+span(row.effective_interval)+' '+u+fixed+covered+pending+' · '+reason(row.reason)+'</div>';
+ };
+ const gap=c.uncovered_axes.filter(k=>Object.hasOwn(units,k));
+ const others=Object.keys(c.axes).filter(k=>!gap.includes(k)&&Object.hasOwn(units,k));
+ const eq=w.comparison_basis==='thermal_equilibrium_v1',fixed=eq&&w.corrected_interval_exact_C;
+ const disabled=!!e.thermal_limit_comparison;
+ const title=fixed?'校正后迭代区间':disabled?'校正后计算值（绕组限值口径待核）':'校正后比较值';
+ const bounds=w.compared_interval_C?'<div>'+title+' '+span(w.compared_interval_C)+' °C</div>':'';
+ const tag=disabled?'定点复算':'定点判定';
+ if(eq)lines.push('温度按迭代值展示，展开核对定点依据');
+ const exact=eq?'<div data-thermal-exact="v1">'+
+  (w.corrected_point_exact_C!==null?'<div>'+tag+'点值 '+thermalExactText(w.corrected_point_exact_C)+' °C</div>':'')+
+  (fixed?'<div>'+tag+'区间下界 '+thermalExactText(fixed[0])+' °C</div><div>'+tag+'区间上界 '+thermalExactText(fixed[1])+' °C</div>':'')+
+  (disabled?'<div>绕组限值口径待核，已停用裕量。</div>':'')+'</div>':'';
+ return '<aside class="'+(detail?'caution':'scopeLine')+'" data-thermal-scope="'+c.status+'">'+
+  (detail?'<b>热区间未审全</b>'+gap.map(axis).join(''):'')+
+  '<div>'+lines.join(' · ')+'</div>'+
+  (bounds||exact||others.length?'<details><summary>查看热区间依据</summary>'+exact+bounds+others.map(axis).join('')+'</details>':'')+'</aside>';
+}
+// 只核对内核给出的口径冲突证据。旧档没有该记录时沿用原状态。
+const windingTypeReason='winding_temperature_type_mismatch';
+const windingTypeNames={mean:'平均温度',hotspot:'热点温度'};
+// 对象必须标单位。历史标量和十进制字符串只在允许它们的申报区使用。
+function thermalReading(record,section,uncertainty=false){
+ const param=section==='params',tagged=isRecord(record);
+ if(param&&!tagged)return null;
+ if(tagged){
+  if(typeof record.unit!=='string'||!Object.hasOwn(record,'value'))return null;
+  const unit=record.unit.replaceAll(' ','').trim();
+  if(uncertainty?unit!=='K':!['C','c','°C','°c','℃'].includes(unit))return null;
+ }
+ const number=tagged?record.value:record;
+ if(typeof number==='string'&&!param&&rawDecimal(number.trim()))return Number(number);
+ return Number.isFinite(number)?number:null;
+}
+const sameIds=(a,b)=>strings(a)&&strings(b)&&a.length===b.length&&new Set(a).size===a.length&&
+  new Set(b).size===b.length&&a.every(x=>x&&b.includes(x));
+const mentionsLimit=xs=>xs===windingTypeReason||(Array.isArray(xs)&&xs.includes(windingTypeReason));
+// 只验证已记录的异类申报。原值以本次采用的来源为准，同值的其他来源不提供标签。
+function archivedTw(raw){
+ if(typeof raw?.value!=='string')return raw;
+ // 仅读取 reported 与 _ai_reported 的 Python 数字写法。保留原串，不改录入框的格式或单位约束。
+ // Unicode 十进制数字按 0 到 9 连续排列，连续几组时取末位。
+ const token=raw.value.replaceAll('\u0085',' ').trim().replace(/\p{Nd}/gu,d=>{
+  if(d<='9')return d;
+  const n=d.codePointAt(0);
+  let base=n;
+  while(/\p{Nd}/u.test(String.fromCodePoint(base-1)))base--;
+  return String((n-base)%10);
+ });
+ if(/(?:^|\D)_|_(?!\d)/.test(token))return null;
+ const decimal=token.replaceAll('_','');
+ if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(decimal))return null;
+ return {...raw,value:Number(decimal)};
+}
+function windingDeclaration(input,declarations,params,row){
+ const source=['reported','_ai_reported','params'].find(s=>isRecord(input?.[s])&&Object.hasOwn(input[s],'Tw')&&input[s].Tw!=null);
+ if(!source)return null;
+ const raw=input[source].Tw,path=source+'.Tw';
+ const value=thermalReading(source==='params'?raw:archivedTw(raw),source);
+ const basis=raw?.palette?.temp_basis,limit=input.limits?.temperature_type;
+ if(value===null||basis===limit||![basis,limit].every(t=>typeof t==='string'&&Object.hasOwn(windingTypeNames,t)))return null;
+ const node=row?.check==='I1_thermal_kcl'?row.nodes?.Tw:null;
+ if(node?.status==='EXECUTED'&&(!strings(node.source_paths)||!node.source_paths.includes(path)||
+    row.evidence?.comparison?.Tw_reported_C!==value||node.evidence?.Tw_reported_C!==value))return null;
+ if(source==='params'){
+  if(params&&(thermalReading(params.Tw,source)!==value||params.Tw.palette?.temp_basis!==basis))return null;
+ }else{
+  const saved=declarations?.Tw;
+  if(!Array.isArray(saved)||!saved.some(d=>d?.path===path&&sameQueryRecord(d.record,raw)))return null;
+ }
+ return {path:path+'.palette.temp_basis',basis,limit};
+}
+function checkLimitRecord(e,id,report,plugins){
+ const marked=mentionsLimit(e.status_reasons),unresolved=e.evidence?.unresolved,pending=mentionsLimit(unresolved);
+ function ok(value){if(!value)throw new ReportFormatError('绕组限值口径与原始申报或工程状态不一致。')}
+ if(!Object.hasOwn(e,'thermal_limit_comparison')){
+  ok(!marked&&!pending);return;
+ }
+ const x=e.thermal_limit_comparison,c=e.thermal_interval_coverage,input=e.original_input;
+ ok(isRecord(x)&&x.status==='UNAVAILABLE'&&x.reason===windingTypeReason&&marked&&pending&&
+    strings(plugins)&&plugins.includes('thermal')&&strings(unresolved)&&strings(e.anomalies)&&
+    !e.anomalies.includes(windingTypeReason)&&e.evidence.complete===false&&input?.case_id===id&&
+    ['POINT_ONLY','COVERED','INCOMPLETE'].includes(c?.status)&&Number.isFinite(c.winding?.corrected_point_C));
+ // 现行冲突记录要和同一份报告的异常及未解决清单相符，已有拦截优先。
+ if(e.anomalies.length)ok(e.status==='BLOCK'&&sameIds(e.status_reasons,[...e.anomalies,windingTypeReason]));
+ else ok(e.status==='INCOMPLETE'&&sameIds(e.status_reasons,unresolved)&&!e.checks.some(k=>k?.anomaly)&&
+         !['MODEL_FAIL','COUPLING_FAILED'].includes(e.legacy_status));
+ const row=e.checks.find(k=>k?.check==='I1_thermal_kcl');
+ const raw=windingDeclaration(input,e.declarations,report?.params,row);
+ ok(row&&raw&&x.limit?.path==='limits.temperature_type'&&x.limit.temperature_type===raw.limit&&
+    Array.isArray(x.winding)&&x.winding.length===1&&x.winding[0]?.path===raw.path&&x.winding[0].temperature_type===raw.basis);
+ if(report){
+  const p=report.temperature?.winding_precision;
+  ok(report.limits?.temperature_type===raw.limit&&[p?.point,p?.interval,report.verdict_point?.winding_precision,
+     report.verdict_box?.winding_precision].every(rec=>rec?.margin_K==null));
+ }
+}
+function limitNotice(e){
+ const x=e.thermal_limit_comparison;
+ if(!x)return '';
+ const tw=x.winding[0],limit=x.limit;
+ const button=(target,caption)=>'<button type="button" class="rawpath" data-raw="'+esc(target)+
+  '" title="查看本案原值与证据">'+esc(caption)+' ↓</button>';
+ return '<aside class="caution" data-limit-basis="UNAVAILABLE"><b>绕组温度口径不一致</b>'+
+  '<div>申报 Tw · '+windingTypeNames[tw.temperature_type]+' '+button(tw.path.split('.palette.')[0],tw.path)+'</div>'+
+  '<div>绕组限值 · '+windingTypeNames[limit.temperature_type]+' '+button(limit.path,limit.path)+'</div>'+
+  '<div>绕组裕量不可用，暂缓送审。请补充同工况下的绕组'+windingTypeNames[limit.temperature_type]+'及测点依据。</div></aside>';
+}
+function queryLimitNotice(q){
+ if(!mentionsLimit(q.status_reasons))return '';
+ const checks=q.mode==='explain'?[q.check,...(q.other_checks||[])]:[];
+ const row=checks.find(k=>k?.check==='I1_thermal_kcl');
+ // 独立查询没有完整的异常清单。只核对已记录的拦截与原因，不从温度推导工程状态。
+ const reasons=q.status_reasons;
+ const hasBlock=['MODEL_FAIL','COUPLING_FAILED'].includes(q.legacy_status)||checks.some(k=>k?.anomaly===true)||
+  q.findings.some(f=>f.severity==='BLOCK'&&/^(I[1-4]|C[1-3])/.test(f.code));
+ if(!strings(reasons)||!['BLOCK','INCOMPLETE'].includes(q.status)||
+    (q.status==='BLOCK'?!reasons.some(k=>k&&k!==windingTypeReason):hasBlock)||
+    (q.original_inputs_available&&(!queryIdentityMatches(q)||!windingDeclaration(q.inputs,q.declarations,q.effective_params,row))))
+  throw new ReportFormatError('查询中的绕组限值口径与工程状态或原值不一致。');
+ return '<aside class="caution" data-limit-basis="UNAVAILABLE"><b>绕组温度口径不一致</b>'+
+  '<div>绕组裕量不可用，暂缓送审。请回到本案报告核对申报 Tw 和限值的温度口径。</div></aside>';
+}
+function checkEngineeringRecord(e,id,legacy,blocked,report,plugins=report?.plugins?.active){
+ intervalScope(e,report);
+ checkLimitRecord(e,id,report,plugins);
+ if(!['PASS','BLOCK','INCOMPLETE'].includes(e.status)||!Array.isArray(e.checks)||
+    !['executed','unreviewed','not_applicable','required_unreviewed'].every(k=>strings(e.coverage?.[k])))
+  throw new ReportFormatError('工程状态不完整。');
+ if(e.legacy_status!=null&&e.legacy_status!==legacy)
+  throw new ReportFormatError('工程记录的案例标识或兼容结论不一致。');
+ if(e.status!=='PASS')return;
+ // 只核对报告自身的清单和状态，不在页面复算判据。
+ const cv=e.coverage,required=e.checks.filter(r=>r?.required===true),ids=required.map(r=>r.check);
+ const nodes=e.checks.flatMap(row=>rowsOf(row?.nodes)).filter(([,rec])=>rec?.required===true);
+ const declared=nodes.map(([name])=>name);
+ const all=e.checks.map(row=>row?.check);
+ const scope=typeof e.purpose==='string'&&Object.hasOwn(reportScopes,e.purpose)?reportScopes[e.purpose]:null;
+ if(blocked||e.original_input?.case_id!==id||!sameIds(all,all)||!scope||
+    e.required_configuration!==scope[0]||!sameIds(ids,scope[1])||
+    (Object.hasOwn(e,'legacy_status')&&e.legacy_status!==legacy)||
+    ['AUDIT_BLOCKED','MODEL_FAIL','COUPLING_FAILED','MODEL_REVIEW','SOLVER_UNKNOWN'].includes(legacy)||
+    !sameIds(e.anomalies,[])||
+    (Object.hasOwn(e,'evidence')&&(e.evidence?.complete!==true||
+     (Object.hasOwn(e.evidence,'unresolved')&&!sameIds(e.evidence.unresolved,[]))))||
+    (Object.hasOwn(e,'input_status')&&e.input_status!=='PARSED')||
+    (Object.hasOwn(e,'execution')&&e.execution?.status!=='COMPLETED')||
+    !sameIds(e.status_reasons,['required_checks_executed_without_anomaly'])||
+    !ids.length||!sameIds(ids,e.required_checks)||!sameIds(ids,cv.required_fully_executed)||
+    ids.length!==cv.required_total||cv.required_executed!==ids.length||cv.required_unreviewed.length||
+    ids.some(id=>!cv.executed.includes(id)||cv.unreviewed.includes(id)||cv.not_applicable.includes(id))||
+    required.some(r=>r.status!=='EXECUTED'||r.executed!==true||r.applicable!==true||r.anomaly)||
+    !sameIds(declared,cv.required_nodes)||!sameIds(declared,cv.required_nodes_executed)||
+    !sameIds([],cv.required_nodes_unreviewed)||nodes.some(([,r])=>r.status!=='EXECUTED'||r.declared!==true))
+  throw new ReportFormatError('工程 PASS 与必审记录或异常信息不一致，请核对原始报告。');
+}
+function reportIssues(r){
+ // A 路会在 validation 和 consistency 重复保存一条记录。按整条配对，保留不同来源及重复次数。
+ const issues=r.validation.issues,other=r.consistency.issues??[];
+ if(!Array.isArray(other))throw new ReportFormatError('自洽性异常条目不完整。');
+ if(!other.length)return issues;
+ const matched=new Set(),all=[...issues];
+ for(const entry of other){
+  const pos=issues.findIndex((item,i)=>!matched.has(i)&&sameQueryRecord(item,entry));
+  if(pos<0)all.push(entry);
+  else matched.add(pos);
+ }
+ return all;
+}
 function normalize(r){
  const v=r?.validation,cv=r?.consistency?.coverage;
  if(r?.schema!=='1.0'||typeof r.case_id!=='string'||!r.case_id.trim()||!isRecord(r.params)||typeof (r.description??'')!=='string'||
-    !['AUDIT_PASS','AUDIT_REVIEW','AUDIT_BLOCKED'].includes(r.audit?.overall_status)||
+    !legacyResults.has(r.audit?.overall_status)||
     !Array.isArray(v?.issues)||!Array.isArray(cv?.skipped)||
     ![cv.total,cv.audited_count,cv.skipped_count,v.block_count].every(x=>Number.isSafeInteger(x)&&x>=0)||
     cv.skipped_count!==cv.skipped.length||cv.total!==cv.audited_count+cv.skipped_count||
@@ -4650,14 +5136,15 @@ function normalize(r){
    throw new ReportFormatError(path+' 不支持对象或数组，请核对原报告的口径格式。');
   }
  }
- const e=r.engineering_audit;
+ const e=r.engineering_audit,records=reportIssues(r);
  if(e!=null){
-  if(!['PASS','BLOCK','INCOMPLETE'].includes(e.status)||!Array.isArray(e.checks)||
-     !['executed','unreviewed','not_applicable','required_unreviewed'].every(k=>strings(e.coverage?.[k])))throw new ReportFormatError('工程状态不完整。');
-  checkGroups(e);engineeringSummary({...r,issues:v.issues});rawInputs(e.original_input,e.case_hash,e.declarations);
+  checkEngineeringRecord(e,r.case_id,r.audit.overall_status,v.blocked||v.block_count>0||records.some(x=>x?.severity==='BLOCK'),r);
+  if(e.status==='PASS'&&Object.hasOwn(r.consistency,'execution')&&!sameQueryRecord(e.checks,r.consistency.execution))
+   throw new ReportFormatError('工程 PASS 的两份判据执行记录不一致。');
+  checkGroups(e);engineeringSummary({...r,issues:records});rawInputs(e.original_input,e.case_hash,e.declarations);
  }
  const parts=new Map();
- const issues=v.issues.map(x=>{
+ const issues=records.map(x=>{
   if(typeof x?.code!=='string'||typeof x.severity!=='string'||!strings(x.params??[]))throw new ReportFormatError('异常条目不完整。');
   const d=x.detail??{},cs=d.Tw_fingerprint_candidates;
   if(cs!==undefined&&(!Array.isArray(cs)||!cs.every(c=>typeof c?.fingerprint==='string'&&
@@ -4689,7 +5176,7 @@ const dump=x=>'<pre>'+esc(JSON.stringify(x,null,2)??'未记录')+'</pre>';
 const fold=(title,body,open=false)=>'<details class="trace" '+(open?'open':'')+'><summary>'+esc(title)+'</summary>'+body+'</details>';
 const rowsOf=x=>Object.entries(isRecord(x)?x:{});
 // 执行数包含部分执行。只读报告的覆盖记录，不用覆盖率推断工程结论。
-function verdict(e,id,legacy=e.legacy_status){
+function verdict(e,id,legacy=e.legacy_status,held=disputedReports.has(e)){
  const cv=e.coverage??{},s=e.status;
  const total=cv.required_total,ran=cv.required_executed;
  const full=cv.required_fully_executed?.length,missing=cv.required_unreviewed?.length;
@@ -4706,8 +5193,9 @@ function verdict(e,id,legacy=e.legacy_status){
  const metric=(k,v,cls='')=>'<div class="'+cls+'"><small>'+k+'</small><strong>'+esc(v??'—')+'</strong></div>';
  const coverage=scoped?full+' / '+total:'—';
  const note=s==null?'未记录工程三态。旧版结论仅供查阅。':
-  s!=='PASS'&&legacy==='AUDIT_PASS'?'旧版 AUDIT_PASS 仅供兼容。工程结论以 '+esc(s)+' 为准，不能据此放行。':'';
- return '<section class="verdict" data-state="'+esc(s)+'"><div><small>'+esc(id)+' · '+(unspecified?'用途未指定':label(e.purpose))+'</small><strong>'+esc(s??'旧版')+'　'+label(s)+'</strong></div>'+
+  s!=='PASS'&&['AUDIT_PASS','POINT_PASS','BOX_PASS'].includes(legacy)?'旧版 '+esc(legacy)+' 仅供兼容。工程结论以 '+esc(s)+' 为准，不能据此放行。':'';
+ const title=held?'原记录 '+esc(s??'旧版'):esc(s??'旧版')+'　'+label(s);
+ return (held?archiveAlert():'')+'<section class="verdict" data-state="'+esc(s)+'"'+(held?' data-archive-hold':'')+'><div><small>'+esc(id)+' · '+(unspecified?'用途未指定':label(e.purpose))+'</small><strong>'+title+'</strong></div>'+
  metric('必审完整执行',coverage)+metric('必审部分执行',partial,partial?'attention':'')+
  metric('必审未执行',scoped?missing:null,missing?'attention':'')+
  metric('不适用判据',cv.not_applicable?.length)+'</section>'+
@@ -4715,7 +5203,7 @@ function verdict(e,id,legacy=e.legacy_status){
  (scoped?'':unspecified?'　<strong>未指定必审范围</strong>':valid?'　必审范围未记录':'　必审覆盖信息不足')+'</div>'+
  (unspecified?'<div class="legacyNote">'+(s==='BLOCK'?'已有异常仍须核对。':'未指定用途，无法判断必审项是否齐全。')+
   '如需核对稳态热平衡和反推热阻，可在 audit 或 review 命令中加 '+code('--scope thermal')+'，用原始输入另存一轮。</div>':'')+
- (note?'<div class="legacyNote">'+note+'</div>':'');
+ (note&&!held?'<div class="legacyNote">'+note+'</div>':'');
 }
 function reason(x){
  return [x.reason&&label(x.reason)!==label(x.status)?label(x.reason):'',x.missing_fields?.length?(x.reason==='missing_fields'?'':'缺少 ')+esc(x.missing_fields.join('、')):'',
@@ -4746,9 +5234,81 @@ function csvDeclaration(x,c){
  return '<div class="csvGuide"><b>CSV 口径列</b> <code data-csv-column>'+esc(column)+'</code>'+
   '<br>已有列请填原格。按设计依据选填 '+values+'。上方为报告路径。</div>';
 }
+// C2a 只解释报告已选定的电流。双申报不能让未采用的来源挂到本次比较。
+function currentRecord(detail,c){
+ const e=c?.engineering_audit,input=e?.original_input,v=detail?.current_input;
+ if(!c?.case_id||input?.case_id!==c.case_id)return null;
+ if(!isRecord(v)||!isRecord(input?.params)||!['I_peak','I_rms'].includes(v.field))return null;
+ const peak=v.field==='I_peak',path='params.'+v.field,raw=input.params[v.field];
+ if(v.path!==path||!isRecord(raw)||typeof raw.unit!=='string'||raw.unit.replaceAll(' ','').trim()!=='A'||
+    !Number.isFinite(v.value_A)||raw.value!==v.value_A||Number.isInteger(v.value_A)&&!Number.isSafeInteger(v.value_A)||
+    v.basis!==(peak?'peak':'rms')||v.conversion!==(peak?'sinusoidal_peak_to_rms':'none')||
+    (peak?(v.waveform_assumption!=='sinusoidal'||input.params.I_rms!=null):Object.hasOwn(v,'waveform_assumption'))||
+    Object.hasOwn(v,'effective_value_A')&&v.effective_value_A!==v.value_A||
+    raw.palette?.current_basis!=null&&raw.palette.current_basis!==v.basis)return null;
+ const check=Array.isArray(e.checks)?e.checks.find(x=>x?.check==='C2a_copper_loss_ohm'):null;
+ if(c.queryMode!=='locate'&&(!check||check.executed!==true||check.status!=='EXECUTED'||
+    !sameQueryRecord(check.evidence?.current_input,v)))return null;
+ const issues=c.issues?.filter(x=>x?.code==='C2_copper_loss_mismatch');
+ if(issues&&(issues.some(f=>!sameIds(f.params,['R_phase','Pcu',v.field])||!sameQueryRecord(f.detail?.current_input,v))||
+    (check&&!!issues.length!==check.finding_codes?.includes('C2_copper_loss_mismatch'))))return null;
+ return {peak,path,amps:v.value_A};
+}
+function currentNote(detail,c){
+ if(!isRecord(detail)||!Object.hasOwn(detail,'current_input'))return '';
+ const record=currentRecord(detail,c);
+ if(!record)return '<p class="watch">电流来源与原始申报待核，请查阅核对记录。</p>';
+ const {path,amps,peak}=record;
+ return '<p class="hint" data-copper-source="'+path+'">'+pointLink(path)+' '+code(amps)+' A'+
+  (peak?' 峰值 · 按正弦波假设折算有效值（峰值 / √2）':' 有效值 · 直接采用')+'</p>';
+}
+// I3 的原始工况和热阻分母按同一个零基下标核对。缺省值没有申报路径按钮。
+function lossTrail(context,issues){
+ const e=context?.engineering_audit,input=e?.original_input;
+ const check=Array.isArray(e?.checks)?e.checks.find(x=>x?.check==='I3_multipoint_consistency'):null;
+ const detail=check?check.evidence:issues.find(x=>x?.code==='I3_rsa_non_constant')?.detail;
+ const pts=detail?.points,src=input?.operating_points;
+ if(!Array.isArray(pts)||!pts.some(x=>isRecord(x)&&Object.hasOwn(x,'loss_basis')))return;
+ const unknown={html:'<p class="watch">多工况分母来源与原始输入待核。请查阅本案核对记录。</p>',paths:[]};
+ if(!input||!context.case_id||input.case_id!==context.case_id||!Array.isArray(src)||src.length!==pts.length||
+    !Array.isArray(detail.checks_run)||!detail.checks_run.includes('nodes')||check&&check.executed!==true)return unknown;
+ const paths=[],rows=[];
+ for(const [i,p] of pts.entries()){
+  const point=src[i],basis=p?.loss_basis,prefix='operating_points['+i+'].';
+  if(!isRecord(point)||p?.index!==i||!isRecord(basis))return unknown;
+  for(const name of ['Rws','Rsa']){
+   const entry=basis[name],sum=name==='Rsa'&&point.Ptot==null;
+   const names=name==='Rws'?['Pcu']:sum?['Pcu','Pfe','Peddy']:['Ptot'];
+   if(entry?.source!==(sum?'components':names[0])||!Array.isArray(entry.inputs)||entry.inputs.length!==names.length||
+      typeof entry.denominator_exact_W!=='string'||!/^[1-9]\d*(?:\/[1-9]\d*)?$/.test(entry.denominator_exact_W))return unknown;
+   if(sum?(entry.Ptot_fallback?.path!==prefix+'Ptot'||entry.Ptot_fallback?.reason!==(Object.hasOwn(point,'Ptot')?'null':'missing')):
+      Object.hasOwn(entry,'Ptot_fallback'))return unknown;
+   const labels=[];
+   for(const [j,key] of names.entries()){
+    const term=entry.inputs[j],address=prefix+key,raw=point[key],value=isRecord(raw)?raw.value:raw;
+    if(term?.path!==address)return unknown;
+    if(raw==null){
+     const empty=Object.hasOwn(point,key);
+     if(!['Pfe','Peddy'].includes(key)||term.source!==(empty?'default_null':'default_missing')||term.value_W!==0)return unknown;
+     labels.push(key+(empty?' 空值':' 缺项')+'按 0 W');
+    }else{
+     if(term.source!=='declared'||!Number.isFinite(value)||value!==term.value_W||
+        Number.isInteger(value)&&!Number.isSafeInteger(value)||isRecord(raw)&&
+        (typeof raw.unit!=='string'||raw.unit.replaceAll(' ','').trim()!=='W'))return unknown;
+     paths.push(address);labels.push(pointLink(address)+' '+code(value)+' W');
+    }
+   }
+   const from=sum?'Ptot '+(entry.Ptot_fallback.reason==='null'?'为空':'缺失')+'，用分项和':'取 '+names[0];
+   rows.push(['工况 ['+i+'] · '+name,from+'<br>'+labels.join(' · ')]);
+  }
+ }
+ const html='<div data-point-loss>'+kv(rows)+'</div><p class="hint">这里只列实际取用的原值和缺省项。分母精确值见核对记录，请另核总损耗范围、分项重叠与工况。</p>';
+ return {html:fold('I3 · 逐点损耗来源与分母',html),paths};
+}
 function checkRow(x,c){
  const nodes=rowsOf(x.nodes).filter(([,v])=>v.declared||v.required).map(([k,v])=>'<p>'+code(k)+' '+label(v.status)+' '+reason(v)+' '+esc(v.source_paths?.join('、'))+'</p>').join('');
- return '<section class="auditrow"><div><b>'+esc(x.check)+'</b> '+(x.required?' · 必审':'')+'</div><div>'+label(x.status)+' '+reason(x)+csvDeclaration(x,c)+nodes+
+ const current=x.check==='C2a_copper_loss_ohm'&&x.executed===true&&c?currentNote(x.evidence,c):'';
+ return '<section class="auditrow"><div><b>'+esc(x.check)+'</b> '+(x.required?' · 必审':'')+'</div><div>'+label(x.status)+' '+reason(x)+current+csvDeclaration(x,c)+nodes+
  (x.finding_codes?.length?pills(x.finding_codes):'')+(x.evidence?fold('核对记录',dump(x.evidence)):'')+'</div></section>';
 }
 function checkGroups(e,c){
@@ -4956,9 +5516,69 @@ function validationParam(c,it){
  }
  return 'params.'+k;
 }
+// I3 的温度比较沿用报告记录的工况下标，基准点可能来自试算或台架。
+const tempFindings=new Set(['I3_missed_violation_detected','I3_systematic_underestimation']);
+function referenceTrail(context,issues){
+ const e=context?.engineering_audit,input=e?.original_input;
+ const check=e?.checks?.find?.(x=>x?.check==='I3_multipoint_consistency');
+ const notes=issues.filter(x=>tempFindings.has(x?.code));
+ const series=check?check.evidence?.model_vs_reference:notes[0]?.detail;
+ const src=input?.operating_points,rows=series?.rows;
+ if(!Array.isArray(rows)||!rows.some(p=>p?.source_paths))return;
+ const unknown={html:'<p class="watch">I3 温度比较与工况原值的对应关系待核。</p>',paths:[]};
+ if(!context.case_id||input?.case_id!==context.case_id||!Array.isArray(src)||src.length!==rows.length||
+    check&&(!check.executed||!check.evidence?.checks_run?.includes?.('residuals')))return unknown;
+ const links=new Map(),paths=[],content=[];
+ // 交叉核对报告已有的逐点标记、摘要与各异常的来源，不在界面重算限值。
+ const {source_paths:ignored,...summary}=series;
+ const missed=rows.filter(row=>row?.calc_pass===true&&row.exp_pass===false);
+ if(!sameQueryRecord(missed,series.missed_violations)||series.missed_violation_count!==missed.length)return unknown;
+ for(const [i,row] of rows.entries()){
+  if(row?.index!==i||!Array.isArray(row.source_paths)||row.source_paths.length!==2)return unknown;
+  const cells=[];
+  for(const [j,k] of ['Tw_calc','Tw_exp'].entries()){
+   const path='operating_points['+i+'].'+k,p=pointRecord(input,path),v=row.comparison?.[k+'_C'];
+   if(row.source_paths[j]!==path||!Number.isFinite(v)||thermalReading(p?.value,'point')!==v||
+      Number.isInteger(v)&&!Number.isSafeInteger(v))return unknown;
+   cells.push((j?'基准值':'计算值')+' '+code(v)+' °C '+pointLink(path));
+   paths.push(path);
+  }
+  content.push(['工况 ['+i+']',cells.join('<br>')]);
+ }
+ for(const finding of notes){
+  const d=finding.detail;
+  if(!isRecord(d))return unknown;
+  const {source_paths,...record}=d;
+  if(!sameQueryRecord(summary,record))return unknown;
+  const isMissed=finding.code==='I3_missed_violation_detected';
+  if(!isMissed){
+   const max=d.comparison?.exact?.max_underestimation_K;
+   if(typeof max!=='string'||d.comparison.exceeds_threshold!==true||
+      d.worst_point?.comparison?.exact?.underestimation_K!==max)return unknown;
+  }
+  const selected=isMissed?missed:[d.worst_point];
+  if(!Array.isArray(selected)||!selected.length||!sameIds(finding.params,['Tw_calc','Tw_exp'])||
+     !selected.every(row=>Number.isSafeInteger(row?.index)&&sameQueryRecord(row,rows[row.index]))||
+     !sameQueryRecord(source_paths,selected.flatMap(row=>row.source_paths)))return unknown;
+  links.set(finding.code,source_paths);
+ }
+ const html='<div data-reference-points>'+kv(content)+'</div><p class="hint">基准来源请回查原始工况记录。</p>';
+ return {html:fold('I3 · 计算与基准温度',html),paths,links};
+}
 function issueLinks(c,it){
  const input=c.engineering_audit?.original_input,keys=it.params??[],d=it.detail;
  const waiting='<span class="muted">字段位置待核，请查看完整输入。</span>';
+ if([coolingMismatch,'I2_boglietti_cooling_ref'].includes(it.code)&&d?.comparison?.cooling?.Rsa_source==='Ts_inversion'){
+  const e=c.engineering_audit;
+  const i2=e?.checks?.find?.(x=>x?.check==='I2_implied_resistance');
+  if(i2?.evidence&&!sameQueryRecord(i2.evidence,d))return waiting;
+  const paths=coolingTsPaths(d,input,e?.declarations,i2?.nodes?.Ts);
+  return paths.length?paths.map(pointLink).join(' '):waiting;
+ }
+ if(tempFindings.has(it.code)&&d?.source_paths){
+  const refs=referenceTrail(c,c.issues??[it])?.links?.get(it.code);
+  return refs?refs.map(pointLink).join(' '):waiting;
+ }
  if(Object.hasOwn(paramFindingLevels,it.code)){
   const path=validationParam(c,it);
   return path?pointLink(path):waiting;
@@ -4968,6 +5588,11 @@ function issueLinks(c,it){
   return record?pointLink(record.path):waiting;
  }
  if(it.code==='V1_unit')return waiting;
+ if(it.code==='C2_copper_loss_mismatch'&&Object.hasOwn(d??{},'current_input')){
+  const record=currentRecord(d,c);
+  if(!record||!sameIds(keys,['R_phase','Pcu',d.current_input.field]))return waiting;
+  return keys.map(k=>isRecord(input.params[k])?pointLink('params.'+k):code(k)).join(' ');
+ }
  if(['V3_palette_mix','P0_contract','V6_positive'].includes(it.code)&&
     Array.isArray(input?.operating_points)&&input.operating_points.some(p=>isRecord(p)&&keys.some(k=>Object.hasOwn(p,k))))return waiting;
  return inputLinks(c,keys);
@@ -4992,7 +5617,7 @@ function pointRows(input,issues,paths){
   '<tr tabindex="-1" data-path="'+esc(p.path)+'"><td>'+code(p.path)+'</td><td>'+pointValue(p.value)+
   '</td><td>本轮工况 · 下标 '+p.index+(p.key!=='x'&&p.x!=null?' · x = '+pointValue(p.x):'')+'</td></tr>').join('');
 }
-function rawInputs(input,hash,declarations,issues=[],paths=[]){
+function rawInputs(input,hash,declarations,issues=[],paths=[],context=null){
  if(!isRecord(input))return '<p>报告未记录原始输入。</p>';
  const implicit=rawImplicitUnits(declarations);
  const fields=new Map(rowsOf(input.audit_draft?.fields));
@@ -5012,9 +5637,10 @@ function rawInputs(input,hash,declarations,issues=[],paths=[]){
    p.verified===true?'声明已核实':p.verified===false?'声明未核实':p.verified===null?'核实声明为空（null）':''].filter(Boolean).join(' · ');
   return '<tr tabindex="-1" data-path="'+esc(path)+'"><td>'+code(path)+'</td><td>'+esc(p.value??'空值')+' '+esc(p.unit??unit)+'</td><td><div>'+direct+attrs+proof+'</div></td></tr>';
  }));
- rows.push(pointRows(input,issues,paths));
+ const trail=lossTrail(context,issues),series=referenceTrail(context,issues);
+ rows.push(pointRows(input,issues,[...paths,...(trail?.paths??[]),...(series?.paths??[])]));
  const hint=hasProof||assumed?'<p class="rawHint">录入依据、映射与假设取自本案 '+code('audit_draft.fields')+' 下的同名字段。可按依据编号搜索，声明仍需复核。</p>':'';
- return '<section class="panel below auditlist" id="original"><h2>输入原值与证据</h2>'+hint+
+ return '<section class="panel below auditlist" id="original"><h2>输入原值与证据</h2>'+hint+(trail?.html??'')+(series?.html??'')+
   '<div class="rawtools"><input type="search" id="rawFilter" aria-label="搜索字段、口径和来源" placeholder="搜索字段、口径和来源"><output id="rawCount" for="rawFilter"></output></div><div class="rawgrid"><table><thead><tr><th>字段路径</th><th>申报值与单位</th><th>口径与来源</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'+
   assumed+fold('完整输入与案例摘要',code(hash??'未记录')+dump(input))+'</section>';
 }
@@ -5025,19 +5651,7 @@ function thermalSourceLinks(e,row,n,uncertainty=false){
  const value=uncertainty?row.evidence?.declared_uncertainty_K?.[n]:row.evidence?.comparison?.[n+'_reported_C'];
  const entries=uncertainty?e.declarations?.[n+'_unc']:node.source_paths;
  if(!Number.isFinite(value)||!Array.isArray(entries))return '';
- // 对象必须标单位。历史标量和十进制字符串只在允许它们的申报区使用。
- const matches=(record,section)=>{
-  const param=section==='params',tagged=isRecord(record);
-  if(param&&!tagged)return false;
-  if(tagged){
-   if(typeof record.unit!=='string'||!Object.hasOwn(record,'value'))return false;
-   const unit=record.unit.replaceAll(' ','').trim();
-   if(uncertainty?unit!=='K':!['C','c','°C','°c','℃'].includes(unit))return false;
-  }
-  const number=tagged?record.value:record;
-  if(typeof number==='string'&&!param)return rawDecimal(number.trim())&&Number(number)===value;
-  return number===value;
- };
+ const matches=(record,section)=>thermalReading(record,section,uncertainty)===value;
  if(uncertainty&&value<0)return '';
  const implicit=rawImplicitUnits(e.declarations);
  const links=new Set();
@@ -5154,17 +5768,60 @@ function basisComparison(entry){
 }
 // 冷却量级只用报告已有记录。反推 Rsa 来自温度，不把申报 Rsa 标成唯一依据。
 const coolingMismatch='I2_cooling_regime_mismatch';
-function coolingNote(detail,input,declarations){
+function ratioNumber(n,d){
+ if(n===0n)return 0;
+ if(n<0n||d<=0n)throw Error();
+ // 对齐到二进制有效位，分母与分子不分别转成浮点。中点取偶，含次正规数。
+ let e=n.toString(2).length-d.toString(2).length;
+ if(e>=0?n<(d<<BigInt(e)):(n<<BigInt(-e))<d)e--;
+ const shift=Math.max(-1074,e-52);
+ if(shift<0)n<<=BigInt(-shift);else d<<=BigInt(shift);
+ const q=n/d,twice=2n*(n%d);
+ const up=twice>d||twice===d&&q%2n===1n;
+ return Number(up?q+1n:q)*2**shift;
+}
+// “2.2 倍”可能只是显示结果。并列原报告中的比较量和边界，避免从舍入数字解释判定。
+function coolingBoundary(detail){
+ const c=detail?.comparison?.cooling,r=c?.range,v=detail?.multiplier_vs_natural_convection;
+ if(!r||r.within!==false||r.operator!=='<='||![r.lower,r.upper,v].every(Number.isFinite)||r.lower>=r.upper)return '';
+ const label='参考区间 ['+esc(r.lower)+', '+esc(r.upper)+']';
+ if(v!==r.lower&&v!==r.upper)return '<span>'+label+'</span>';
+ const edge=v===r.upper?r.upper_exact:r.lower_exact,exact=c.exact?.multiplier;
+ const valid=x=>typeof x==='string'&&x.length<=1024&&/^[1-9][0-9]*(?:\/[1-9][0-9]*)?$/.test(x);
+ if(!valid(exact)||!valid(edge))return '<span>'+label+' · 显示值与端点相同，请回查比较原值。</span>';
+ const [a,b=1n]=exact.split('/').map(BigInt),[l,h=1n]=edge.split('/').map(BigInt);
+ const upper=v===r.upper,projected=ratioNumber(a,b);
+ if(!Number.isFinite(projected)||c.multiplier!==projected||Number(projected.toFixed(2))!==v||
+    ratioNumber(l,h)!==v||(upper?a*h<=l*b:a*h>=l*b))return '<span class="caution">倍率与端点证据不一致，请回查原报告。</span>';
+ return '<div class="thermalSources" data-cooling-edge>'+label+' · 舍入后与'+(upper?'上限':'下限')+'相同，原倍率'+
+  (upper?'高于上限':'低于下限')+'。请复核面积与热阻的有效位数。'+
+  '<details><summary>查看比较原值</summary>'+code(exact)+(upper?' &gt; ':' &lt; ')+code(edge)+'</details></div>';
+}
+function coolingTsPaths(detail,input,declarations,node){
+ const q=detail?.comparison,t=q?.Ts_C,source=q?.cooling?.Rsa_source;
+ const refs=Array.isArray(declarations?.Ts)?declarations.Ts.map(r=>r?.path):[];
+ if(source==null)return refs.filter(s=>['params.Ts','reported.Ts','_ai_reported.Ts'].includes(s));
+ if(source!=='Ts_inversion'||!Number.isFinite(t))return [];
+ // 独立 locate 没有节点清单时，只接受声明指明的来源或唯一的 params.Ts。
+ if(node&&(node.status!=='EXECUTED'||node.evidence?.Ts_C!==t||!strings(node.source_paths)))return [];
+ const paths=node?node.source_paths:refs.length?refs:
+  input?.reported?.Ts==null&&input?._ai_reported?.Ts==null?['params.Ts']:[];
+ return paths.filter(path=>{
+  if(!['params.Ts','reported.Ts','_ai_reported.Ts'].includes(path))return false;
+  const [section]=path.split('.');
+  return thermalReading(input?.[section]?.Ts,section)===t;
+ });
+}
+function coolingNote(detail,input,declarations,node){
  const h=detail?.implied_h_eff_W_m2K,m=detail?.multiplier_vs_natural_convection;
  const numbers=[];
  if(Number.isFinite(h))numbers.push('反推换热系数 <b>'+esc(h)+' W/(m²·K)</b>');
  if(Number.isFinite(m))numbers.push('自然对流基准的 <b>'+esc(m)+' 倍</b>');
  const paths=['meta.cooling_type','params.A_case','meta.A_case'];
  if(Number.isFinite(detail?.Rsa_implied_KpW)){
-  numbers.push('按温度反推 Rsa');
-  for(const ref of Array.isArray(declarations?.Ts)?declarations.Ts:[]){
-   if(['params.Ts','reported.Ts','_ai_reported.Ts'].includes(ref?.path))paths.push(ref.path);
-  }
+  const refs=coolingTsPaths(detail,input,declarations,node);
+  numbers.push(refs.length?'按定子温度 Ts 反推 Rsa':'反推 Rsa · 温度来源待核');
+  paths.push(...refs);
  }else if(Number.isFinite(detail?.comparison?.Rsa_declared))paths.push('params.Rsa');
  const links=[...new Set(paths)].filter(path=>{
   const [section,key]=path.split('.');
@@ -5172,15 +5829,34 @@ function coolingNote(detail,input,declarations){
  }).map(path=>'<button type="button" class="rawpath" data-raw="'+esc(path)+'">'+esc(path)+' ↓</button>');
  return '<aside class="thermalstrip coolingNote"><span>I2 · 核对冷却量级</span>'+
   numbers.map(text=>'<span>'+text+'</span>').join('')+
-  (links.length?'<div class="thermalSources">相关原值 '+links.join('')+'</div>':'')+'</aside>';
+  coolingBoundary(detail)+(links.length?'<div class="thermalSources">相关原值 '+links.join('')+'</div>':'')+'</aside>';
+}
+const pluginReasonLabels=new Map([
+ ['temperature_exceeds_limit','温度超出限值'],['winding_over_insulation_limit','绕组超过绝缘温度限值'],
+ ['rotor_over_magnet_limit','转子超过磁钢温度限值'],['linear_model_out_of_validity','超出线性模型适用范围'],
+ ['temperature_bound_crosses_limit','温度区间跨越限值'],['calibration_missing','缺少校准依据'],
+ ['decision_flipped_under_stress','压力测试中结论发生变化']
+]);
+function pluginNotice(c){
+ const legacy=c.audit?.overall_status??c.status;
+ if(!legacyResults.has(legacy)||legacy.startsWith('AUDIT_'))return '';
+ const notes=Array.isArray(c.audit?.reasons)?c.audit.reasons.filter(k=>pluginReasonLabels.has(k)):[];
+ // 保留兼容原因码，异类温度的旧比较不能证明绕组超温。独立转子结论照常显示。
+ const conflict=c.engineering_audit?.thermal_limit_comparison;
+ const text=k=>conflict&&!['rotor_over_magnet_limit','calibration_missing'].includes(k)?'旧记录':pluginReasonLabels.get(k);
+ return '<p class="hint">旧版热模型 '+code(legacy)+notes.map(k=>' · '+text(k)+' '+code(k)).join('')+'</p>';
 }
 function engineeringSummary(c,notice=''){
  const e=c.engineering_audit,cv=e.coverage;
  const pending=e.checks.filter(x=>cv.required_unreviewed.includes(x.check)||(x.required&&x.status==='PARTIAL'));
  const cooling=e.checks.find(x=>x.check==='I2_implied_resistance'&&x.executed===true&&
   Array.isArray(x.finding_codes)&&x.finding_codes.includes(coolingMismatch));
- return verdict(e,c.case_id,c.audit?.overall_status)+thermalStrip(e)+notice+
- (cooling?coolingNote(cooling.evidence,e.original_input,e.declarations):'')+
+ const axes=e.thermal_interval_coverage?.uncovered_axes;
+ const plugin=disputedReports.has(e)?
+  (axes?.length?'<div class="scopeLine">原记录 · 区间未审全 '+esc(axes.join('、'))+'</div>':'')+archiveSource(c):
+  intervalNotice(e)+pluginNotice(c);
+ return verdict(e,c.case_id,c.audit?.overall_status??c.status)+thermalStrip(e)+limitNotice(e)+plugin+notice+
+ (cooling?coolingNote(cooling.evidence,e.original_input,e.declarations,cooling.nodes?.Ts):'')+
  (e.checks.some(x=>x.check==='I1_thermal_kcl')?basisPanel(e.input_basis,true):'')+'<nav class="jump"><a href="#checks">判据与未审原因 ↓</a><a href="#original">输入原值 ↓</a><a href="data:text/csv;base64,77u/Y2FzZV9pZCxzb3VyY2VfdHlwZSxUd19tYXhbQ10sdGVtcGVyYXR1cmVfdHlwZSxQY3VbV10sUGN1LnZlcmlmaWVkLFBmZVtXXSxQZmUudmVyaWZpZWQsVGFbQ10sVGEudmVyaWZpZWQsTl9yZWZbdHVybnNdLE5fcmVmLnZlcmlmaWVkLE5fY29pbFt0dXJuc10sTl9jb2lsLnZlcmlmaWVkLFJfcmVmW09obV0sUl9yZWYudmVyaWZpZWQsUl9waGFzZVtPaG1dLFJfcGhhc2UudmVyaWZpZWQsUl9waGFzZS53aW5kaW5nX2NvbnN0cmFpbnQNCg==" download="MDCA-预审空表.csv">下载预审空表</a></nav>'+
  (pending.length||cv.required_nodes_unreviewed?.length?'<aside class="caution"><b>尚需核对</b> '+esc(cv.required_nodes_unreviewed?.join('、'))+
  pending.map(x=>'<div>'+code(x.check)+' · '+label(x.status)+' · '+reason(x)+'</div>').join('')+'</aside>':'');
@@ -5242,6 +5918,7 @@ function checkCoolingQuery(q,report){
   throw new ReportFormatError('冷却量级提醒与本案 I2 记录不符，请从同一份报告重新导出。');
 }
 function queryView(q){
+ const held=queryDispute(q);
  checkCoolingQuery(q);
  const card=(title,html)=>'<article class="panel auditlist"><h2>'+esc(title)+'</h2>'+html+'</article>';
  const candidate=x=>'<section class="lead"><h3>'+(x.priority==null?'反证':('核对优先级 '+esc(x.priority)))+' · '+clueTitle(x.id)+'</h3>'+code(x.id)+'<p>'+esc(x.requests?.join('、'))+'</p>'+
@@ -5249,20 +5926,25 @@ function queryView(q){
  (x.difference?fold('同口径参考差量',dump(x.difference),true):'')+
  [['support','支持'],['counterevidence','反证'],['pending','待核实']].map(([k,t])=>evidenceGroup(x,k,t)).join('')+fold('完整线索',dump(x))+'</section>';
  const finding=f=>'<p>'+status(f.severity)+' '+esc(f.message)+'</p>'+
-   (q.original_inputs_available?issueLinks({case_id:q.case_id,params:q.effective_params,params_overwritten:q.params_overwritten,
-     engineering_audit:{original_input:q.inputs}},f):'');
+   (q.original_inputs_available?issueLinks(context,f):'');
  const cooling=q.mode==='locate'||q.check?.check==='I2_implied_resistance'?
   q.findings.find(f=>f.code===coolingMismatch):null;
  const formula=q.formula;
  const about=formula?'<div class="basis">'+esc(formula.basis)+' '+esc(formula.residual_direction)+'<br>'+esc(formula.reference)+' '+esc(formula.constraint_version)+'</div>':'';
- const body=q.mode==='locate'?q.findings.map(f=>card(f.code,finding(f)+'<div class="pair">'+f.candidates.map(candidate).join('')+'</div>'+
+ const limit=queryLimitNotice(q);
+ const prompt=q.unreviewed_checks?.length?'仍有未审项，请用 explain 查看停审原因。'+pills(q.unreviewed_checks):
+  limit?'请回查本案报告中的绕组限值口径。':'工程审计仍未完成，请用 explain 核对判据覆盖及证据。';
+ const context={case_id:q.case_id,queryMode:q.mode,issues:q.findings,params:q.effective_params,
+  params_overwritten:q.params_overwritten,engineering_audit:{original_input:q.original_inputs_available?q.inputs:null,declarations:q.declarations,checks:[q.check]}};
+ const body=q.mode==='locate'?q.findings.map(f=>card(f.code,finding(f)+
+  (f.code==='C2_copper_loss_mismatch'&&q.inputs?.case_id===q.case_id&&q.original_inputs_available?currentNote(f.detail,context):'')+'<div class="pair">'+f.candidates.map(candidate).join('')+'</div>'+
   (f.candidates_recorded&&!f.candidates.length?'<p>未命中已有候选，保留原异常。</p>':'')+comparisonPanel(f))).join('')||
-   card('查询结果',q.next_action==='explain'?'仍有未审项，请用 explain 查看停审原因。'+pills(q.unreviewed_checks??[]):'报告未列出匹配的异常。'):
- card('执行依据',checkRow(q.check)+about+q.findings.map(finding).join('')+comparisonPanel(q));
- return toolbar()+verdict(q,q.case_id)+
-  (cooling?coolingNote(cooling.detail,q.original_inputs_available===true?q.inputs:null,q.declarations):'')+
+   card('查询结果',q.next_action==='explain'?prompt:held?'没有匹配的判据异常。归档警告仍需核对。':'报告未列出匹配的异常。'):
+ card('执行依据',checkRow(q.check,context)+about+q.findings.map(finding).join('')+comparisonPanel(q));
+ return toolbar()+verdict(q,q.case_id,q.legacy_status,held)+limit+
+  (cooling?coolingNote(cooling.detail,q.original_inputs_available===true?q.inputs:null,q.declarations,q.check?.nodes?.Ts):'')+
   '<div class="query"><p>只读查询 · '+code(q.mode)+' · '+esc(q.input_sequence==null?'未记录输入序号':'输入 #'+q.input_sequence)+'　'+(q.mode==='locate'?'同优先级的线索并列展示。':'判据解释')+'</p>'+body+
- (q.original_inputs_available?rawInputs(q.inputs,q.case_hash,q.declarations,q.findings):'<p>原始输入未保存</p>')+reportRecord('完整查询记录',q)+'</div>';
+ (q.original_inputs_available?rawInputs(q.inputs,q.case_hash,q.declarations,q.findings,[],context):'<p>原始输入未保存</p>')+reportRecord('完整查询记录',q)+'</div>';
 }
 
 const demos=[...JSON.parse($('#engineering-samples').textContent),...D.cases.slice(1)].map(normalize);
@@ -5367,6 +6049,90 @@ function readUnitChange(row,list){
     !sameQueryRecord(verifiedUnitRows.get(row),after)||sameQueryRecord(before,after))return null;
  return {before,after};
 }
+// 只有这四类预审发现的来源固定在参数区。同名申报相等也不能用来推断位置。
+const parameterFindings=new Set(['BLOCK:V2_unverified','BLOCK:V2_optimistic','REVIEW:V2_benchmark_exempt','REVIEW:D1_out_of_domain']);
+const parameterRows=new WeakMap(),legacyParameterRows=new WeakSet();
+function parameterOrigin(row,legacy=false){
+ const e=row.engineering_audit;
+ if((!legacy||row.plugins!==undefined)&&(!strings(row.plugins)||row.plugins.includes('scaling')))return false;
+ if(Object.hasOwn(row,'csv_numeric_plan')||Object.hasOwn(row,'csv_numeric_plan_sha256'))return false;
+ if((!legacy||row.source!==undefined)&&(typeof row.source!=='string'||!row.source))return false;
+ const label=row.source?.replaceAll('\\','/');
+ if(/\.csv(?=$|[:#\[])/i.test(label??''))return false;
+ if(legacy&&e.source===undefined)return true;
+ if(typeof e.source!=='string'||!e.source||!label)return false;
+ const source=e.source.replaceAll('\\','/');
+ return source===label||source.endsWith('/'+label);
+}
+function conflictingParam(row,field){
+ const e=row.engineering_audit;
+ const reasons=e.checks.map(v=>v?.rejected_fields?.[field]).filter(Array.isArray).flat();
+ if(reasons.includes('conflicting_declarations'))return true;
+ const sources=['reported','_ai_reported'].filter(s=>Object.hasOwn(e.original_input?.[s]??{},field));
+ if(!sources.length||(!row.block_codes?.includes('V1_unit')&&!reasons.includes('invalid_unit')))return false;
+ const groups=reviewFieldGroups(row.finding_fields?.['BLOCK:V1_unit']),units=verifiedUnitRows.get(row);
+ if(!units||!groups)return true;
+ if(sources.some(s=>units.includes(s+'.'+field)))return true;
+ // 同名申报有单位拒收时，只有通过摘要校验的本参数位置才能排除来自另一申报段的错配。
+ if(reasons.includes('invalid_unit')||groups.some(g=>g.includes(field)))return !units.includes('params.'+field);
+ return false;
+}
+function parameterGroups(paths,groups){
+ if(!Array.isArray(paths)||!Array.isArray(groups)||!groups.length||!groups.every(g=>Array.isArray(g)&&g.length===1&&reviewFieldNames.has(g[0]))||
+    new Set(groups.map(g=>g[0])).size!==groups.length||paths.length!==groups.length||
+    new Set(paths).size!==paths.length||!paths.every(p=>typeof p==='string'&&p.startsWith('params.')&&unitKeys.has(p)))return false;
+ const names=new Set(paths);
+ return groups.every(([key])=>names.has('params.'+key));
+}
+function readParameterLocations(row){
+ const e=row.engineering_audit,input=e?.original_input,record=row.finding_parameter_paths;
+ if(!isRecord(record)||!Object.keys(record).length||!isRecord(input?.params)||input.case_id!==row.case_id||
+    !parameterOrigin(row))return null;
+ const locations=new Map();
+ for(const [finding,paths] of Object.entries(record)){
+  const [level,key]=finding.split(':'),codes=level==='BLOCK'?row.block_codes:row.review_codes;
+  if(!parameterFindings.has(finding)||!codes?.includes(key)||
+     !parameterGroups(paths,row.finding_fields?.[finding]))return null;
+  for(const path of paths){
+   const field=path.slice(7),p=input.params[field];
+   if(!isRecord(p)||!Number.isFinite(p.value)||typeof p.unit!=='string'||!p.unit.trim()||conflictingParam(row,field))return null;
+   if(key==='D1_out_of_domain'){
+    const domain=input.domain?.[field],bounds=Array.isArray(domain)?domain:domain?.interval;
+    if(!Array.isArray(bounds)||bounds.length!==2||!bounds.every(Number.isFinite))return null;
+   }else{
+    if(p.verified!==false&&p.verified!==null)return null;
+    if(key==='V2_optimistic'){if(p.conservatism!=='optimistic')return null}
+    else if(p.conservatism!=null||Boolean(input.benchmark)!==(key==='V2_benchmark_exempt'))return null;
+   }
+  }
+  locations.set(finding,paths);
+ }
+ return locations;
+}
+function parameterView(c){
+ const locations=parameterRows.get(c),delta=reviewPairing.get(c)?.delta;
+ const unknown=locations===null||delta?.parameterUnknown;
+ const rows=locations?[...locations].map(([finding,paths])=>{
+  const before=delta?.priorParameters?.get(finding);
+  return '<p>'+code(finding)+(before?'　基准轮 '+before.map(code).join('、')+' → 本轮':'')+'　'+paths.map(pointLink).join(' ')+'</p>';
+ }).join(''):'';
+ return (rows?'<div id="parameterSources"><strong>回查参数申报</strong>'+rows+'</div>':'')+
+   (unknown?'<p id="parameterUnknown" class="caution">参数位置证据不足，请核对原报告与补件清单。</p>':'');
+}
+// 两轮的路径都要与同一原因的字段组对应。基准轮只显示文本，跳转始终指向本轮。
+function priorParameters(c,list,updates){
+ const locations=parameterRows.get(c);
+ if(!locations||!Array.isArray(list)||!list.length)return null;
+ const prior=new Map();
+ for(const change of list){
+  if(typeof change?.severity!=='string'||typeof change.code!=='string')return null;
+  const k=change.severity+':'+change.code,groups=updates.find(d=>d.finding===k);
+  if(!groups||prior.has(k)||!parameterGroups(change.before,groups.before)||
+     !sameQueryRecord(change.after,locations.get(k))||!parameterGroups(change.after,groups.after))return null;
+  prior.set(k,change.before);
+ }
+ return prior;
+}
 function reviewUnits(c){
  const delta=reviewPairing.get(c)?.delta;
  if(delta?.unitUnknown||reviewUnitRows.get(c)===null)
@@ -5468,11 +6234,40 @@ function sheetGuide(c){
   '<p>下列是规范列名。按预审时的表头整理，请先确认原表未变。已有列请勿重复添加，单位不符时须核实数值，不能只改表头。</p>'+
   direct+choices+(note?'<p class="muted">'+note+'</p>':'')+'</details>';
 }
+// 仅在 JSON.parse 已确认语法有效后扫描原文。保留原值的数值写法，按解码后同一对象内的键名判重。
+function requireUniqueReportKeys(text){
+ const objects=[];
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(ch==='{')objects.push(new Set());
+  else if(ch==='}')objects.pop();
+  else if(ch==='"'){
+   const from=i++;
+   let escaped=false;
+   while(i<text.length&&text[i]!=='"'){
+    if(text[i]==='\\'){escaped=true;i++}
+    i++;
+   }
+   let j=i+1;
+   while(j<text.length&&' \n\r\t'.includes(text[j]))j++;
+   if(text[j]!==':')continue;
+   const name=escaped?JSON.parse(text.slice(from,i+1)):text.slice(from+1,i);
+   const keys=objects[objects.length-1];
+   if(keys.has(name))throw new ReportFormatError('报告 JSON 包含重复键，请从原始来源重新导出。');
+   keys.add(name);
+  }
+ }
+}
+function decodeReport(text,reviver){
+ const doc=JSON.parse(text,reviver);
+ requireUniqueReportKeys(text);
+ return doc;
+}
 const verifiedPointRows=new WeakSet();
 async function parseReportFile(text){
- if(!text.includes('"csv_numeric_plan"')&&!text.includes('"finding_point_changes"')&&!(text.includes('"finding_unit_sources"')&&text.includes('"V1_unit"')))return JSON.parse(text);
+ if(!text.includes('"csv_numeric_plan"')&&!text.includes('"finding_point_changes"')&&!(text.includes('"finding_unit_sources"')&&text.includes('"V1_unit"')))return decodeReport(text);
  const raw=new WeakMap();
- const doc=JSON.parse(text,function(k,v,context){
+ const doc=decodeReport(text,function(k,v,context){
   if(typeof v==='number'&&context?.source&&context.source!==JSON.stringify(v)){
    if(!raw.has(this))raw.set(this,new Map());
    raw.get(this).set(k,context.source);
@@ -5546,6 +6341,7 @@ function fieldChangeIndex(doc){
  for(const r of doc.rows)if(reviewId(r?.case_id))unique.set(r.case_id,unique.has(r.case_id)?null:r);
  const pointUnknown=new Set(ids(cmp.finding_point_evidence_unknown));
  const unitUnknown=new Set(ids(cmp.finding_unit_sources_unknown));
+ const parameterUnknown=new Set(ids(cmp.finding_parameter_paths_unknown));
  for(const id of ids(cmp.finding_fields_unknown))unknown.add(id);
  for(const v of Array.isArray(cmp.changes)?cmp.changes:[]){
   if(reviewId(v?.case_id))changes.set(v.case_id,changes.has(v.case_id)?null:v);
@@ -5560,9 +6356,11 @@ function fieldChangeIndex(doc){
   const hasPoints=v?.finding_point_changes!==undefined||pointUnknown.has(id);
   const hasFields=v?.finding_field_changes!==undefined||unknown.has(id);
   const hasUnits=v?.finding_unit_source_changes!==undefined||unitUnknown.has(id);
-  if(!hasPoints&&!hasFields&&!hasUnits&&v!==null)return null;
-  const result={unknown:unknown.has(id),updates:[],pointUnknown:pointUnknown.has(id),points:[],unitUnknown:unitUnknown.has(id)};
-  const pending={unknown:hasFields||v===null,updates:[],pointUnknown:hasPoints,points:[],unitUnknown:hasUnits};
+  const hasParameters=v?.finding_parameter_path_changes!==undefined||parameterUnknown.has(id);
+  if(!hasPoints&&!hasFields&&!hasUnits&&!hasParameters&&v!==null)return null;
+  const result={unknown:unknown.has(id),updates:[],pointUnknown:pointUnknown.has(id),points:[],unitUnknown:unitUnknown.has(id),
+   parameterUnknown:hasParameters};
+  const pending={unknown:hasFields||v===null,updates:[],pointUnknown:hasPoints,points:[],unitUnknown:hasUnits,parameterUnknown:hasParameters};
   if(blocked||!r||excluded.has(id)||v===null)return pending;
   if(v?.finding_field_changes===undefined&&v?.finding_point_changes===undefined&&v?.finding_unit_source_changes===undefined)return result;
   const list=v.finding_field_changes,e=c.engineering_audit,eng=v.engineering;
@@ -5591,15 +6389,21 @@ function fieldChangeIndex(doc){
    seen.add(finding);
    result.updates.push({finding,key,before,after});
   }
+  if(hasParameters&&!parameterUnknown.has(id)){
+   result.priorParameters=priorParameters(c,v.finding_parameter_path_changes,result.updates);
+   result.parameterUnknown=!result.priorParameters;
+  }
   return result;
  };
 }
 // 同名键并不保证是同一测点。仅为来源可辨的参数声明提供直达链接。
 function changeFieldLinks(c,update,group){
  const doc=c.engineering_audit?.original_input;
+ if(!legacyParameterRows.has(c)||reviewPairing.get(c)?.delta?.parameterUnknown)return group.map(code).join('、');
  if(!doc||doc.scaling||!['V2_optimistic','V2_unverified','V2_benchmark_exempt','D1_out_of_domain'].includes(update.key))
   return group.map(code).join('、');
  return group.map(k=>isRecord(doc.params)&&Object.hasOwn(doc.params,k)&&
+    !(Array.isArray(doc.operating_points)&&doc.operating_points.some(p=>isRecord(p)&&Object.hasOwn(p,k)))&&
     !rawSections.some(s=>s!=='params'&&isRecord(doc[s])&&Object.hasOwn(doc[s],k))?
    inputLinks(c,[k]):code(k)).join('、');
 }
@@ -5686,6 +6490,57 @@ function reviewSignals(c){
  return '<div id="reviewSignals" class="case-note">本报告对照摘要　'+marks.join(' · ')+'<br>'+hint+
   ' <a href="#original">查看本轮原值 ↓</a></div>';
 }
+// 精简行没有完整的热凭据。只传递已记录的警告，不能根据本轮缺少标记推断上轮问题消除。
+function reviewArchiveIndex(doc,gaps){
+ const {comparison:s}=doc,marks=new Map(),unbound=new Set(),blocked=new Set();
+ const counts=new Map();
+ for(const r of doc.rows)if(reviewId(r?.case_id))counts.set(r.case_id,1+(counts.get(r.case_id)||0));
+ for(const group of [s.ambiguous,s.added,s.absent,s.failed_ids,doc.duplicate_ids]){
+  if(Array.isArray(group))for(const id of group)blocked.add(id);
+ }
+ for(const f of doc.failures??[])blocked.add(f?.case_id);
+ const hasList=Object.hasOwn(s,'archive_warnings');
+ const reportId=id=>typeof id==='string'&&/^R-[0-9a-f]{32}$/.test(id);
+ const valid=Array.isArray(s.archive_warnings)&&isRecord(doc.versions)&&Object.keys(doc.versions).length>0&&
+  sameQueryRecord(s.current_version,doc.versions)&&Array.isArray(s.changes)&&s.changes.every(d=>reviewId(d?.case_id))&&
+  (doc.report_id==null||reportId(doc.report_id))&&(s.reference_report_id==null||
+   reportId(s.reference_report_id)&&s.reference_report_id!==doc.report_id);
+ const changes=new Map();
+ for(const d of valid?s.changes:[]){
+  if(changes.has(d.case_id))unbound.add(d.case_id);
+  changes.set(d.case_id,d);
+ }
+ let unmatched=hasList&&!valid;
+ for(const warn of valid?s.archive_warnings:[]){
+  const id=warn?.case_id;
+  if(!reviewId(id)||!counts.has(id)){unmatched=true;continue}
+  if(marks.has(id)||counts.get(id)!==1||blocked.has(id)||
+   ![warn.before,warn.after].every(v=>v===null||v===thermalArchiveCode)||(!warn.before&&!warn.after)){
+   unbound.add(id);continue;
+  }
+  marks.set(id,warn);
+ }
+ return (c,uncertain)=>{
+  const x=marks.get(c.case_id),changed=changes.get(c.case_id);
+  if(unbound.has(c.case_id)||(!x&&unmatched))return 'unbound';
+  if(!x)return null;
+  if(uncertain||gaps?.invalid.has(c.input_sequence)||!!x.after!==disputedReports.has(c.engineering_audit??c)||
+    changed&&(changed.after!==c.status||changed.engineering?.after?.status!==c.engineering_audit?.status))
+   return 'unbound';
+  return x.before?(x.after?'both':'before'):'after';
+ };
+}
+function reviewArchiveNotice(c){
+ const state=reviewPairing.get(c)?.archive;
+ if(!state)return '';
+ const message={
+  before:'基准轮有热凭据警告。本轮未记录警告，精简行无法证明问题已消除。',
+  after:'本轮有热凭据警告。基准轮未记录警告。',
+  both:'基准轮和本轮均有热凭据警告。',
+  unbound:'本批的热凭据警告与两轮记录无法可靠配对。请核对编号与报告版本。'
+ };
+ return '<aside class="caution" data-review-archive="'+state+'">'+message[state]+' 两轮对照暂缓送审，请核对原报告。</aside>';
+}
 function bindReviewPairing(doc,rows,gaps){
  const summary=doc.comparison;
  if(!isRecord(summary))return;
@@ -5703,7 +6558,7 @@ function bindReviewPairing(doc,rows,gaps){
  }else if(declared!==undefined||summary.partial===true||missing){
   message='失败记录的编号情况待核实。请核对两轮报告的 failures 列表，必要时用原表重跑。';
  }
- const deltaFor=fieldChangeIndex(doc),signalsFor=reviewSignalIndex(doc,gaps);
+ const deltaFor=fieldChangeIndex(doc),signalsFor=reviewSignalIndex(doc,gaps),archiveFor=reviewArchiveIndex(doc,gaps);
  const ambiguous=new Set(Array.isArray(summary.ambiguous)?summary.ambiguous.filter(reviewId):[]);
  const failed=new Set(Array.isArray(summary.failed_ids)?summary.failed_ids.filter(reviewId):[]);
  for(const c of rows){
@@ -5711,7 +6566,8 @@ function bindReviewPairing(doc,rows,gaps){
    failed.has(c.case_id)?'其中一轮读取或审计失败，无法按此编号配对。请核对两轮失败记录。':'';
   const delta=deltaFor(c,!!(message||note));
   const signals=signalsFor(c,!!(message||note));
-  if(message||note||delta||signals)reviewPairing.set(c,{message,note,delta,signals});
+  const archive=archiveFor(c,!!(message||note));
+  if(message||note||delta||signals||archive)reviewPairing.set(c,{message,note,delta,signals,archive});
  }
 }
 function reviewPairingNotice(c){
@@ -5747,26 +6603,22 @@ function reviewRowView(c){
   (reviewDuplicates.has(c)?'<p class="caution">编号重复，无法按此编号配对两轮记录。请核对同名行和批次失败记录，确认各自的编号后重跑。</p>':
    notice?'<p class="caution">'+notice+'</p>':'')+
   (e?'<p>兼容状态 '+code(c.status)+'</p>':'')+
-  '<p>当前为 review.json。完整异常明细和部位示意请打开同批次的 audit.json。</p>'+records+reviewSignals(c)+reviewUnits(c)+reviewChangeView(c)+sheetEvidence(c)+sheetGuide(c)+'</section>';
- if(!e)return intro+'<p class="caution">未记录工程三态。历史结论 '+code(c.status)+' 仅供查阅。</p>';
+  '<p>当前为 review.json。完整异常明细和部位示意请打开同批次的 audit.json。</p>'+records+reviewSignals(c)+reviewUnits(c)+parameterView(c)+reviewChangeView(c)+sheetEvidence(c)+sheetGuide(c)+'</section>';
+ if(!e)return (disputedReports.has(c)?archiveAlert():'')+intro+'<p class="caution">未记录工程三态。历史结论 '+code(c.status)+' 仅供查阅。</p>';
  return engineeringSummary(c,reviewConservative(c))+intro+checkGroups(e,c)+rawInputs(e.original_input,e.case_hash,e.declarations,[],
-  reviewPairing.get(c)?.delta?.points.flatMap(d=>d.after)??[]);
+  reviewPairing.get(c)?.delta?.points.flatMap(d=>d.after)??[],c);
 }
 function readReviewRow(r,trace,i){
  const e=r.engineering_audit;
  if(typeof r.case_id!=='string'||!r.case_id.trim()||
-    !['AUDIT_PASS','AUDIT_REVIEW','AUDIT_BLOCKED','POINT_PASS','BOX_PASS','MODEL_REVIEW',
-      'MODEL_FAIL','SOLVER_UNKNOWN','COUPLING_FAILED'].includes(r.status)||
+    !legacyResults.has(r.status)||
     (r.legacy_display!=null&&r.legacy_display.status!==r.status)||
     [r.block_codes,r.review_codes].some(a=>a!=null&&!strings(a))||r.audit!=null||r.mode!=null||r.kind!=null)
   throw new ReportFormatError('预审记录不完整，或混入了其他类型的报告。');
  if(e!=null){
-  if(!['PASS','BLOCK','INCOMPLETE'].includes(e.status)||!Array.isArray(e.checks)||
-     !['executed','unreviewed','not_applicable','required_unreviewed'].every(k=>strings(e.coverage?.[k])))
-   throw new ReportFormatError('工程状态不完整。');
-  if((e.original_input?.case_id!=null&&e.original_input.case_id!==r.case_id)||
-     (e.legacy_status!=null&&e.legacy_status!==r.status))
-   throw new ReportFormatError('预审行的案例标识或兼容结论不一致。');
+  if(e.original_input?.case_id!=null&&e.original_input.case_id!==r.case_id)
+   throw new ReportFormatError('预审行的案例标识与原始输入不一致。');
+  checkEngineeringRecord(e,r.case_id,r.status,r.block_codes?.length>0,null,r.plugins);
  }
  if(trace!==undefined){
   const t=trace[i];
@@ -5777,6 +6629,9 @@ function readReviewRow(r,trace,i){
  }
  const c={case_id:r.case_id,input_sequence:r.input_sequence,status:r.status,engineering_audit:e,
   block_codes:r.block_codes,review_codes:r.review_codes,limited:true};
+ if(queryDispute(r))disputedReports.set(e??c,null);
+ if(e&&Object.hasOwn(r,'finding_parameter_paths'))parameterRows.set(c,readParameterLocations(r));
+ else if(e&&parameterOrigin(r,true))legacyParameterRows.add(c);
  if(e&&c.block_codes?.includes('V1_unit')&&Object.hasOwn(r,'finding_unit_sources'))
   reviewUnitRows.set(c,verifiedUnitRows.get(r)??null);
  if(Object.hasOwn(r,'csv_numeric_plan')||Object.hasOwn(r,'csv_numeric_plan_sha256'))
@@ -5847,14 +6702,18 @@ function readBundle(doc){
   if(!isRecord(r)||!isRecord(r.audit)||typeof r.case_id!=='string'||!r.case_id.trim()||
      !isRecord(item.explain)||item.case_id!==r.case_id||item.input_sequence!==(r.input_sequence??null)||
      item.case_hash!==(r.provenance?.case_hash??null))throw Error();
+  const held=queryDispute(item.locate);
   function verify(q,mode){
+   if(queryDispute(q)!==held)
+    throw new ReportFormatError('快速定位与判据解释的归档警告不一致，请从同一份报告重新导出。');
    if(q?.mode!==mode||q.case_id!==item.case_id||q.case_hash!==item.case_hash||
       q.input_sequence!==item.input_sequence||q.status!==(r.engineering_audit?.status??null)||
       !Array.isArray(q.findings))throw Error();
    const e=r.engineering_audit,input=isRecord(e?.original_input);
    // 同一输入可按不同用途重跑，哈希与工程状态均相同仍不足以绑定查询。
    for(const key of ['purpose','required_configuration','coverage','status_reasons']){
-    if(Object.hasOwn(q,key)&&!sameQueryRecord(q[key],e?.[key]??null))
+    const required=key==='status_reasons'&&e?.thermal_limit_comparison!=null;
+    if((required||Object.hasOwn(q,key))&&!sameQueryRecord(q[key],e?.[key]??null))
      throw new ReportFormatError('聚合查询的必审范围、覆盖或状态依据与本案报告不符，请从同一份报告重新导出。');
    }
    if((q.original_inputs_available??false)!==input||
@@ -5878,11 +6737,12 @@ function readBundle(doc){
   for(const row of r.engineering_audit?.checks??[]){
    if(!Object.hasOwn(item.explain,row.check))throw Error();
   }
-  if(!r.engineering_audit&&(!r.consistency?.coverage||!r.validation||!r.params)){
-   reportRecord('报告原文',r);
-   return {...r,limited:true};
-  }
-  return readFullReport(r);
+  if(held&&isRecord(r.engineering_audit))disputedReports.set(r.engineering_audit,r);
+  const limited=!r.engineering_audit&&(!r.consistency?.coverage||!r.validation||!r.params);
+  const c=limited?{...r,limited:true}:readFullReport(r);
+  if(limited)reportRecord('报告原文',r);
+  if(held&&!r.engineering_audit)disputedReports.set(c,r);
+  return c;
  });
 }
 function changeSection(mode,check){
@@ -6044,7 +6904,9 @@ function batchNav(){
  const items=matchingCases(),at=items.findIndex(x=>x.i===caseIndex);
  const filters=[['all',batchGaps?.hidden.length||batchFailures?'可展示':'全部'],['BLOCK','拦截'],['INCOMPLETE','未完成'],['PASS','通过'],['legacy','旧版']].map(([k,t])=>{
   const total=k==='all'?D.cases.length:D.cases.filter(x=>reportState(x)===k).length;
-  return total?btn('filter',k,statusFilter===k,t+' '+total):'';
+  const count=k==='all'?0:D.cases.filter(c=>reportState(c)===k&&disputedReports.has(c.engineering_audit??c)).length;
+  const title=count?(k==='PASS'?'原记录 PASS':t)+' '+total+'（待核 '+count+'）':t+' '+total;
+  return total?btn('filter',k,statusFilter===k,title):'';
  });
  return '<nav class="batchnav" aria-label="筛选报告">'+filters.join('')+
  '<span class="position">当前 '+(at+1)+' / '+items.length+'</span>'+
@@ -6055,6 +6917,7 @@ function optionLabel(c,i){
  const seq=batchGaps?.invalid.has(c.input_sequence)?null:c.input_sequence;
  const place=csvOrigins.get(c);
  return reportPosition(seq,batchGaps?.positions[i]??i+1,!!batchGaps)+' · '+c.case_id+' · '+(c.engineering_audit?.status??'旧版')+
+  (disputedReports.has(c.engineering_audit??c)?' · 热凭据待核':'')+
   (place?.sheet?' · 表 '+place.sheet+' · 第 '+place.line+' 行':'');
 }
 function inputLinks(c,fields){
@@ -6163,7 +7026,11 @@ function bindImport(){
   const id=++loadId;
   try{
    if(f.size>16*1024*1024)throw new ReportFormatError('文件超过 16 MiB，请拆分批次。');
-   const obj=await parseReportFile((await f.text()).replace(/^\uFEFF/,''));
+   let reportText;
+   const bytes=await f.arrayBuffer();
+   try{reportText=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
+   catch{throw new ReportFormatError('请提供 UTF-8 编码的报告文件。')}
+   const obj=await parseReportFile(reportText);
    if(id!==loadId||!input.isConnected||input!==$('#file'))return;
    const packed=obj?.kind==='mdca.query-bundle',review=obj?.generated_by==='review.py';
    if(review&&(obj.schema!=='1.0'||!Array.isArray(obj.rows)||obj.kind!=null||obj.mode!=null||
@@ -6252,6 +7119,9 @@ function thermalEvidence(c){
 }
 function warnings(c){
  const alerts=[];
+ // 异常报告可回看原表位置。身份不同的输入不能作为本案补件依据，也不给出按列填表提示。
+ const id=c.engineering_audit?.original_input?.case_id;
+ if(id!=null&&id!==c.case_id)alerts.push('案例标识与所附原始输入不一致，请先核实归属。不要据此补填本案。');
  const units=c.issues.filter(x=>x.code==='V1_unit');
  for(const x of units)alerts.push('单位错误 · '+esc(x.message));
  if(c.engineering_audit&&units.length){
@@ -6598,6 +7468,30 @@ function mrOriginMatches(origin,meta){
  return match('unknown',['result_origin_unknown'],['result_origin_evidence']);
 }
 
+const mrRestartNote='同一文件内出现重复表头，后续读数只供回查。请分开导入完整结果表。';
+// 完整签名或首批数据之后出现新表头即隔离后段。开头连续的空表头不截断。
+function mrRestartLine(data){
+ const needed=new Set(data.result_type==='EMagnetic'?['电磁','矢量图','等效电路']:
+  ['Node Temperatures','Node to Node Thermal Resistances','Node to Node Heat Flow']);
+ // 与 Python str.strip 对齐。仅识别可疑表头，字段名、原值与原始行号不变。
+ const trimCell=s=>s.replace(/[\u001c-\u001f\u0085]/g,' ').trim();
+ let hasValues=false;
+ for(const r of data.rows){
+  const header=r.cells?.length&&['驱动','温度'].includes(trimCell(r.cells[0]))&&
+     r.cells.slice(1).every(c=>!trimCell(c));
+  if(header&&(!needed.size||hasValues)){
+   if(!Number.isSafeInteger(r.line)||r.line<1)throw Error();
+   return r.line;
+  }
+  if(!header&&r.kind==='data'&&r.cells.some(c=>trimCell(c)))hasValues=true;
+  if(r.kind==='section'){
+   if(!Number.isSafeInteger(r.line)||r.line<1||r.cells?.[0]!==r.section)throw Error();
+   needed.delete(r.section);
+  }
+ }
+ return null;
+}
+function mrAmbiguous(item,line){return Number.isSafeInteger(item?.restartLine)&&line>=item.restartLine}
 function mrValidate(d,key,sha){
  if(d?.result_type!==key||d.sha256!==sha||!Array.isArray(d.rows)||!d.result_origin?.declarations||
    !Array.isArray(d.result_origin.reasons)||!Array.isArray(d.result_origin.missing)||
@@ -6641,7 +7535,7 @@ async function mrRead(key,file,old=null,meta={}){
    if(Object.hasOwn(errors,data.error))error=errors[data.error];
    throw Error();
   }
-  const rows=mrValidate(data,key,sha);
+  const rows=mrValidate(data,key,sha),restartLine=mrRestartLine(data);
   if(!mrOriginMatches(data.result_origin,meta)){
    error='返回的来源与这次声明不一致，未应用。请重新核对。';throw Error();
   }
@@ -6654,7 +7548,7 @@ async function mrRead(key,file,old=null,meta={}){
   const state=old||{key,buffer,sha,section:'',query:'',page:0,line:rows[0].line,target:'',open:false};
   if(!old||old.sha!==sha||JSON.stringify(old.origin)!==JSON.stringify(data.result_origin))drDetach(false,key);
   if(mrFiles.has(key))emReview.reset(mrFiles.get(key));
-  state.rows=rows;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
+  state.rows=rows;state.restartLine=restartLine;state.origin=data.result_origin;state.draft={...state.origin.declarations};state.open=false;
   mrFiles.set(key,state);mrActive=key;mcFeedback='';
   if($('#mcNotice'))$('#mcNotice').textContent='';
   mrMessage(old?'已检查声明，来源真实性仍需人工核对。':'');
@@ -6702,6 +7596,7 @@ const emReview=(()=>{
   result_origin_unknown:'先标注电磁结果的来源',result_origin_invalid:'来源声明无效',result_origin_conflict:'已有解与重算记录冲突',
   recalculation_unconfirmed:'已有重算编号，待补证据',export_recalculation_isolated:'导出时触发重算，当前结果已隔离',
   same_solution_confirmation_required:'待确认同次求解',basis_confirmation_required:'待确认取值口径',
+  ambiguous_result_table_restart:mrRestartNote,
   missing_field:'缺少指定分区的原字段',duplicate_field:'同分区多条同名值',invalid_unit:'单位与原生口径不符',invalid_value:'读数不适用或无效',
   precondition_unmet:'未满足复算条件，请核对输出功率',numeric_comparison_unavailable:'数值精度或范围无法可靠比较',
   C2_copper_loss_mismatch:'请核对相电流、铜耗范围与电阻温度。',C3_mech_power_mismatch:'请核对同一转速下的轴转矩与输出功率。',
@@ -6723,6 +7618,49 @@ const emReview=(()=>{
   if(!sessions.has(item))sessions.set(item,{id:0,data:null,loading:false,error:'',same:false,basis:false,raw:false,focus:''});
   return sessions.get(item);
  }
+ // C2a/C3b 的参考值和误差分别由精确分数转成 JSON 数值。
+ // 直接把两个已取整的数相减会丢掉边界信息。这里只复核回执，界面仍取内核结论。
+ function numericReceipt(id,raw){
+  const [p,a,b]=raw.map(Number),eff=id==='C3b';
+  // 复核服务的浮点参考投影及有限性。显示值取自回执，不能用已舍入的参考值验证精确边界。
+  const mechanical=id==='C3a';
+  let projected,projectedError;
+  if(mechanical){
+   projected=b*(2*Math.PI*a/60);
+   projectedError=Math.abs(p-projected)/Math.max(projected,1e-12);
+   if(!Number.isFinite(projectedError)||!Number.isFinite(projected)||projected===0&&a!==0&&b!==0)return null;
+  }else if(eff?!(a>0&&Number.isFinite(a+b)&&Number.isFinite((1-b/a)*100)):!Number.isFinite(3*(a**2)*b))return null;
+  // 判据取已绑定的 CSV 原文。先经 Number 再转回字符串会改变临界判定。
+  const parts=raw.map(abParts);
+  const digits=Math.max(12,...parts.map(([,e])=>-e)),scale=10n**BigInt(digits);
+  const [reported,x,y]=parts.map(([n,e])=>n*10n**BigInt(e+digits));
+  const abs=n=>n<0n?-n:n;
+  if(mechanical){
+   // 与 precision.PI_APPROX 的十进制截取一致。T × n × π / 30，保留分母下限。
+   const pi=314159265358979323846264338327950288419716939937510582097494459230781640628620899862803482534211706798214808651328230664709384460955058223172535940812848n;
+   const num=pi*x*y,den=30n*10n**152n*scale*scale,floor=den/10n**12n;
+   const diff=abs(reported*den-num*scale),divisor=scale*(num>floor?num:floor);
+   const r=ratioNumber(diff,divisor);
+   return {ref:projected,error:Number.isFinite(r)?r:projectedError,
+           limit:0.015,count:1000n*diff>15n*divisor?1:0,severity:'BLOCK'};
+  }
+  // 同一十进制尺度下，C2a 用相对误差（分母下限 1e-12），C3b 用百分点。
+  const num=eff?100n*x:3n*x*x*y,den=eff?x+y:scale**3n;
+  const ref=ratioNumber(num,den);
+  if(!Number.isFinite(ref)||ref===0&&num!==0n)return null;
+  const floor=den/10n**12n;
+  const diff=abs(reported*den-num*scale);
+  const divisor=scale*(eff?den:num>floor?num:floor);
+  const error=ratioNumber(diff,divisor),limit=eff?8n:3n;
+  if(!Number.isFinite(error))return null;
+  let alternate=false;
+  if(eff){
+   const difference=abs(reported*x-100n*(x-y)*scale);
+   if(!Number.isFinite(ratioNumber(difference,scale*x)))return null;
+   alternate=100n*difference<=limit*scale*x;
+  }
+  return {ref,error,limit:Number(limit)/100,count:100n*diff>limit*divisor?1:0,severity:alternate?'REVIEW':'BLOCK'};
+ }
  function verify(d,item,run,schema=sourceFields,same=run,basis=run){
   function ok(v){if(!v)throw Error()}
   ok(d.sha256===item.sha&&d.origin.status===item.origin.status&&d.ready===run&&eq(d.origin.reasons,item.origin.reasons)&&eq(d.origin.missing,item.origin.missing));
@@ -6743,6 +7681,7 @@ const emReview=(()=>{
    const faults=new Set();
    if(!matching.length)faults.add('missing_field');
    if(matching.length>1)faults.add('duplicate_field');
+   if(matching.some(r=>mrAmbiguous(item,r.line)))faults.add('ambiguous_result_table_restart');
    for(const v of f.records){
     const r=rows.get(v.line),text=r.fields.value.value,original=r.fields.unit.value;
     const numeric=text.length<=128&&/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(text);
@@ -6766,10 +7705,12 @@ const emReview=(()=>{
    ok(eq(c.fields,keys)&&Array.isArray(c.reasons)&&Array.isArray(c.findings));
    const required=keys.map(k=>d.fields.find(f=>f.key===k));
    const reasons=[...new Set([...gate,...required.flatMap(f=>f.reasons)])];
+   const values=reasons.length?null:required.map(f=>f.records[0].raw_value);
+   const receipt=values&&numericReceipt(c.id,values);
    if(c.status==='SKIPPED'){
     if(!reasons.length){
-     const x=Number(required[1].records[0].raw_value);
-     reasons.push(c.id==='C3b'&&x===0?'precondition_unmet':'numeric_comparison_unavailable');
+     ok(!receipt);
+     reasons.push(c.id==='C3b'&&Number(values[1])===0?'precondition_unmet':'numeric_comparison_unavailable');
     }
     ok(!c.findings.length&&eq(c.reasons,reasons)&&z===null);continue;
    }
@@ -6780,15 +7721,14 @@ const emReview=(()=>{
    ok(z.unit===(eff?'%':'W')&&z.residual_unit===(eff?'percentage_point':'W')&&m.kind===(eff?'absolute_difference':'relative_error')&&
     m.display_factor===(eff?1:100)&&m.unit===(eff?'percentage_point':'ratio'));
    // 只校验响应与本次输入的对应关系，判定及数值仍取自内核。
-   const [,x,y]=keys.map(k=>Number(d.fields.find(f=>f.key===k).records[0].raw_value));
-   const ref=eff?x/(x+y)*100:c.id==='C2a'?3*(x*x)*y:y*(2*Math.PI*x/60);
-   const diff=Math.abs(z.residual);
-   const tol=eff?0.08:c.id==='C2a'?0.03:0.015;
-   const expected=eff?(Math.abs(z.reported-(1-y/x)*100)<=tol?'REVIEW':'BLOCK'):'BLOCK';
-   ok(Number.isFinite(ref)&&(ref!==0||x===0||y===0)&&Math.abs(z.reference-ref)<=Math.abs(ref)*4*Number.EPSILON);
-   ok(m.value===(eff?diff:diff/Math.max(z.reference,1e-12))&&m.threshold===tol&&c.findings.every(v=>v.severity===expected));
-   ok(c.findings.length===(m.value>m.threshold?1:0)&&c.findings.every(v=>findings[v.code]?.[0]===c.id&&findings[v.code]?.[1]===v.severity));
+   ok(receipt&&m.threshold===receipt.limit&&z.reference===receipt.ref&&m.value===receipt.error);
+   ok(c.findings.length===receipt.count&&c.findings.every(v=>v.severity===receipt.severity&&
+    findings[v.code]?.[0]===c.id&&findings[v.code]?.[1]===v.severity));
   }
+ }
+ function emDeclared(c,side){
+  const key=defs[c.id][2][0],r=side.fields.find(f=>f.key===key).records[0],z=c.comparison;
+  return '申报 '+r.raw_value+' '+z.unit+'（CSV L'+r.line+'）';
  }
  function card(c,s){
   const [name,formula,keys]=defs[c.id],f=c.findings[0],z=c.comparison;
@@ -6802,9 +7742,10 @@ const emReview=(()=>{
     '<div class="emLine"><span>'+(eff?'绝对偏差':'相对误差')+' '+mark(m.value,metricUnit,m.display_factor)+'</span>'+
     '<span>超过 '+mark(m.threshold,metricUnit,m.display_factor)+' 触发</span></div>'+
     (f?'<div class="emWhy">'+esc(hints[f.code])+'<br><span class="emCode">'+esc(f.code)+'</span></div>':'');
-   evidence+='<details class="emExact"><summary>展开比较原值</summary><div>申报 '+z.reported+' '+z.unit+'　复算 '+z.reference+' '+z.unit+
-     '　残差 '+z.residual+' '+(eff?metricUnit:'W')+'<br>'+(eff?'绝对偏差（百分点）':'相对误差（比值）')+'　'+m.value+
-     (m.value>m.threshold?' &gt; ':' ≤ ')+m.threshold+'</div></details>';
+   evidence+='<details class="emExact"><summary>展开比较原值</summary><div>'+esc(emDeclared(c,s.data))+'　复算 '+z.reference+' '+z.unit+
+     '　残差（浮点显示） '+z.residual+' '+(eff?metricUnit:'W')+'<br>'+(eff?'绝对偏差（百分点）':'相对误差（比值）')+'　'+m.value+
+     (f&&m.value===m.threshold?'（显示值与阈值 '+m.threshold+' 相同，精确比较超阈）':(m.value>m.threshold?' &gt; ':' ≤ ')+m.threshold)+
+     (c.id==='C3a'?'<br>相对误差使用高精度 π 计算。复算值与残差按浮点数显示，末位可能有舍入差异。':'')+'</div></details>';
   }else{
    const reasons=c.reasons.filter(r=>!(s.same&&r==='same_solution_confirmation_required'||s.basis&&r==='basis_confirmation_required'));
    evidence='<div class="emWhy">'+esc(reasons.length?explain(reasons):'等待执行核对')+'</div>';
@@ -6853,7 +7794,7 @@ const emReview=(()=>{
     body+='<div class="emLayout"><div class="emBox"><div class="emTitle"><b>电磁一致性</b><span role="status" class="emInfo">已执行 '+count+' / 3　未执行 '+(3-count)+(issues?'　需核对 '+issues:'')+'</span></div>'+
      d.checks.map(c=>card(c,s)).join('')+'<details class="emNote"><summary>核对范围与计算口径</summary>'+
      '<p>正向三相电动工况。C2a 用相电流有效值、同温相电阻和带载直流铜耗。C3a 用轴转矩与转速。C3b 核对系统效率和同边界总损耗，按百分点比较。</p>'+
-     '<p>残差为申报减复算，计算量显示至多 9 位有效数字，判据使用未舍入值。来源依据由人确认。本页不签发整机工程状态。</p>'+
+     '<p>摘要至多显示 9 位有效数字，残差按接口数值相减。展开比较原值可核对 CSV 申报和行号，判据按原表精度比较。来源依据由人确认。本页不签发整机工程状态。</p>'+
      '<p class="emCode">CSV SHA-256　'+item.sha+'</p></details></div>'+fields(d,s.focus)+'</div>';
    }
   }
@@ -6972,10 +7913,15 @@ const emReview=(()=>{
   const [x,e]=abParts(a);
   return abMagnitude([v*x,p+e-2]);
  }
+ // 仅匹配完整占位编号。verify_em_gui 用后端词表复核每个折叠后的编号。
+ const abPlaceholders=new Set(['NODATA','NOEVIDENCE','NOTCONFIRMED','NOTPROVIDED',
+  'TOBECONFIRMED','TOBEDETERMINED','TOBEPROVIDED','NOSOURCE','NORECORD',
+  'NOTYETCONFIRMED','NOTVERIFIED','TOBEVERIFIED']);
  function abIssue(r){
   if(r.kind==='strict')return '';
   if(!['absolute','relative_pct'].includes(r.kind)||r.value.length>64||!/^[0-9]+(?:\.[0-9]+)?$/.test(r.value))return 'value';
-  if(!/^[A-Z][A-Z0-9]{0,15}(?:-[A-Z0-9]{1,24}){1,4}$/.test(r.ref)||!rvProof(r.ref))return 'ref';
+  if(!/^[A-Z][A-Z0-9]{0,15}(?:-[A-Z0-9]{1,24}){1,4}$/.test(r.ref)||!rvProof(r.ref)||
+     abPlaceholders.has(r.ref.replaceAll('-','')))return 'ref';
   return r.approved?'':'approval';
  }
  function abClaim(b){
@@ -6992,6 +7938,14 @@ const emReview=(()=>{
   const left=abByKey(d.before),right=abByKey(d.after);
   const conditions=['n_rpm','U_bus','T_conductor',b.mode==='same_current'?'I_rms':'T_out'];
   const c=d.comparability,same=item.sha===second.sha;
+  // 旧服务仅返回明细。声明了对照范围时，必须与当前两张 CSV 和选定条件完全吻合。
+  if(Object.hasOwn(c,'scope')){
+   const scope=c.scope;
+   ok(isRecord(scope)&&eq(Object.keys(scope),['basis','fields','higher_precision_checked','other_conditions'])&&
+      scope.basis==='exported_csv_decimal'&&scope.other_conditions==='declared_only'&&
+      scope.higher_precision_checked===false&&Array.isArray(scope.fields)&&
+      scope.fields.length===conditions.length&&scope.fields.every((key,i)=>key===conditions[i]));
+  }
   const primary=abTarget(b.mode),tol=abClaim(b);
   const a0=abRaw(left[primary]),b0=abRaw(right[primary]),bound=abLimit(tol,a0);
   const difference=a0===null||b0===null?null:abMagnitude(abPair(a0,b0).difference);
@@ -7083,11 +8037,11 @@ const emReview=(()=>{
    case 'condition_mismatch':return field+'不一致';
   }
  }
- function abDetail(c){
+ function abDetail(c,side){
   const f=c.findings[0],z=c.comparison;
   const status=f?f.severity==='REVIEW'?'需复核':'异常':z?'已核对':'未执行';
-  const why=z?'申报 '+z.reported+' '+z.unit+'，复算 '+z.reference+' '+z.unit+'，残差 '+z.residual+' '+abUnit(z.residual_unit)+'，'+(z.metric.kind==='relative_error'?'相对误差（比值）':'绝对偏差（百分点）')+
-    z.metric.value+'，阈值 '+z.metric.threshold+(f?'。'+hints[f.code]:''):explain(c.reasons);
+  const why=z?emDeclared(c,side)+'，复算 '+z.reference+' '+z.unit+'，残差（浮点显示） '+z.residual+' '+abUnit(z.residual_unit)+'，'+(z.metric.kind==='relative_error'?'相对误差（比值）':'绝对偏差（百分点）')+
+    z.metric.value+'，阈值 '+z.metric.threshold+(f&&z.metric.value===z.metric.threshold?'（显示值相同，精确比较超阈）':'')+(f?'。'+hints[f.code]:''):explain(c.reasons);
   return '<p><b>'+c.id+' '+status+'</b>　'+esc(why)+'</p>';
  }
  function abBound(d){
@@ -7095,7 +8049,7 @@ const emReview=(()=>{
   const format=v=>v===null?'缺依据':esc(v)+' '+u;
   const policy=t?(t.kind==='absolute'?'绝对容差 '+format(t.value):'相对容差 '+esc(t.value)+'% × |A|'):'严格相等';
   return '<div class="abBound"><span>'+abLabels[k]+' · '+policy+'</span>'+
-   '<span>实际 |B − A|　<b>'+format(c.absolute_difference)+'</b></span>'+
+   '<span>CSV |B − A|　<b>'+format(c.absolute_difference)+'</b></span>'+
    '<span>允许上限（含）　<b>'+format(c.allowed_difference)+'</b></span>'+
    (t?'<span>工程师声明已获批准 · 依据　<b>'+esc(t.evidence_ref)+'</b></span>':'')+'</div>';
  }
@@ -7103,10 +8057,13 @@ const emReview=(()=>{
   const c=d.comparability,can=c.status==='comparable';
   const completed=d.metrics.filter(m=>m.status==='compared').length;
   const equiv=c.qualification==='EQUIVALENT';
-  const heading=can?(equiv?'工程等效':'严格相等')+' · 可对照 '+completed+' / '+d.metrics.length+' 项':'不可比 · 仅展示两侧原值';
+  const heading=can?(equiv?'CSV 申报值工程等效':'CSV 申报值严格相等')+' · 可对照 '+completed+' / '+d.metrics.length+' 项':'不可比 · 仅展示两侧原值';
   const ready=can?'差值 = B − A。百分数之差以百分点计，相对变化以 A 为基准。'+(d.mode==='same_current'?'等电流下的轴转矩可能不同。':'等转矩下的电流与损耗可能不同。'):
     c.reasons.map(abCause).map(esc).join(' · ');
   const band='<div class="abVerdict '+(can?equiv?'abOK abEquivalent':'abOK':'abHold')+'" role="status" data-qualification="'+c.qualification+'"><strong>'+abMode(d.mode)+'　'+heading+'</strong><span>'+ready+'</span></div>';
+  const scope='<div class="abBound abScope"><span>'+(c.scope?'':'旧接口 · ')+
+   '仅依据两份 CSV 的'+c.conditions.map(y=>abLabels[y.field]).join('、')+
+   '。未核对更高精度读数。磁钢温度等其他条件需由工程师另行核对。</span></div>';
   const cond=c.conditions.map(y=>{
    const equal=y.status==='equal',within=y.status==='equivalent';
    return '<div class="abCond '+(equal?'':within?'abWithin':'abBad')+'"><b>'+abLabels[y.field]+'</b><span>'+(equal?'一致':within?'容差内':y.status==='different'?'不同':'缺依据')+'</span>'+
@@ -7133,8 +8090,8 @@ const emReview=(()=>{
   }).join('');
   const summaries=[['A',d.before],['B',d.after]].map(([title,side])=>'<div><b>'+title+' · '+
     (side.ready?'已有解及取值口径由用户声明':side.origin.status==='export_recalculation'?'重算已隔离':'来源或口径待确认')+'</b>'+
-    '<small>CSV SHA-256　'+side.sha256+'</small>'+side.checks.map(abDetail).join('')+'</div>').join('');
-  return '<div id="abEvidence">'+band+abBound(d)+'<div class="abConditions">'+cond+'</div>'+
+    '<small>CSV SHA-256　'+side.sha256+'</small>'+side.checks.map(c=>abDetail(c,side)).join('')+'</div>').join('');
+  return '<div id="abEvidence">'+band+abBound(d)+scope+'<div class="abConditions">'+cond+'</div>'+
    '<div class="emBox">'+(can?'<div class="abLegend"><span>相对变化图　← 减少　0　增加 →　每侧 '+esc(num(span))+'%</span><label><input type="checkbox" id="abFilter"> 隐藏未变化项</label></div>':'')+
    '<div class="abScroll" tabindex="0" aria-label="A 与 B 的原始读数与差值"><table class="abTable"><thead><tr>'+
    '<th>指标与原字段</th><th>A · 基准</th><th>B · 对照</th><th>B − A</th><th>相对变化</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
@@ -7230,7 +8187,7 @@ const emReview=(()=>{
     if(!live())return;
     const rows=mrValidate(data,'EMagnetic',sha);
     if(!mrOriginMatches(data.result_origin,meta))throw Error();
-    b.file={buffer,sha,rows,origin:data.result_origin};
+    b.file={buffer,sha,rows,restartLine:mrRestartLine(data),origin:data.result_origin};
    }
    if(!live())return;
    render(item);
@@ -7400,6 +8357,7 @@ function mrSide(item,row){
  if(!row){side.innerHTML='<div class="mrdetail">选择一行查看证据。'+details+'</div>';return}
  const f=row.fields;
  side.innerHTML='<div class="mrdetail"><h3 class="mrraw">'+esc(mrField(row))+'</h3>'+
+ (mrAmbiguous(item,row.line)?'<p role="status">'+mrRestartNote+'</p>':'')+
  '<div class="mrval">'+esc(f.value.value||'空白')+' <small>'+esc(f.unit.value||'单位未标')+'</small></div>'+
  '<div class="mrevidence">'+esc(row.section)+' · 分区行 '+row.section_line+'<br>原表行 '+mrLines(row)+' · 数值列 '+f.value.column+' · 单位列 '+f.unit.column+
  (f.node_number&&!f.node_name.value?'<br>节点名称为空，需回查热网络图。':'')+'</div>'+
@@ -7998,16 +8956,17 @@ const hasNoChecks=c=>c.audit.overall_status==='AUDIT_PASS'&&c.coverage.audited_c
 function summary(c){
  const {coverage:cv,audit,v}=c;
  const blocks=c.issues.filter(it=>it.severity==='BLOCK');
+ const blockCount=v.block_count;
  const heat=blocks.filter(it=>Object.hasOwn(checkNames,it.code)).length;
  const inputs=blocks.filter(it=>it.code==='V2_optimistic').length;
- const breakdown=heat+inputs===v.block_count&&v.block_count>0?
+ const breakdown=heat+inputs===blockCount&&blockCount>0&&blocks.length===blockCount?
   '<span class="breakdown">'+(heat?'<span>'+heat+' 项热模型矛盾</span>':'')+
   (inputs?'<span>'+inputs+' 项输入未经验证，取值偏乐观</span>':'')+'</span>':'';
  const verdict=hasNoChecks(c)?'口径通过，未做自洽性检查':
   ({AUDIT_BLOCKED:'数据未通过审计',AUDIT_REVIEW:'需要人工复核',AUDIT_PASS:'已检查的项目通过'}[audit.overall_status]??audit.overall_status);
  return '<div class="panel metrics">'+
-  '<div class="metric"><small>审计结论 '+code(audit.overall_status)+'</small><span class="value verdict'+(v.block_count?' danger':'')+'">'+esc(verdict)+'</span></div>'+
-  '<div class="metric"><small>拦截项合计</small><span class="count"><span class="value'+(v.block_count?' danger':'')+'">'+v.block_count+'</span>'+breakdown+'</span></div>'+
+  '<div class="metric"><small>审计结论 '+code(audit.overall_status)+'</small><span class="value verdict'+(blockCount?' danger':'')+'">'+esc(verdict)+'</span></div>'+
+  '<div class="metric"><small>原校验记录拦截数</small><span class="count"><span class="value'+(blockCount?' danger':'')+'">'+blockCount+'</span>'+breakdown+'</span></div>'+
   '<div class="metric"><small>自洽性检查</small><span class="value">'+cv.audited_count+'<span class="total"> / '+cv.total+' 项</span></span></div></div>';
 }
 // Keep the audit's own reference, residual and precision. No thermal calculation here.
@@ -8035,6 +8994,8 @@ function issueDetail(it,current=D.cases[caseIndex]){
   }
   if(d.Tr_fingerprint)rows.push(['转子线索',code(d.Tr_fingerprint)+' · 核对热阻是否误接绕组节点']);
  }
+ if(it.code==='C2_copper_loss_mismatch'&&current?.engineering_audit?.original_input?.case_id===current?.case_id)
+  note=currentNote(d,current);
  if(it.code==='I2_negative_implied_Rws')note='<p>按给定的损耗和散热条件反推，绕组到定子的热阻非正。请核对申报温度和热阻。</p>';
  if(it.code==='D1_out_of_domain'&&validationParam(current,it)){
   const unit=current.params[it.params[0]].unit;
@@ -8049,12 +9010,14 @@ function issueRow([it,i]){
  const d=it.detail??{},open=i===issueSel,p=it.params?.[0];
  const title=it.parts.includes('data')&&Object.hasOwn(fieldNames,p)?esc(fieldNames[p])+code(p):esc(checkNames[it.code]??it.code);
  const unitSource=it.code==='V1_unit'?issueField(D.cases[caseIndex],it):null;
+ const rotor=it.code==='I1_kcl_violation'&&d.comparison?.Tr_exceeded===true&&
+  d.comparison?.Tw_exceeded!==true&&!!temperatures(d,'Tr');
  const brief=unitSource&&(unitKeys.has(unitSource.path)||pointAddress(unitSource.path))?
-  '<span class="unit-place">'+code(unitSource.path)+'</span>':it.code==='I1_kcl_violation'?temperatures(d,'Tw'):
+  '<span class="unit-place">'+code(unitSource.path)+'</span>':it.code==='I1_kcl_violation'?temperatures(d,rotor?'Tr':'Tw'):
   it.code==='I2_negative_implied_Rws'&&Number.isFinite(d.Rws_implied_given_Rsa_KpW)?
    '<span class="single"><small>绕组到定子</small>'+quantity(d.Rws_implied_given_Rsa_KpW,'K/W')+'</span>':'';
  return '<div><button type="button" class="finding" data-action="issue" data-v="'+i+'" aria-expanded="'+open+'" aria-controls="evidence-'+i+'">'+
-  '<span class="detail-line"><strong>'+title+'</strong>'+status(it.severity)+'</span>'+brief+'</button>'+
+  '<span class="detail-line"><strong>'+title+(rotor?' · 转子 Tr':'')+'</strong>'+status(it.severity)+'</span>'+brief+'</button>'+
   '<div class="item-body" id="evidence-'+i+'"'+(open?'':' hidden')+'>'+(open?issueDetail(it):'')+'</div></div>';
 }
 function overviewContent(){
@@ -8075,19 +9038,20 @@ function overviewContent(){
 function overview(){
  if(query)return queryView(query);
  const c=D.cases[caseIndex];
- if(reviewRows.has(c))return toolbar()+reviewPairingNotice(c)+reviewRowView(c);
- if(c.limited)return toolbar()+'<section class="panel auditlist"><h2>'+esc(c.case_id)+' · 旧版报告</h2><p>未记录工程三态。历史结论 '+code(c.audit.overall_status??'未记录')+'</p>'+reportRecord('报告原文',bundle[caseIndex].report)+'</section>';
+ if(reviewRows.has(c))return toolbar()+reviewPairingNotice(c)+reviewArchiveNotice(c)+reviewRowView(c);
+ if(c.limited)return toolbar()+(disputedReports.has(c)?archiveAlert():'')+'<section class="panel auditlist"><h2>'+esc(c.case_id)+' · 旧版报告</h2><p>未记录工程三态。历史结论 '+code(c.audit.overall_status??'未记录')+'</p>'+reportRecord('报告原文',bundle[caseIndex].report)+'</section>';
  const hasThermal=c.issues.some(x=>x.code==='I1_kcl_violation');
  const note=hasThermal?'<p class="mapnote">'+
   (c.map.parts.winding==='red'?'绕组温度超差。':'')+
   (c.map.parts.rotor==='red'?'转子温度超差。':'')+
   (c.map.parts.rotor==='orange'?'转子支路仅提示核对涡流损耗去向。':'')+
   '颜色表示核对范围，不能据此认定故障部位。</p>':'';
- return toolbar()+
- (c.engineering_audit?engineeringSummary(c):'<p class="hint">旧版报告 · 工程三态未记录，以下为历史结论。</p>'+summary(c))+warnings(c)+
+ const source=alSources.get(c);
+ return toolbar()+(alSummary(source?.run,source?.sequence)?.archive_warnings?alManifestAlert():'')+
+ (c.engineering_audit?engineeringSummary(c):disputedReports.has(c)?archiveAlert()+archiveSource(c):'<p class="hint">旧版报告 · 工程三态未记录，以下为历史结论。</p>'+summary(c)+pluginNotice(c))+warnings(c)+
  '<div class="grid"><section class="panel"><header class="head"><h2>电机横剖面</h2><span class="diagram-tag">示意图</span></header><div class="graphic"><svg id="svg" viewBox="25 55 677 434" role="img" aria-label="电机横剖面"></svg></div><div class="legend"><span><i class="sw pr"></i>拦截关联</span><span><i class="sw sc"></i>待核线索</span><span><i class="sw"></i>未标注</span></div><div class="part-keys" id="partKeys"></div>'+note+thermalEvidence(c)+'</section>'+
  '<section class="panel"><header class="head"><h2>审计明细</h2></header><div class="detail" id="report"></div></section></div>'+
- (c.engineering_audit?checkGroups(c.engineering_audit,c)+rawInputs(c.engineering_audit.original_input,c.engineering_audit.case_hash,c.engineering_audit.declarations,c.issues):evidence(c));
+ (c.engineering_audit?checkGroups(c.engineering_audit,c)+rawInputs(c.engineering_audit.original_input,c.engineering_audit.case_hash,c.engineering_audit.declarations,c.issues,[],c):evidence(c));
 }
 const humanClass={clean:'已审项通过',physically_impossible:'模型内矛盾',needs_review:'待人工确认'};
 function pre(){
@@ -8125,13 +9089,16 @@ const al={files:[],design_id:'',version:'',point_id:'',attached:null,approved:fa
 const alMessages={
  audit_revision_preview_mismatch:'预览已过期，或输入有变化。请重新核对并确认。',
  audit_revision_too_large:'修订记录超过归档上限，请先核对原始输入。',
+ audit_revision_unrepresentable_source:'原案有非零物理量按当前精度会变成零，无法继续修订。请回查原始单位与指数，核实后重新编制新案。',
  coverage_gained:'新增覆盖',anomaly_persists:'仍有异常',basis_weakened:'依据减少，需复核',
  invalid_audit_request:'请求格式有误。请核对标识、案例格式和旁证声明。',
  audit_confirmation_required:'请先确认输入和归档范围。',audit_request_too_large:'请求超过 8 MiB，请分批导入。',
  audit_response_too_large:'响应过大。请在本机归档目录核对本轮产物，避免重复提交。',
  audit_run_not_found:'本机找不到这份归档，请检查回执和启动目录。',audit_report_not_found:'本案没有可读取的报告。',
  audit_archive_mismatch:'归档校验失败。请核对原始回执和归档文件，不使用本次结果。',
+ audit_packet_archive_conflict:'归档冲突，已停止导出。请在本机核对两轮原报告及冲突位置。',
  audit_archive_failed:'操作未完成。请检查本机归档目录和磁盘空间，重试前先核对归档。',
+ unrepresentable_case_number:'非零物理量过小，按当前精度会变成零',
  invalid_case_payload:'输入格式错误',invalid_case_json:'JSON 无效或包含重复键',invalid_case_id:'案例标识不合法',
  case_hash_mismatch:'输入摘要不符',not_formal_case:'需要 schema 1.0 正式输入',duplicate_case_id:'本批案例标识重复',
  case_read_failed:'文件无法读取，请检查文件是否仍可访问',invalid_case_utf8:'文件无法按 UTF-8 读取',case_too_large:'单案超过 512 KiB',missing_source_binding:'缺少独立来源文件绑定',
@@ -8287,6 +9254,7 @@ function alAlignInputs(){
 const alInspections=new WeakMap();
 const alFormatTips={
  invalid_case_json:'核对 JSON 语法、重复键和数值写法。',
+ unrepresentable_case_number:'非零物理量过小，按当前精度会变成零。请核对原始单位和指数。',
  invalid_case_id:'核对 case_id，须以英文字母或数字开头，最长 64 位。',
  duplicate_case_id:'同批案例标识重复，请核对版本并移除或替换重名项。',
  invalid_case_payload:'文件记录不可用，请重新选择。',
@@ -8458,6 +9426,7 @@ function alInput(){
  '<label>'+title+'<input id="al_'+k+'" value="'+esc(al[k])+'" placeholder="'+hint+'" maxlength="128" autocomplete="off"></label>').join('')+'</div>'+
  '<p>三项均必填。以字母、汉字或数字开头，可含点、下划线和连字符。跨轮用同一案例标识配对。</p>'+
  (ev?'<label class="alcheck"><input type="checkbox" id="alAttach" '+(al.attached?'checked':'')+'>附上当前 Motor-CAD 旁证，保留未核实标记，不参与计算</label>'+
+ (ev.results?.some(r=>mrAmbiguous(mrFiles.get(r.result_type),r.line))?'<p role="status">所选旁证含重复表头之后的行。归档仅保留原值，请核实来源。</p>':'')+
  alDetail('查看将归档的模型摘要和所选结果行',alJSON(ev)):'<p>导入单案后可附 Motor-CAD 旁证。</p>')+
  (n?'<div id="alSize"><div class="alhead"><b>本批请求</b><span id="alBytes"></span></div>'+
   '<progress id="alMeter" max="'+alMaxBytes+'" aria-label="本批请求字节数"></progress>'+
@@ -8493,12 +9462,33 @@ function alLoadConflict(c){
  const clean=[...new Set(paths)];
  return clean.length>1?clean:[];
 }
+// 自动审计中，单案响应只会给出原报告热凭据、清单状态两种冲突。比较视图另有判据路径。
+const alCopyConflict='audit_view_evidence_conflict';
+function alValidSummary(c){
+ const single=Object.hasOwn(c,'archive_warning'),multiple=Object.hasOwn(c,'archive_warnings');
+ if(!single&&!multiple)return true;
+ if(c.archive_status!=='archived'||single&&c.archive_warning!==thermalArchiveCode)return false;
+ const items=c.archive_warnings,w=items?.[0];
+ return !multiple||Array.isArray(items)&&items.length===1&&isRecord(w)&&Object.keys(w).length===2&&
+  w.code===alCopyConflict&&w.path==='/report';
+}
+function alConflict(c){
+ return [c?.archive_warning===thermalArchiveCode?'热凭据冲突':'',c?.archive_warnings?'归档摘要冲突':''].filter(Boolean).join(' · ');
+}
+function alCaseBadge(c,brief=false){
+ const s=c.engineering_status||'未知',flag=alConflict(c);
+ if(!flag)return pcBadge(s);
+ return alTag('原记录 '+s,s==='BLOCK'?'albad':'alwarn')+(brief?' <strong class="alwarn">'+flag+'</strong>':'');
+}
+function alManifestAlert(){
+ return '<aside class="caution" role="alert"><b>归档摘要冲突</b>　清单状态与原报告不一致。这里显示原报告记录，请核对本轮清单和报告。</aside>';
+}
 function alIndex(run,diff){
  const buttons=run.cases.map((c,i)=>{
   const archived=c.archive_status==='archived',status=archived?c.engineering_status||'未知':'归档失败';
-  const tone=status==='BLOCK'?'albad':status==='PASS'?'alok':'alwarn';
+  const warning=alConflict(c),tone=status==='BLOCK'?'albad':!warning&&status==='PASS'?'alok':'alwarn';
   return '<button type="button" data-al-jump="case-'+i+'"><strong>'+esc(c.case_id||'输入 #'+c.sequence)+'</strong>'+
-   '<span class="'+tone+'">'+esc(status)+'</span>'+(alLoadConflict(c).length?' · 工况冲突':'')+'</button>';
+   '<span class="'+tone+'">'+esc(warning?'原记录 '+status+' · '+warning:status)+'</span>'+(alLoadConflict(c).length?' · 工况冲突':'')+'</button>';
  });
  if(diff)buttons.unshift('<button type="button" data-al-jump="diff">两轮对比 ↓</button>');
  return diff||buttons.length>1?'<nav class="alJump" aria-label="本轮案例定位">'+buttons.join('')+'</nav>':'';
@@ -8508,9 +9498,10 @@ function alCase(c,index){
  const conflict=alLoadConflict(c);
  const cv=c.coverage,s=c.engineering_status,ok=c.archive_status==='archived';
  return '<article class="alcase" tabindex="-1" id="al-case-'+index+'"><div class="alhead"><h4>'+esc(c.sequence)+' · '+esc(c.case_id||'输入未识别')+
- (ok?alTag(s||'未知',s==='PASS'?'alok':s==='BLOCK'?'albad':'alwarn'):alTag('归档失败','alwarn'))+
+ (ok?alCaseBadge(c):alTag('归档失败','alwarn'))+
  '</h4>'+(ok?'<div class="alrow"><button data-al-report="'+c.sequence+'">查看报告</button>'+(alDigest(c.case_hash)?rvButton(c.sequence):alTag('仅回查'))+'</div>':'')+'</div>'+
  (al.files.length?'<div class="alRelation" data-al-archived="'+(c.sequence-1)+'"></div>':'')+
+ (c.archive_warning?archiveAlert():'')+(c.archive_warnings?alManifestAlert():'')+
  (ok?'<div class="almeta"><b>必审完成 '+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
  (c.status_reasons.length?'<p>'+esc(c.status_reasons.map(alLabel).join(' · '))+'</p>':''):
  '<p>'+esc(c.failure?.stage)+' · '+esc(alLabel(c.failure?.code))+'</p>')+
@@ -8523,13 +9514,13 @@ function alCase(c,index){
  (c.failure?alJSON(c.failure):''))+'</article>';
 }
 function alResults(r){
- const counts=r.counts;
+ const counts=r.counts,held=r.cases.filter(c=>c.engineering_status==='PASS'&&alConflict(c)).length;
  return '<section class="alcard"><div class="alhead"><h3 id="alResultTitle" tabindex="-1">本轮结果 · '+esc(r.version)+'</h3>'+
  alTag('归档 '+counts.archived+' / '+r.cases.length,counts.failed?'alwarn':'')+'</div>'+
  '<div class="almeta">'+esc(alName(r))+' · '+esc(new Date(r.created_at).toLocaleString('zh-CN',{hour12:false}))+' 本地时间'+'</div>'+
  (r.replayed_from?'<p>重跑自 '+esc(r.replayed_from.run_id.slice(0,8))+'</p>':'')+
  (al.files.length?'<div class="alMatch" id="alArchiveMatch"><strong></strong><span></span></div>':'')+
- '<div class="alstat">'+[['PASS',alCount(r,'PASS'),'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],['必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
+ '<div class="alstat">'+[[held?'原记录 PASS（待核 '+held+'）':'PASS',alCount(r,'PASS'),held?'alwarn':'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],['必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
  '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
  alIndex(r,al.diff)+rvLineage(r)+basisBatch(r)+(counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
  '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑归档并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
@@ -8546,7 +9537,7 @@ function alCheckRun(run,ref){
  if(!/^[0-9a-f]{32}$/.test(run?.ref?.run_id)||!alDigest(run.ref.sha256)||ref&&!alSameRef(run.ref,ref)||
     !Array.isArray(run.cases)||!run.cases.length||run.cases.length>20||
     !Array.isArray(run.report_view_sha256)||run.report_view_sha256.length!==run.cases.length||
-    !run.cases.every((c,i)=>c?.sequence===i+1&&
+    !run.cases.every((c,i)=>c?.sequence===i+1&&alValidSummary(c)&&
       (c.archive_status==='failed'?run.report_view_sha256[i]===null:alOrigin(run,i+1)===c))){
   alFail('归档与所选轮次或原输入序号不符，未切换。请重新打开回执。');
  }
@@ -8558,7 +9549,7 @@ async function alFetchRun(ref){
 }
 function alOrigin(run,n){
  const c=alSummary(run,n);
- return c?.sequence===n&&c?.archive_status==='archived'&&typeof c.case_id==='string'&&c.case_id&&
+ return c?.sequence===n&&alValidSummary(c)&&c?.archive_status==='archived'&&typeof c.case_id==='string'&&c.case_id&&
   alDigest(c.input_sha256)&&alDigest(run.report_view_sha256?.[n-1])&&(c.case_hash===null||alDigest(c.case_hash))&&
   run.cases.every((row,i)=>row?.sequence===i+1)&&/^[0-9a-f]{32}$/.test(run.ref?.run_id)&&alDigest(run.ref?.sha256)?c:null;
 }
@@ -8604,7 +9595,11 @@ async function alReadReport(run,sequence){
  if(report?.case_id!==c.case_id||(e?.original_input?.case_id!=null&&e.original_input.case_id!==c.case_id)||
     (e?.status??null)!==(c.engineering_status??null)||alMatchHash(e?.case_hash)!==c.case_hash)reject();
  try{
-  return {item:readFullReport(report),run,sequence,readOnly:!alDigest(c.case_hash)};
+  const held=queryDispute(c);
+  if(held&&isRecord(e))disputedReports.set(e,report);
+  const item=readFullReport(report);
+  if(held&&!e)disputedReports.set(item,report);
+  return {item,run,sequence,readOnly:!alDigest(c.case_hash)};
  }catch(e){
   alFail('输入 #'+sequence+' 的归档报告无法展示。'+reportReason(e));
  }
@@ -8961,12 +9956,61 @@ function alThermalSources(entry){
  }
  return out.length?'<div class="almeta">'+out.join('')+'</div>':'';
 }
+// 比较副本的冲突只在两轮中出现。能归属到明确一侧、判据和节点时才给出位置。
+const alCopyChecks=new Set(['C1a_flux_linkage','C1b_kt_flux','C1c_back_emf','C1d_bus_voltage_margin',
+ 'C2a_copper_loss_ohm','C2b_turn_scaling_R','C2c_slot_fill_factor','C3a_mech_power','C3b_efficiency_closure',
+ 'I1_thermal_kcl','I2_implied_resistance','I3_multipoint_consistency','I4_topology_reduction']);
+function alCopyPath(p){
+ if(p==='/report'||p==='/checks')return true;
+ const m=typeof p==='string'&&/^\/checks\/(\w+)(?:\/nodes\/(?:Tw|Ts|Tr))?$/.exec(p);
+ return !!m&&alCopyChecks.has(m[1]);
+}
+function alArchivePair(diff,entry,targets){
+ const declared=Object.hasOwn(entry,'archive_warnings'),restricted=entry.engineering_comparability==='archive_evidence_conflict';
+ const paired=targets&&!['unpaired','duplicate_identity','missing_pairing_identity'].includes(entry.comparison);
+ const expected=new Set(),seen=new Set();
+ if(paired)for(const [key,s] of Object.entries(targets)){
+  const c=alSummary(s.run,s.sequence);
+  if(c?.archive_warning)expected.add(key+'|'+thermalArchiveCode+'|/report');
+  if(c?.archive_warnings)expected.add(key+'|'+alCopyConflict+'|/report');
+ }
+ if(!declared&&!restricted&&!expected.size){
+  // 未配对条目没有两侧警告数组。只标明各自可回查的记录，不从另一轮推断。
+  if(paired||!targets)return null;
+  const notes=[];
+  for(const s of Object.values(targets)){
+   const warning=alConflict(alSummary(s.run,s.sequence));
+   if(warning)notes.push('<div>'+s.title+' · '+warning+'</div>');
+  }
+  return notes.length?{bad:false,html:'<aside role="alert" class="caution" data-al-archive="single">'+
+   notes.join('')+'请单独核对该轮原报告。</aside>'}:null;
+ }
+ const invalid={bad:true,html:'<aside role="alert" class="caution" data-al-archive="unbound">归档警告与两轮记录不符。请重开回执，核对前暂停解释这组变化。</aside>'};
+ const warnings=entry.archive_warnings;
+ if(!paired||!Array.isArray(warnings)||!warnings.length||warnings.length>2*(3+4*alCopyChecks.size)||
+    diff.data.comparable!==false||entry.engineering_comparability==='comparable'||
+    !entry.engineering_comparability&&!['unavailable','execution_unavailable'].includes(entry.comparison))return invalid;
+ const rows=[];
+ for(const w of warnings){
+  if(!isRecord(w)||Object.keys(w).length!==3||!['before','after'].includes(w.side)||
+     !targets[w.side].run||![alCopyConflict,thermalArchiveCode].includes(w.code)||!alCopyPath(w.path))return invalid;
+  const key=w.side+'|'+w.code+'|'+w.path,thermal=w.code===thermalArchiveCode;
+  if(seen.has(key)||thermal&&!expected.has(key))return invalid;
+  expected.delete(key);seen.add(key);
+  rows.push('<div>'+targets[w.side].title+' · '+(thermal?'热凭据冲突':'归档摘要冲突')+'　'+code(w.path)+'</div>');
+ }
+ if(expected.size)return invalid;
+ return {bad:false,html:'<aside role="alert" class="caution" data-al-archive="bound">'+rows.join('')+
+  '仅回查冲突部分。其余独立判据的执行、异常与覆盖变化分别列出。</aside>'};
+}
 function alReviewIndex(diff){
  const links=diff.data.entries.map((entry,i)=>{
   const targets=alPairTargets(diff,entry);
   if(!targets?.before.run)return '';
   const events=entry.coverage_events||[],flags=[];
-  const lost=events.some(e=>e.code==='coverage_lost');
+  const alert=alArchivePair(diff,entry,targets);
+  if(alert)flags.push(alert.bad?'归档警告待核':'归档冲突');
+  const lost=!alert?.bad&&events.some(e=>e.code==='coverage_lost');
   if(lost)flags.push('失去覆盖');
   // 只有原轮可读时，依照已有事件定位卡片，不补配对或推断本轮缺件原因。
   if(!targets.after.run){
@@ -8976,7 +10020,7 @@ function alReviewIndex(diff){
    else if(targets.after.caseId&&['unavailable','execution_unavailable'].includes(entry.comparison))flags.push('本轮归档失败');
    else return '';
   }
-  if(events.some(e=>e.code==='anomaly_resolution_needs_review'))flags.push('消除待核实');
+  if(!alert?.bad&&events.some(e=>e.code==='anomaly_resolution_needs_review'))flags.push('消除待核实');
   if(entry.engineering_comparability&&entry.engineering_comparability!=='comparable')flags.push('比较受限');
   if(!flags.length)return '';
   return '<button type="button" data-focus-review data-al-jump="pair-'+i+'"><strong>'+esc(targets.before.caseId)+'</strong>'+flags.join(' · ')+'</button>';
@@ -8986,11 +10030,17 @@ function alReviewIndex(diff){
 function alChange(entry,index){
  const targets=alPairTargets(al.diff,entry);
  const paths=alContextPaths(entry,targets);
+ const alert=alArchivePair(al.diff,entry,targets);
+ if(alert?.bad)return '<article class="alcase" tabindex="-1" id="al-pair-'+index+'">'+alert.html+'</article>';
  if(!targets)return '<article class="alcase"><p class="albad">归档关联不符，请重新打开回执核对两轮记录。</p>'+
   alDetail('查看未经核对的差异记录',alJSON(alContextRecord(entry,paths)))+'</article>';
  const single=x=>Array.isArray(x)?(x.length===1?x[0]:null):x;
  const row=single(entry.after)||single(entry.before);
- const state=x=>single(x)?.engineering_status||'—';
+ const state=side=>{
+  const source=targets[side],c=alSummary(source.run,source.sequence);
+  const value=single(entry[side])?.engineering_status||'—';
+  return alConflict(c)?'原记录 '+value:value;
+ };
  const events=entry.coverage_events||[],basis=basisComparison(entry);
  const groups=new Map();
  for(const event of events){
@@ -8999,12 +10049,13 @@ function alChange(entry,index){
   if(path[3]==='nodes')groups.get(key).nodes.push(path[4]);
  }
  return '<article class="alcase" tabindex="-1" id="al-pair-'+index+'"><div class="alhead"><h4>'+esc(row?.case_id||'未能唯一配对')+' '+alTag(alLabel(entry.comparison))+'</h4>'+
- '<small>'+esc(state(entry.before))+' → '+esc(state(entry.after))+'</small></div>'+
- (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
+ '<small>'+esc(state('before'))+' → '+esc(state('after'))+'</small></div>'+
+ (alert?.html||'')+
+ (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'&&entry.engineering_comparability!=='archive_evidence_conflict'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
  basis.html+alEvidenceNote(events)+[...groups.values()].map(e=>{
   const review=e.code==='anomaly_resolution_needs_review'||(e.code==='anomaly_resolved'&&basis.restricted.has(e.check));
   const title=review?'异常消除待核实':alLabel(e.code);
-  const tone=review||e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?'alok':'';
+  const tone=review||e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?(alert?'':'alok'):'';
   return '<p>'+alTag(title,tone)+' '+esc(e.check)+(e.nodes.length?' · '+esc(e.nodes.join(' / ')):'')+'</p>';
  }).join('')+
  alThermalSources(entry)+alContextPanel(paths,undefined,index)+alInputDeltas(entry,index,targets)+
@@ -9012,9 +10063,11 @@ function alChange(entry,index){
 }
 function alComparison(){
  const {before,after,data}=al.diff;
- return '<section class="alcard"><div class="alhead"><h3 tabindex="-1" id="al-diff">两轮对比</h3>'+alTag(data.comparable?'可对比':'可比范围受限',data.comparable?'':'alwarn')+'</div>'+
+ const comparable=data.comparable&&!data.entries.some(e=>Object.hasOwn(e,'archive_warnings')||e.engineering_comparability==='archive_evidence_conflict'||
+  alArchivePair(al.diff,e,alPairTargets(al.diff,e)));
+ return '<section class="alcard"><div class="alhead"><h3 tabindex="-1" id="al-diff">两轮对比</h3>'+alTag(comparable?'可对比':'可比范围受限',comparable?'':'alwarn')+'</div>'+
  '<p>'+esc(alName(before))+' → '+esc(alName(after))+'</p>'+
- (data.comparable?'':'<p>只对可比且已执行的判据判断异常消除。未配对、失败或失去覆盖的项目仍需核对。</p>')+
+ (comparable?'':'<p>只对可比且已执行的判据判断异常消除。未配对、失败或失去覆盖的项目仍需核对。</p>')+
  (data.evidence_changed?'<p>所附旁证有变化，需单独核实。</p>':'')+
  alReviewIndex(al.diff)+(data.entries.map(alChange).join('')||'<p>没有可配对的审计结果。</p>')+'</section>';
 }
@@ -9127,6 +10180,9 @@ async function alPost(payload,signal){
  if(!response.ok&&payload.action==='inspect_inputs'){
   alFail(data?.error==='audit_request_too_large'?alMessages.audit_request_too_large:
    '本机服务未能检查格式，请核对服务版本或重试。仍可按原流程送审。');
+ }
+ if(response.status===409&&['preview_revision','run_revision'].includes(payload.action)&&data?.error==='audit_revision_unrepresentable_source'){
+  throw Object.assign(new Error(),{invalidRevisionSource:true,display:alMessages.audit_revision_unrepresentable_source});
  }
  if(!response.ok)alFail(alMessages[data.error]||'本机服务拒绝请求，请检查输入。');
  if(payload.action==='inspect_inputs'&&data?.request_sha256!==await alHash(bytes)){
@@ -9407,6 +10463,7 @@ function drCSV(){
 function drOrigin(x){
  const o=mrFiles.get(x.result_type)?.origin;
  if(!o)return {blocked:true,note:'原表已移除'};
+ if(mrAmbiguous(mrFiles.get(x.result_type),x.line))return {blocked:true,warn:true,note:mrRestartNote};
  const blocked=o.reasons.includes('result_origin_conflict')||o.reasons.includes('result_origin_invalid')||
   x.result_origin==='existing_solution'&&!!(x.recalculation_run_id||x.recalculation_evidence_ref);
  const status=o.status==='export_recalculation'?'导出重算 · 已隔离':
@@ -9963,6 +11020,7 @@ const pcReasonMap={
  duplicate_case_identity:'案例重复',basis_unavailable:'缺少取值依据',score_rules_invalid:'核对方向、标尺和权重',
  score_config_invalid:'评分设置无效',case_not_pass:'仅 PASS 可评分',evidence_gap:'存在证据缺口',
  default_assumption:'有默认假设',metric_unavailable:'缺少指标',metric_out_of_scale:'指标超出标尺',
+ invalid_thermal_equilibrium:'热凭据冲突，暂停评分',
  insufficient_eligible_cases:'需参考案与至少一个对照案均可评分',negative_margin:'复算温度超过上限',
  anomaly_added:'新增异常',anomaly_resolved:'异常消除',coverage_gained:'新增覆盖',coverage_lost:'失去覆盖',
  basis_weakened:'依据减少，需复核',measurement_basis_changed:'计量口径不同',conflict:'口径冲突',
@@ -10006,7 +11064,7 @@ function pcCatalog(){
   html+='<label class="pcItem'+(on?' on':'')+'"><input type="checkbox" data-pc-item="'+esc(key)+'" '+
    (on?'checked ':'')+(!ok||!on&&p.items.length>=4?'disabled':'')+'><span><b>'+esc(c.case_id||'未识别输入')+'</b>'+
    pcSmall(ok?'#'+c.sequence+' · '+r.point_id+' · 必审 '+c.required_executed+'/'+c.required_total:alLabel(c.failure?.code))+
-   '</span>'+pcBadge(ok?c.engineering_status:'归档失败')+'</label>';
+   '</span>'+(ok?alCaseBadge(c,true):pcBadge('归档失败'))+'</label>';
  }
  return html||'<div class="pcSpacer pcTip">'+(all.length?'没有符合筛选条件的案例。':'暂无归档。打开回执或完成一次自动审计。')+'</div>';
 }
@@ -10094,6 +11152,11 @@ function pcMetric(c,k,i,span){
  (k==='margin_K'&&v<0?pcSmall('复算超限 · 负裕量'):'')+
  (k==='margin_K'&&span>0?'<div class="pcMeter"><i style="width:'+Math.min(100,Math.max(v,0)*100/span)+'%"></i></div>':'')+'</div>';
 }
+function pcEngineering(c){
+ const state=c.engineering_status;
+ if(!c.risks?.some(r=>r?.code===thermalArchiveCode))return pcBadge(state);
+ return alTag('原记录 '+(state||'未知'),state==='BLOCK'?'albad':'alwarn')+'<span class="pcWarn">热凭据冲突 · 暂停评分</span>';
+}
 function pcMatrix(data){
  const p=pcState,rows=data.cases;
  const span=rows.slice(1).every(c=>c.comparability.status==='comparable')?Math.max(0,...rows.map(c=>c.metrics.margin_K?.value||0)):0;
@@ -10109,7 +11172,7 @@ function pcMatrix(data){
  (rows.length>2?'<select class="pcMobile" aria-label="窄屏对照方案" id="pcSwitch">'+rows.slice(1).map((c,i)=>'<option value="'+(i+1)+'" '+(i+1===p.mobile?'selected':'')+'>'+esc(c.case_id+' / '+c.design_version+' · '+c.ref.run_id.slice(0,8)+' #'+c.sequence)+'</option>').join('')+'</select>':'')+'</div>'+
  (reason||blocked.length?'<div class="pcHint">'+esc(reason||(blocked.length+' 案对比受限，请核对各列原因。'))+'</div>':'')+
  '<div class="pcScroll" tabindex="0" role="region" aria-label="方案数据"><table style="--n:'+rows.length+'"><thead><tr><th scope="col">核对项'+pcSmall('单位见首列')+'</th>'+header+'</tr></thead><tbody>'+
- row('工程判定',c=>pcBadge(c.engineering_status)+(c.failure?pcSmall(alLabel(c.failure.code)):'')+
+ row('工程判定',c=>pcEngineering(c)+(c.failure?pcSmall(alLabel(c.failure.code)):'')+
   (c.metrics.margin_K?.value<0?'<small class="bad">存在负裕量</small>':''))+
  row('比较条件',(c,i)=>'<span class="'+(c.comparability.status==='incomparable'?'pcWarn':'')+'">'+
   (i===0?'参考案':c.comparability.status==='comparable'?(Number.isFinite(c.metrics.margin_K.value)?'可比':'仅可比有效项'):'不可比')+'</span>'+pcSmall(pcReasons(c.comparability.reasons)))+
@@ -10159,6 +11222,7 @@ function pcTrace(i,key){
   const m=key?c.metrics[key]:null;
   return '<section><h4>'+esc((key&&n===0?'参考 · ':'')+c.case_id+' / '+c.design_version)+'</h4>'+
    '<p>'+esc(c.design_id+' · '+c.point_id+' · #'+c.sequence)+'</p>'+
+   (c.risks?.some(r=>r?.code===thermalArchiveCode)?pcEngineering(c):'')+
    (m?'<div class="pcFigure">'+esc(m.value??'—')+' '+esc(m.unit)+'</div>'+
     (key==='margin_K'?'<p>上限 '+esc(c.metrics.limit_C.value)+' °C − 复算 '+esc(c.metrics.model_C.value)+' °C</p>':'')+
     (n===1?'<p>相对参考案 '+esc(c.deltas[key])+' '+esc(m.unit)+'</p>':'')+
@@ -10879,7 +11943,7 @@ function rvOpen(run,sequence){
  const dialog=document.createElement('dialog');
  dialog.id='rvDialog';dialog.setAttribute('aria-labelledby','rvTitle');document.body.append(dialog);
  const find=sel=>dialog.querySelector(sel),state={data:null,rows:[],key:'',edits:new Map(),saved:new Map(),reason:'',review:null,
-  busy:false,confirmed:false,done:null,refresh:false,filter:'all',error:'',issues:[],id:0,retry:null};
+  busy:false,confirmed:false,done:null,refresh:false,filter:'all',error:'',issues:[],id:0,retry:null,sourceRejected:false};
  const dirty=()=>state.edits.size>0||state.reason.trim()!=='';
  // 筛选与编辑使用同一批可见字段，避免草稿写到已隐藏的旧选择。
  const visibleRows=()=>state.rows.filter(r=>state.filter==='all'||(state.filter==='edited'?state.edits.has(r.field):rvImportance(r)<=2));
@@ -11009,7 +12073,7 @@ function rvOpen(run,sequence){
  dialog.oncancel=e=>{e.preventDefault();if(sheet)leaveSheet();else close()};
  function top(){
   const title=state.done?'补件结果':state.review?'核对修订':'补件重跑';
-  return '<header class="rvTop"><div><div class="rvFlex"><h2 id="rvTitle">'+title+'</h2><b>'+esc(entry.case_id)+'</b>'+(state.done?'':pcBadge(entry.engineering_status))+'</div>'+
+  return '<header class="rvTop"><div><div class="rvFlex"><h2 id="rvTitle">'+title+'</h2><b>'+esc(entry.case_id)+'</b>'+(state.done?'':alCaseBadge(entry,true))+'</div>'+
    '<p>'+esc([run.design_id,run.version,run.point_id].join(' / '))+'　原轮 '+esc(run.ref.run_id.slice(0,8))+' · #'+sequence+'</p></div>'+
    '<div class="rvProgress">'+['修订副本','确认变更','重跑结果'].map((v,i)=>'<span class="'+(i===(state.done?2:state.review?1:0)?'on':'')+'">'+(i+1)+'　'+v+'</span>').join('')+'</div>'+
    '<button id="rvClose" aria-label="关闭补件窗口">关闭</button></header>';
@@ -11107,22 +12171,26 @@ function rvOpen(run,sequence){
 
  function completed(){
   const d=state.done,newCase=d.run.cases[0],change=d.comparison.entries[0];
-  const raw=change?.coverage_events||[];
+  const diff={before:run,after:d.run,data:d.comparison};
+  const alert=alArchivePair(diff,change,alPairTargets(diff,change));
+  const raw=alert?.bad?[]:change?.coverage_events||[];
   const events=raw.filter(e=>!(['anomaly_resolved','coverage_gained'].includes(e.code)&&raw.some(x=>x.code==='coverage_lost'&&x.path.split('/')[2]===e.path.split('/')[2]))).map(e=>{
    const p=e.path.split('/');
    return [p[2]?.split('_')[0],p[3]==='nodes'?p[4]:'',rvLabel(e.code)].filter(Boolean).join(' · ');
   });
-  const stamp=(c,r,name)=>'<article>'+rvTxt(name+' · '+r.ref.run_id.slice(0,8)+' #'+c.sequence)+pcBadge(c.engineering_status)+
+  const stamp=(c,r,name)=>'<article>'+rvTxt(name+' · '+r.ref.run_id.slice(0,8)+' #'+c.sequence)+alCaseBadge(c,true)+
    '<p>完整执行 '+c.required_executed+' / '+c.required_total+' 项必审</p></article>';
   return '<div class="rvReview"><h3>本轮结果已归档</h3><div class="rvPair">'+stamp(entry,run,'原轮')+stamp(newCase,d.run,'新轮')+'</div>'+rvOutcome(newCase)+
-   (d.comparison.comparable?'':'<p class="rvProblem">本次对比受限。保留执行变化，不能据此判定设计改善。</p>')+
+   (alert?.html||'')+
+   (d.comparison.comparable&&!alert?'':'<p class="rvProblem">本次对比受限。保留执行变化，不能据此判定设计改善。</p>')+
    '<h4>判据与覆盖变化</h4><div class="rvFlex">'+([...new Set(events)].map(s=>alTag(s)).join('')||'查看下方两轮记录。')+'</div>'+
    d.changes.map(c=>'<article><b>'+esc(rvTitle(c.field))+'</b>　'+esc(rvValue(c.before))+' → '+esc(rvValue(c.after))+rvTxt(c.after.evidence?.evidence)+rvIntervalChange(c)+rvVerificationNote(c)+'</article>').join('')+
-   alDetail('两轮完整变化',alJSON(d.comparison))+'</div>';
+   (alert?.bad?'':alDetail('两轮完整变化',alJSON(d.comparison)))+'</div>';
  }
  function controls(){
   const disabled=state.busy?'disabled':'';
   if(state.done)return '<button id="rvReceipt">保存新回执</button><button id="rvSee" class="rvPrimary">查看两轮对比</button>';
+  if(state.sourceRejected)return '';
   if(state.retry)return '<button id="rvRetry" class="rvPrimary" '+disabled+'>核对本次回执</button>';
   if(state.review)return '<button id="rvBack" '+disabled+'>返回修改</button><button class="rvPrimary" id="rvRun" disabled>确认重跑并归档</button>';
   if(state.refresh)return '<button id="rvRefresh" class="rvPrimary" '+disabled+'>重新核对原案</button>';
@@ -11151,6 +12219,11 @@ function rvOpen(run,sequence){
     '<div id="rvIssues">'+issueButtons()+'</div>')+
    '</div><footer><p id="rvNotice" role="status"></p><div class="rvFlex">'+controls()+'</div></footer>';
   find('#rvClose').disabled=state.busy;
+  // 有明确拒收回执时只供回查。保留本次填写的值和理由，切换字段仍可复制。
+  if(state.sourceRejected){
+   dialog.querySelectorAll('.rvFocus input,#rvReason').forEach(x=>x.readOnly=true);
+   dialog.querySelectorAll('.rvFocus select,#rvUndo,#rvRemove').forEach(x=>x.disabled=true);
+  }
   const list=find('.rvQueue'),active=list?.querySelector('[aria-pressed="true"]');
   if(list)list.scrollTop=pos;
   if(active){
@@ -11186,7 +12259,7 @@ function rvOpen(run,sequence){
   find('.rvFields').innerHTML=queue();find('.rvQueue').scrollTop=y;find('#rvUndo').disabled=false;update();
  }
  async function request(action){
-  if(state.busy||state.done)return;
+  if(state.busy||state.done||state.sourceRejected)return;
   const runNow=action==='run_revision',open=action==='revision';
   if(runNow&&(!state.review||(!state.confirmed&&!state.retry)||state.review.snapshot!==JSON.stringify(payload())))return;
   const id=++state.id,body=open?{...identity,action}:{...payload(),action};
@@ -11234,6 +12307,7 @@ function rvOpen(run,sequence){
        !Array.isArray(r.comparison.entries[0].coverage_events)||r.comparison.entries[0].coverage_events.some(
          e=>typeof e?.path!=='string'||typeof e.code!=='string'))alFail('归档内容与回执不一致，请核查本次操作。');
     if(id!==state.id||!dialog.isConnected)return;
+    alCheckRun(r.run);
     state.review=null;state.retry=null;state.done=r;
     alInvalidate();al.error=false;al.base=run;await alShow(r.run,run,r.comparison);
    }else if(r.ready===false){
@@ -11253,7 +12327,8 @@ function rvOpen(run,sequence){
     pcLeave();pcState.result=null;pcState.checked.confirmed=false;pcState.notice='请重新核验归档与工况。';
    }
    if(runNow&&state.data?.interval_reviews&&err.display===alMessages.audit_revision_preview_mismatch)state.refresh=true;
-   if(runNow&&state.review&&err.display!==alMessages.audit_revision_preview_mismatch)state.retry=true;
+   state.sourceRejected=err.invalidRevisionSource===true;
+   if(runNow&&state.review&&!state.sourceRejected&&err.display!==alMessages.audit_revision_preview_mismatch)state.retry=true;
    else{state.review=null;state.retry=null}
    reviewInput=err.reviewInput===true;
    state.error=err.display||(runNow?'未收到确认回执，请核对归档后再操作。':'请检查本机服务和原轮回执。');
@@ -11272,13 +12347,13 @@ function rvOpen(run,sequence){
   }
  }
  dialog.oninput=e=>{
-  if(state.busy||state.done||state.review)return;
+  if(state.busy||state.done||state.review||state.sourceRejected)return;
   const t=e.target;
   if(t.id==='rvReason'){changed();state.reason=t.value;update()}
   else if(['rvValue','rvEvidence'].includes(t.id))syncField();
  };
  dialog.onchange=e=>{
-  if(state.busy||state.done)return;
+  if(state.busy||state.done||(state.sourceRejected&&e.target.id!=='rvFilter'))return;
   const t=e.target;
   if(t.id==='rvConfirm'){state.confirmed=t.checked;update()}
   else if(t.id==='rvFilter'){state.filter=t.value;draw()}
@@ -11412,6 +12487,11 @@ function rpCheckIntervals(report,records,source,edge){
  }
  ok(!expected.size);
 }
+// v1 离线表不能携带本机归档警告。只看所选原案、本案和对应比较边。
+function rpCheckArchive(...rows){
+ if(rows.some(r=>isRecord(r)&&(Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
+    r.engineering_comparability==='archive_evidence_conflict')))alFail(alMessages.audit_packet_archive_conflict);
+}
 function rpValidate(data,body,run,source,comparison,reports){
  const draft=reports.after.engineering_audit.original_input.audit_draft;
  const ok=v=>{if(!v)throw Error()};
@@ -11421,6 +12501,7 @@ function rpValidate(data,body,run,source,comparison,reports){
  const original=source.cases[body.sequence-1],fresh=run.cases[0];
  ok(ref(source.ref,body.source_ref)&&original.sequence===body.sequence&&original.case_id===fresh.case_id&&
   original.input_sha256===run.revision.source.sha256&&run.cases.length===1&&run.revision.source.case_id===fresh.case_id);
+ rpCheckArchive(original,fresh,comparison?.entries?.[0]);
  ok(q.version===1&&q.scope==='thermal'&&q.case_alias==='CASE-01'&&q.before.state===original.engineering_status&&q.after.state===fresh.engineering_status);
  const known=(v,map)=>ok(typeof v==='string'&&Object.hasOwn(map,v));
  const choices={
@@ -11666,6 +12747,7 @@ function rpOpen(run){
    if(!active())return;
    const compared=await alPost({action:'compare',before:body.source_ref,after:body.ref});
    if(!active())return;
+    rpCheckArchive(compared.before?.cases?.[body.sequence-1],compared.after?.cases?.[0]);
    const [left,right]=await Promise.all([alReadReport(original.run,body.sequence),alReadReport(run,1)]);
    if(!active())return;
    rpValidate(response,body,run,original.run,compared.comparison,{before:left.item,after:right.item});
@@ -11681,10 +12763,11 @@ function rpOpen(run){
     (files.count?'<button id="rpCsv">保存补件 CSV</button>':'')+'<button class="rpPrimary" id="rpHtml">保存离线报告</button>';
    bar.querySelector('#rpHtml').onclick=()=>refresh('html');
    if(files.count)bar.querySelector('#rpCsv').onclick=()=>refresh('csv');
-  }catch{
+  }catch(error){
    if(!active())return;
    shown=null;pane.replaceChildren();
-   bar.innerHTML='<span role="alert">未能核实两轮记录，已停止导出。请关闭窗口并重新打开原回执。</span>';
+   const notice=alMessages.audit_packet_archive_conflict;
+   bar.innerHTML='<span role="alert">'+(error?.display===notice?notice:'未能核实两轮记录，已停止导出。请关闭窗口并重新打开原回执。')+'</span>';
   }finally{pending=false}
  }
  refresh();

@@ -1,4 +1,5 @@
 """P1 只读查询与候选排序回归。"""
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -8,7 +9,12 @@ import tempfile
 import unittest
 
 from mdca import audit, parse_case_doc
+from mdca.audit_result import read_audit_cases
+from mdca.cli import _query_text
+from mdca.locate import explain, locate
+
 from test_audit_p0 import thermal_case
+from test_winding_limit_basis import _audit as limit_audit, _case as limit_case
 
 CHECK = "I1_thermal_kcl"
 ROOT = Path(__file__).resolve().parent
@@ -39,6 +45,242 @@ class LocateTest(unittest.TestCase):
         self.assertEqual([c["priority"] for c in candidates], [1, 1])
         self.assertTrue(all(c["requests"] for c in candidates))
         self.assertEqual(result["status"], "BLOCK")
+
+    def test_limit_scope_appears_in_both_text_queries_without_changing_json(self):
+        ledger = self.path.with_name("ledger.jsonl")
+        ledger.write_bytes(b"unchanged\n")
+        for source, kind, limit_type in (("params", "hotspot", "mean"),
+                                         ("reported", "mean", "hotspot"),
+                                         ("_ai_reported", "hotspot", "mean")):
+            with self.subTest(source=source):
+                doc = limit_audit(limit_case(source=source, winding=kind, limit_type=limit_type))
+                entry, = read_audit_cases(doc)
+                for mode, args, expected in (("locate", (), locate(entry)),
+                                             ("explain", ("--check", CHECK), explain(entry, CHECK))):
+                    with self.subTest(mode=mode):
+                        actual = self.query(mode, doc, *args)
+                        self.assertEqual(actual, json.loads(json.dumps(expected)))
+                        before = self.path.read_bytes()
+                        text = self.query(mode, doc, *args, fmt="text").stdout
+                        self.assertEqual(self.path.read_bytes(), before)
+                        self.assertIn("工程状态 INCOMPLETE", text)
+                        self.assertIn("必审执行 2/2 · 未审 [] · 未审节点 []", text)
+                        self.assertIn("未解决证据 · winding_temperature_type_mismatch", text)
+                        self.assertIn("暂缓送审", text)
+                        self.assertIn("绕组裕量不可用", text)
+                        self.assertIn(f"原申报口径 {source}.Tw.palette.temp_basis={kind} · "
+                                      f"limits.temperature_type={limit_type}", text)
+        self.assertEqual(ledger.read_bytes(), b"unchanged\n")
+
+    def test_limit_scope_text_does_not_infer_or_show_unverified_paths(self):
+        raw = limit_case()
+        valid = limit_audit(raw)
+        old = deepcopy(valid)
+        engineering = old["engineering_audit"]
+        engineering.pop("thermal_limit_comparison")
+        engineering.update(status="PASS", status_reasons=["required_checks_executed_without_anomaly"],
+                           evidence={"complete": True, "unresolved": []})
+        same_type = limit_audit(limit_case(winding="mean"))
+        for unchanged in (old, same_type):
+            text = self.query("locate", unchanged, fmt="text").stdout
+            self.assertIn("工程状态 PASS", text)
+            self.assertNotIn("裕量不可用", text)
+            self.assertNotIn("暂缓送审", text)
+            self.assertNotIn("原申报口径", text)
+
+        swapped = deepcopy(valid)
+        swapped["engineering_audit"]["thermal_limit_comparison"]["winding"][0]["path"] = "bogus.path"
+        changed_value = deepcopy(valid)
+        changed_value["engineering_audit"]["original_input"]["params"]["Tw"]["value"] = 120
+        no_plugin = deepcopy(valid)
+        no_plugin["plugins"]["active"] = []
+        no_detail = deepcopy(valid)
+        no_detail["engineering_audit"].pop("thermal_limit_comparison")
+        string_param = deepcopy(valid)
+        string_param["engineering_audit"]["original_input"]["params"]["Tw"]["value"] = "20"
+
+        duplicate = limit_case(source="_ai_reported")
+        duplicate["reported"] = {"Tw": deepcopy(duplicate["_ai_reported"]["Tw"])}
+        wrong_source = limit_audit(duplicate)
+        del wrong_source["engineering_audit"]["original_input"]["reported"]
+        wrong_source["engineering_audit"]["thermal_limit_comparison"]["winding"][0]["path"] = "_ai_reported.Tw.palette.temp_basis"
+
+        for corrupt in (swapped, changed_value, no_plugin, no_detail, string_param, wrong_source):
+            text = self.query("locate", corrupt, fmt="text").stdout
+            self.assertIn("工程状态 INCOMPLETE", text)
+            self.assertIn("暂缓送审", text)
+            self.assertIn("证据不完整，绕组裕量不可用", text)
+            self.assertNotIn("原申报口径", text)
+            self.assertNotIn("bogus.path", text)
+
+    def test_query_path_proof_keeps_zero_and_reported_numeric_strings_distinct_from_bool(self):
+        raw = limit_case()
+        raw["params"]["Tw"]["value"] = 0
+        report = limit_audit(raw)
+        self.assertIn("原申报口径 params.Tw.palette.temp_basis=hotspot",
+                      self.query("locate", report, fmt="text").stdout)
+        report["params"]["Tw"]["value"] = False
+        text = self.query("locate", report, fmt="text").stdout
+        self.assertIn("证据不完整，绕组裕量不可用", text)
+        self.assertNotIn("原申报口径", text)
+        for source, value in (("reported", "２０"), ("_ai_reported", "2_0")):
+            with self.subTest(source=source):
+                raw = limit_case(source=source)
+                raw[source]["Tw"]["value"] = value
+                text = self.query("locate", limit_audit(raw), fmt="text").stdout
+                self.assertIn(f"原申报口径 {source}.Tw.palette.temp_basis=hotspot", text)
+
+    def test_query_keeps_block_and_names_actual_uncovered_thermal_nodes(self):
+        raw = limit_case(source="reported")
+        raw["reported"]["Tw"]["value"] = 22
+        blocked = limit_audit(raw)
+        text = self.query("locate", blocked, fmt="text").stdout
+        self.assertIn("工程状态 BLOCK", text)
+        self.assertIn("工程状态原因 · I1_kcl_violation", text)
+        self.assertIn("BLOCK · I1_kcl_violation", text)
+        self.assertIn("暂缓送审，核对拦截原因", text)
+        self.assertIn("绕组裕量不可用", text)
+
+        rotor = limit_case()
+        rotor["params"]["Peddy"] = {"value": 1, "unit": "W", "verified": True}
+        rotor["params"]["Rrs"] = {"value": 3, "unit": "K/W", "verified": True}
+        rotor["params"]["Tw"]["value"] = 20 + 2 / 0.964
+        rotor["limits"]["Tr_max"] = 22
+        text = self.query("locate", limit_audit(rotor), fmt="text").stdout
+        self.assertIn("工程状态 BLOCK", text)
+        self.assertIn("工程状态原因 · MODEL_FAIL", text)
+        self.assertIn("报告未记录匹配的异常定位条目", text)
+        self.assertNotIn("报告没有匹配的异常或复核线索", text)
+
+        raw = limit_case()
+        raw["params"]["Peddy"] = {"value": 1, "unit": "W", "interval": [1, 8], "verified": True}
+        raw["params"]["Rrs"] = {"value": 3, "unit": "K/W", "verified": True}
+        raw["params"]["Rws"]["interval"] = [1, 1.01]
+        raw["params"]["Tw"]["value"] = 20 + 2 / 0.964
+        interval = limit_audit(raw)
+        for mode, args in (("locate", ()), ("explain", ("--check", CHECK))):
+            with self.subTest(mode=mode):
+                text = self.query(mode, interval, *args, fmt="text").stdout
+                self.assertIn("必审执行 2/2 · 未审 [] · 未审节点 []", text)
+                self.assertIn("未解决证据 · thermal_interval_uncovered、winding_temperature_type_mismatch", text)
+                self.assertIn("热区间未覆盖 Peddy（绕组、转子", text)
+                self.assertIn("Rws（转子", text)
+                self.assertIn("暂缓送审", text)
+                self.assertNotIn("仍有未审项", text)
+
+    def test_archived_limit_proof_checks_status_declarations_and_executed_winding(self):
+        raw = limit_case(source="reported")
+        raw["params"]["Tw"] = deepcopy(raw["reported"]["Tw"])
+        raw["_ai_reported"] = deepcopy(raw["reported"])
+        valid = json.loads(json.dumps(limit_audit(raw)))
+        entry, = read_audit_cases(valid)
+        self.assertIn("原申报口径 reported.Tw", "\\n".join(_query_text(locate(entry), entry)))
+
+        def changed_check(rows, mode):
+            check = next(row for row in rows if row["check"] == CHECK)
+            node = check["nodes"]["Tw"]
+            if mode == "wrong path":
+                node["source_paths"] = ["params.Tw"]
+            elif mode == "wrong type":
+                node["evidence"]["Tw_reported_C"] = "20"
+            elif mode == "wrong node value":
+                node["evidence"]["Tw_reported_C"] = 21.0
+            elif mode == "wrong comparison":
+                check["evidence"]["comparison"]["Tw_reported_C"] = 21.0
+
+        for mode in ("status", "wrong status type", "reason", "unresolved", "complete", "declaration",
+                     "wrong path", "wrong type", "wrong node value", "wrong comparison"):
+            with self.subTest(mode=mode):
+                corrupt = deepcopy(valid)
+                engineering = corrupt["engineering_audit"]
+                if mode == "status":
+                    engineering["status"] = "PASS"
+                elif mode == "wrong status type":
+                    engineering["status_reasons"] = "winding_temperature_type_mismatch"
+                elif mode == "reason":
+                    engineering["status_reasons"] = []
+                elif mode == "unresolved":
+                    engineering["evidence"]["unresolved"] = []
+                elif mode == "complete":
+                    engineering["evidence"]["complete"] = True
+                elif mode == "declaration":
+                    engineering["declarations"]["Tw"][1]["record"]["palette"]["temp_basis"] = "mean"
+                else:
+                    # 即使两份执行记录一起改写，仍须对上原值、路径和节点比较。
+                    changed_check(engineering["checks"], mode)
+                    changed_check(corrupt["consistency"]["execution"], mode)
+                original = deepcopy(corrupt)
+                entry, = read_audit_cases(corrupt)
+                for located in (locate(entry), explain(entry, CHECK)):
+                    text = "\\n".join(_query_text(located, entry))
+                    self.assertIn("绕组限值比较证据不完整，绕组裕量不可用", text)
+                    self.assertIn("暂缓送审", text)
+                    self.assertNotIn("原申报口径", text)
+                self.assertEqual(corrupt, original)
+
+    def test_archived_limit_proof_can_read_declarations_for_a_skipped_node(self):
+        raw = limit_case(source="_ai_reported")
+        raw["reported"] = {"Tw": None}
+        doc = limit_audit(raw)
+        engineering = doc["engineering_audit"]
+        for rows in (engineering["checks"], doc["consistency"]["execution"]):
+            check = next(row for row in rows if row["check"] == CHECK)
+            check.update(status="SKIPPED", executed=False, reason="precondition_unmet", evidence=None)
+            check["nodes"]["Tw"].update(status="SKIPPED", reason="precondition_unmet", evidence=None)
+        coverage = engineering["coverage"]
+        coverage["required_executed"] = 1
+        for key in ("required_fully_executed", "executed"):
+            coverage[key].remove(CHECK)
+        for key in ("required_unreviewed", "unreviewed"):
+            coverage[key].append(CHECK)
+        coverage["required_nodes_executed"].remove("Tw")
+        coverage["required_nodes_unreviewed"].append("Tw")
+        for container, field in ((engineering, "status_reasons"), (engineering["evidence"], "unresolved")):
+            container[field].extend(["required_checks_not_executed", "required_nodes_not_executed"])
+
+        entry, = read_audit_cases(doc)
+        text = "\\n".join(_query_text(explain(entry, CHECK), entry))
+        self.assertIn("原申报口径 _ai_reported.Tw", text)
+        self.assertIn("节点 Tw · SKIPPED", text)
+        self.assertIn("暂缓送审", text)
+
+    def test_archived_interval_gap_cannot_be_overridden_by_summary_status(self):
+        raw = limit_case()
+        raw["params"]["Peddy"] = {"value": 1, "unit": "W", "interval": [0, 8], "verified": True}
+        raw["params"]["Rrs"] = {"value": 3, "unit": "K/W", "verified": True}
+        doc = limit_audit(raw)
+        entry, = read_audit_cases(doc)
+        self.assertIn("热区间未覆盖 Peddy（绕组、转子", "\\n".join(_query_text(locate(entry), entry)))
+        for status in ("COVERED", "NOT_ENABLED", "POINT_ONLY", "NOT_EVALUATED", "INCOMPLETE"):
+            with self.subTest(status=status):
+                corrupt = deepcopy(doc)
+                scope = corrupt["engineering_audit"]["thermal_interval_coverage"]
+                scope["status"] = status
+                if status == "INCOMPLETE":
+                    scope["uncovered_axes"] = []
+                entry, = read_audit_cases(corrupt)
+                for result in (locate(entry), explain(entry, CHECK)):
+                    text = "\\n".join(_query_text(result, entry))
+                    self.assertIn("热区间覆盖未知（证据冲突）", text)
+                    self.assertIn("暂缓送审", text)
+                    self.assertNotIn("热区间已覆盖", text)
+                    self.assertNotIn("热区间未评估", text)
+                    self.assertNotIn("热模型点值", text)
+
+        historical = deepcopy(doc)
+        historical["engineering_audit"].pop("thermal_interval_coverage")
+        for explicit_null in (False, True):
+            with self.subTest(explicit_null=explicit_null):
+                legacy = deepcopy(historical)
+                if explicit_null:
+                    legacy["engineering_audit"]["thermal_interval_coverage"] = None
+                entry, = read_audit_cases(legacy)
+                for result in (locate(entry), explain(entry, CHECK)):
+                    lines = list(_query_text(result, entry))
+                    expected = "热区间覆盖未知（证据冲突）" if explicit_null else "热区间覆盖未知"
+                    self.assertIn(expected, lines)
+                    self.assertTrue(any("未解决证据 · thermal_interval_uncovered" in line for line in lines))
+                    self.assertTrue(any("暂缓送审" in line for line in lines))
 
     def test_independent_evidence_and_same_origin_duplicates(self):
         doc = report()

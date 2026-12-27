@@ -1,6 +1,6 @@
 """电磁 A/B 对照的独立合成工况、判据门控和数值边界。"""
 from contextlib import closing
-from decimal import localcontext
+from decimal import Context, DefaultContext, Inexact, Overflow, Rounded, localcontext
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
@@ -10,11 +10,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from mdca import local_server
+from mdca import em_review, local_server
 from mdca.em_compare import compare_em_request
+from mdca.em_precision import compare_em_with_precision
 from mdca.em_review import EMReviewError
 from test_em_review import _CONFIRMED, _CSV
 
@@ -74,6 +76,60 @@ class EMCompareTests(unittest.TestCase):
             self.assertTrue(all(check["status"] == "EXECUTED" for check in result[side]["checks"]))
             voltage = next(field for field in result[side]["fields"] if field["key"] == "U_bus")
             self.assertEqual(voltage["records"], [{"line": 2, "raw_value": "48.000", "unit": "Volts"}])
+
+    def test_either_side_rejects_inconsistent_engine_findings_before_metrics(self):
+        engine = em_review.audit_electromagnetic_chain
+        cases = (
+            (3.01, SimpleNamespace(code="C:/SYN-PRIVATE.csv", severity="BLOCK", message="SYN-PRIVATE")),
+            (2.9, SimpleNamespace(code="C2_copper_loss_mismatch", severity="REVIEW")),
+        )
+        for power, injected in cases:
+            for side in ("before", "after"):
+                with self.subTest(power=power, side=side):
+                    def modified(params):
+                        report, findings = engine(params)
+                        copper_loss = params.get("Pcu")
+                        if copper_loss is not None and float(copper_loss["value"]) == power:
+                            findings = [injected]
+                        return report, findings
+
+                    before, after = _COMMON, _OTHER
+                    if side == "before":
+                        before = before.replace("3.00000000000000e+0", str(power))
+                    else:
+                        after = after.replace("3.00000000000000e+0", str(power))
+                    with patch.object(em_review, "audit_electromagnetic_chain", side_effect=modified):
+                        with patch("mdca.em_compare._metric") as project_metric:
+                            with self.assertRaises(EMReviewError) as caught:
+                                _compare(before=before, after=after)
+                    project_metric.assert_not_called()
+                    self.assertEqual(caught.exception.status, 500)
+                    self.assertEqual(str(caught.exception), "invalid_em_engine_result")
+
+    def test_invalid_comparisons_on_either_side_cannot_emit_deltas(self):
+        engine = em_review.audit_electromagnetic_chain
+        for engine_id, error in (("C2a_copper_loss_ohm", "relative_error"),
+                                 ("C3a_mech_power", "relative_error"),
+                                 ("C3b_efficiency_closure", "difference")):
+            for side in ("before", "after"):
+                for field, value in ((error, -1), ("reported", 17), ("threshold", 2)):
+                    with self.subTest(engine_id=engine_id, side=side, field=field):
+                        calls = 0
+
+                        def modified(params):
+                            nonlocal calls
+                            report, findings = engine(params)
+                            if engine_id in report["checks_run"]:
+                                calls += 1
+                                if calls == (1 if side == "before" else 2):
+                                    report["details"][engine_id]["comparison"][field] = value
+                            return report, findings
+
+                        with patch.object(em_review, "audit_electromagnetic_chain", side_effect=modified):
+                            with patch("mdca.em_compare._metric") as project_metric:
+                                with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                                    _compare()
+                        project_metric.assert_not_called()
 
     def test_same_torque_allows_different_current_but_other_mode_does_not(self):
         after = _CURRENT_CHANGED
@@ -319,6 +375,59 @@ class EMCompareToleranceTests(unittest.TestCase):
         self.assertEqual(comparison["allowed_difference"], "0." + "0" * 387 + "5")
         json.dumps(result, allow_nan=False)
 
+    def test_comparison_and_precision_ignore_process_decimal_defaults(self):
+        request = {"before": _request(_COMMON), "after": _request(_CURRENT_CHANGED),
+                   "mode": "same_current", "context_confirmed": True}
+        evidence = {side: {
+            "csv_sha256": request[side]["sha256"],
+            "source_sha256": sha256(side.encode()).hexdigest(),
+            "evidence_ref": f"LAB-{side.upper()}-01", "field": "I_rms", "unit": "A",
+            "value": value, "same_operating_point": True, "basis_confirmed": True,
+        } for side, value in (("before", "2.00000001"), ("after", "2.50000002"))}
+        with localcontext() as context:
+            context.flags[Inexact] = True
+            saved_context = repr(context)
+            exponent_limit, overflow_trap = DefaultContext.Emax, DefaultContext.traps[Overflow]
+            try:
+                DefaultContext.Emax = 0
+                DefaultContext.traps[Overflow] = False
+                saved_defaults = repr(DefaultContext)
+                for limit, allowed, qualification, csv_delta, precision_delta in (
+                    ("20", "0.4", "NOT_COMPARABLE", None, None),
+                    ("25", "0.5", "EQUIVALENT", 0.5, "0.50000001"),
+                ):
+                    with self.subTest(limit=limit):
+                        request["tolerance"] = _tolerance(limit, kind="relative_pct")
+                        result = compare_em_request(request)
+                        wrapped = compare_em_with_precision(request, evidence)
+                        precision = wrapped.pop("precision_evidence")
+                        self.assertEqual(wrapped, result)
+                        comparison = result["comparability"]
+                        self.assertEqual((comparison["qualification"], comparison["absolute_difference"],
+                                          comparison["allowed_difference"]), (qualification, "0.5", allowed))
+                        self.assertEqual(_metric(result, "I_rms")["delta"], csv_delta)
+                        self.assertEqual(precision["delta"], precision_delta)
+                self.assertEqual(repr(DefaultContext), saved_defaults)
+                self.assertEqual(repr(context), saved_context)
+            finally:
+                DefaultContext.Emax = exponent_limit
+                DefaultContext.traps[Overflow] = overflow_trap
+
+    def test_csv_metric_projection_ignores_thread_decimal_exponents_and_traps(self):
+        before = _COMMON.replace("转矩脉动(MsVw);0.25;", "转矩脉动(MsVw);0.03;")
+        after = _OTHER.replace("转矩脉动(MsVw);0.5;", "转矩脉动(MsVw);0.04;")
+        expected = _compare(before=before, after=after)
+        self.assertEqual(expected["comparability"]["qualification"], "EXACT")
+        ripple = _metric(expected, "torque_ripple")
+        self.assertEqual((ripple["delta"], ripple["relative_pct"], ripple["status"]),
+                         (0.01, 100 / 3, "compared"))
+        for settings in (Context(traps=[Inexact, Rounded]), Context(prec=16, Emax=0, traps=[])):
+            with self.subTest(settings=settings), localcontext(settings) as active:
+                active.flags[Rounded] = True
+                original = repr(active)
+                self.assertEqual(_compare(before=before, after=after), expected)
+                self.assertEqual(repr(active), original)
+
     def test_tolerance_request_rejects_wrong_types_fields_and_private_refs(self):
         request = {"before": _request(_COMMON), "after": _request(_OTHER),
                    "mode": "same_current", "context_confirmed": True}
@@ -341,6 +450,39 @@ class EMCompareToleranceTests(unittest.TestCase):
                     compare_em_request({**request, "tolerance": tolerance})
                 self.assertEqual(str(caught.exception), "invalid_em_compare_request")
                 self.assertEqual(caught.exception.status, 400)
+
+
+    def test_tolerance_rejects_complete_placeholders_and_preserves_public_ids(self):
+        for placeholder in ("NO-SOURCE", "NOT-VERIFIED", "NO-RECORD", "NOT-YET-CONFIRMED",
+                            "TO-BE-VERIFIED", "NOS-OURCE", "NOTVERI-FIED"):
+            with self.subTest(placeholder=placeholder):
+                tolerance = {**_tolerance("0.5"), "evidence_ref": placeholder}
+                with self.assertRaises(EMReviewError) as caught:
+                    _compare(after=_CURRENT_CHANGED, tolerance=tolerance)
+                self.assertEqual(caught.exception.code, "invalid_em_compare_request")
+                self.assertEqual(caught.exception.status, 400)
+
+        for reference in ("TOL-SPEC-001", "LAB-NO-SOURCE", "NO-SOURCE-27", "RUN-NOT-VERIFIED-27"):
+            with self.subTest(reference=reference):
+                tolerance = {**_tolerance("0.5"), "evidence_ref": reference}
+                result = _compare(after=_CURRENT_CHANGED, tolerance=tolerance)["comparability"]
+                self.assertEqual(result["qualification"], "EQUIVALENT")
+                self.assertEqual(result["tolerance"], tolerance)
+        strict = _compare(after=_CURRENT_CHANGED)["comparability"]
+        self.assertEqual(strict["qualification"], "NOT_COMPARABLE")
+        self.assertEqual(strict["allowed_difference"], "0")
+        self.assertIsNone(strict["tolerance"])
+
+    def test_placeholder_tolerance_fails_before_precision_evidence_is_read(self):
+        request = {"before": _request(_COMMON), "after": _request(_CURRENT_CHANGED),
+                   "mode": "same_current", "context_confirmed": True,
+                   "tolerance": {**_tolerance("0.5"), "evidence_ref": "NOT-VERIFIED"}}
+        with patch("mdca.em_precision._side_evidence", return_value=(None, None, "unexpected_precision_read")) as project:
+            with self.assertRaises(EMReviewError) as caught:
+                compare_em_with_precision(request)
+            self.assertEqual(caught.exception.code, "invalid_em_compare_request")
+            self.assertEqual(caught.exception.status, 400)
+            project.assert_not_called()
 
 
 class EMCompareEntryTests(unittest.TestCase):

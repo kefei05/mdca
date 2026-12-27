@@ -310,6 +310,24 @@ const blocked=async()=>{
 intercept(d=>{d.binding.sequence=2});click('#rpHtml');await blocked();
 intercept(d=>{d.packet.requests[0].reason='=SYN-PRIVATE'});click('#rpShow');await blocked();
 intercept(d=>{d.packet.changes[0].before.value=17});click('#rpShow');await blocked();
+// 当前离线模板不能表达归档警告。已预览的干净报告，在保存前重新核对。
+for(const k of ['source','pair','server']){
+ const saved=k==='source';
+ if(saved)await showPacket();
+ window.fetch=async(...args)=>{
+  const action=JSON.parse(args[1].body).action;
+  if(k==='server'&&action==='review_packet')return Response.json({error:'audit_packet_archive_conflict'},{status:409});
+  const response=await originalFetch(...args);
+  if(action!==(saved?'open':'compare')||k==='server')return response;
+  const data=await response.json();
+  if(saved)data.run.cases[0].archive_warning='invalid_thermal_equilibrium';
+  else data.comparison.entries[0].archive_warnings=[{side:'before',path:'/report',code:'audit_view_evidence_conflict'}];
+  return Response.json(data);
+ };
+ click(saved?'#rpCsv':'#rpShow');
+ await wait(()=>find('#rpDialog [role=alert]')?.textContent.includes('归档冲突'),'archive-export');
+ await blocked();
+}
 for(const change of [
  d=>{d.packet.after.anomalies=['I1_kcl_violation']},
  d=>{d.packet.changes[0].before.unit=null},
@@ -354,6 +372,38 @@ rpSave=originalBodySave;
 
 
 _VERIFICATION = _SETUP + r"""
+// 格式检查保留原始数值文本。一个非零量下溢，不得影响同批的显式零和语法错误。
+{
+ const raw='{"schema":"1.0","case_id":"SYN-SMALL","params":{"Peddy":{"value":-1e-500,"unit":"W"}},"limits":{}}';
+ const items=await Promise.all([raw,raw.replace('SMALL','ZERO').replace('-1e-500','0'),'{"broken":}'].map(s=>alReadItem(new File([s],'syn.json'))));
+ const result=await alPost({action:'inspect_inputs',cases:items.map(alCaseData)});
+ const codes=alInspectionRows(result,items);
+ check(items[0].text===raw&&codes[0]==='unrepresentable_case_number'&&codes[1]===null&&codes[2]==='invalid_case_json','underflow-isolated');
+ check(alFormatTips[codes[0]].includes('指数')&&alLabel(codes[0]).includes('非零'),'underflow-tip');
+}
+// 旧档只读可查。服务确认原件不能无损修订时，保留草稿供回查，不能当作回执丢失而重试。
+for(const step of ['preview_revision','run_revision']){
+ await open(1);field('reported.Tw');edit('53.333','SYN-SMALL-SOURCE');
+ if(step==='run_revision')await preview();
+ const savedConfirm=window.confirm;
+ let calls=0;
+ window.fetch=async(...args)=>{
+  if(JSON.parse(args[1].body).action!==step)return originalFetch(...args);
+  calls++;
+  return Response.json({error:'audit_revision_unrepresentable_source'},{status:409});
+ };
+ try{
+  if(step==='run_revision'){click('#rvConfirm');click('#rvRun')}else click('#rvPreview');
+  await wait(()=>find('#rvNotice.bad')&&!find('#rvClose').disabled,'underflow-rejected');
+  check(find('#rvNotice').textContent.includes('非零')&&find('#rvNotice').textContent.includes('新案'),'underflow-source');
+  check(!find('#rvRun')&&!find('#rvRetry')&&!find('#rvPreview')&&!find('#rvSheet')&&!find('#rvSee'),'underflow-no-retry');
+  check(find('#rvValue')?.value==='53.333'&&find('#rvValue').readOnly&&find('#rvEvidence')?.value==='SYN-SMALL-SOURCE'&&
+        find('#rvReason')?.value==='SYN-record'&&find('#rvReason').readOnly,'underflow-keeps-draft');
+  field('params.Pcu');field('reported.Tw');
+  check(find('#rvValue')?.value==='53.333'&&find('#rvValue').readOnly&&calls===1&&al.current.ref.run_id===origin.run_id,'underflow-local-only');
+  window.confirm=()=>true;click('#rvClose');
+ }finally{window.fetch=originalFetch;window.confirm=savedConfirm}
+}
 // 两次独立解码的错误申报仍可通过原轮证据核对，允许用标量纠正。
 click('[data-rv-start="12"]');
 await wait(()=>find('#rvNotice.bad')||find('.rvGrid'),'malformed-loaded');

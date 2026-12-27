@@ -66,6 +66,8 @@ from .thermal import (  # noqa: E402
     stress_test,
 )
 
+from .thermal_interval_coverage import WINDING_AXES
+
 NAME = "thermal"
 ROAD = "B"
 
@@ -73,7 +75,7 @@ ROAD = "B"
 NEED = ("Rws", "Rsa", "Pcu", "Pfe", "Ta")
 
 # 可以给区间的参数（盒工况的上界/下界）
-INTERVAL_CAPABLE = ("Rws", "Rsa", "Pcu", "Pfe", "Ta", "alpha")
+INTERVAL_CAPABLE = WINDING_AXES
 
 STATUS_RANK = {
     "POINT_PASS": 0, "BOX_PASS": 0,
@@ -116,16 +118,28 @@ def uses_three_node(case: Any) -> bool:
     return bool(p and p.value > 0)
 
 
-def to_cas3(case: Any) -> Cas3:
+def _three_node_model(case: Any) -> Tuple[Cas3, str]:
     base = to_cas(case, "point")
-    return Cas3(
+    rotor_limit = case.limits.get("Tr_max")
+    if rotor_limit is not None:
+        source = "limits.Tr_max"
+    else:
+        # 可选限值的空声明沿用省略时的取值顺序。
+        rotor_limit = case.val("Tr_max", 150.0)
+        source = "params.Tr_max" if "Tr_max" in case.params else "default"
+    model = Cas3(
         name=base.name, Rws=base.Rws, Rsa=base.Rsa, P0=base.P0, Pfe=base.Pfe,
         Ta=base.Ta, Tref=base.Tref, alpha=base.alpha, Tw_max=base.Tw_max,
         temperature_type=base.temperature_type,
         Peddy=case.val("Peddy", 0.0),
         Rrs=case.val("Rrs", 3.0),
-        Tr_max=float(case.limits.get("Tr_max", case.val("Tr_max", 150.0))),
+        Tr_max=float(rotor_limit),
     )
+    return model, source
+
+
+def to_cas3(case: Any) -> Cas3:
+    return _three_node_model(case)[0]
 
 
 def to_boxcas(case: Any, peddy: float = 0.0) -> Any:
@@ -140,7 +154,7 @@ def to_boxcas(case: Any, peddy: float = 0.0) -> Any:
     return BoxCas(
         name=case.case_id,
         Rws=rng("Rws", 1.0), Rsa=rng("Rsa", 1.0),
-        P0=rng("Pcu", 0.0), Pfe=(pfe_lo + peddy, pfe_hi + peddy), Ta=rng("Ta", 25.0),
+        P0=rng("Pcu", 0.0), Pfe=(pfe_lo, pfe_hi), Peddy=peddy, Ta=rng("Ta", 25.0),
         alpha=rng("alpha", 0.00393), Tref=float(case.val("Tref", 20.0)),
         Tw_max=float(case.limits.get("Tw_max", 155.0)),
         temperature_type=str(case.limits.get("temperature_type", "mean")),
@@ -181,20 +195,29 @@ def run(case: Any, opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 
     # ---- 点值 ----
     if three:
-        cas3 = to_cas3(case)
+        cas3, limit_source = _three_node_model(case)
         r = solve_three(cas3)
         cas: Any = cas3
         answer["model"] = {
             "nodes": 3,
             "Peddy_W": cas3.Peddy, "Rrs_KpW": cas3.Rrs, "Tr_max_C": cas3.Tr_max,
+            "Tr_max_source": limit_source,
         }
     else:
         cas = to_cas(case, "point")
         r = solve_point(cas)
         answer["model"] = {"nodes": 2}
 
+    answer["point_inputs"] = {
+        "Rws": cas.Rws, "Rsa": cas.Rsa, "Pcu": cas.P0, "Pfe": cas.Pfe,
+        "Ta": cas.Ta, "Tref": cas.Tref, "alpha": cas.alpha,
+        "Peddy": cas.Peddy if three else 0.0,
+    }
+    if three:
+        answer["point_inputs"]["Rrs"] = cas.Rrs
+
     answer["coupling"] = {
-        "status": r["status"], "g": round(cas.g, 4),
+        "status": r["status"], "g": round(r["g"], 4), "gain_exact": r["gain_exact"],
         "iterations": r.get("iterations"),
         "error_bound_K": r.get("error_bound_K"),
     }
@@ -210,7 +233,7 @@ def run(case: Any, opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         vp = judge_three(r, cas3, delta_cal)
         answer["temperature"] = {
             "winding_point_C": round(r["Tw"], 3),
-            "winding_corrected_C": round(r["Tw"] + delta_cal, 3),
+            "winding_corrected_C": vp["Tw_corrected"],
             "winding_corrected_interval_C": None,
             "rotor_point_C": round(r["Tr"], 3),
             "stator_point_C": round(r["Ts"], 3),
@@ -220,9 +243,10 @@ def run(case: Any, opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         vp = judge_point(r, cas, delta_cal)
         answer["temperature"] = {
             "winding_point_C": round(r["Tw"], 3),
-            "winding_corrected_C": round(r["Tw"] + delta_cal, 3),
+            "winding_corrected_C": vp["Tw_corrected"],
             "winding_corrected_interval_C": None,
         }
+    answer["temperature"]["winding_precision"] = {"point": vp["winding_precision"]}
     answer["verdict_point"] = vp
 
     overall = vp["status"]
@@ -235,10 +259,8 @@ def run(case: Any, opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         answer["box_coupling"] = rb
         if rb["status"] == "CONVERGED":
             vb = judge_box(rb, box, delta_cal)
-            answer["temperature"]["winding_corrected_interval_C"] = [
-                round(rb["Tw_lo"] + delta_cal, 3),
-                round(rb["Tw_hi"] + delta_cal, 3),
-            ]
+            answer["temperature"]["winding_corrected_interval_C"] = vb["Tw_corrected"]
+            answer["temperature"]["winding_precision"]["interval"] = vb["winding_precision"]
             answer["verdict_box"] = vb
             if STATUS_RANK[vb["status"]] > STATUS_RANK[overall]:
                 overall = vb["status"]

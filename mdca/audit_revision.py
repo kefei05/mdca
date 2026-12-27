@@ -11,9 +11,11 @@ from .audit_core import _norm_unit
 from .audit_draft import _DEFAULTS, _UNITS, _evidence, _legacy_evidence, _manual
 from .audit_loop import (
     AuditLoopError, MAX_CASE_BYTES, _IDENTITY_KEYS, _archive_root, _comparison,
-    _HEX64, _digest, _encode, _invalid, _load, _matches, _ref, _safe_comparison_response, _safe_value, _start,
+    _HEX64, _digest, _encode, _invalid, _load, _matches, _mismatch, _pairs, _read, _ref,
+    _safe_comparison_response, _safe_value, _start,
 )
 from .audit_result import THERMAL_REQUIRED
+from .case_io import CaseInputUnderflow, check_case_input_numbers, loads_case_input
 from .design_compare import _case_basis
 from .replay_compare import _OPERATING_FIELDS, _canonical
 from .schema import PALETTE_ENUMS, TEMP_TYPES, validate_document
@@ -138,6 +140,22 @@ def _catalog(run, sequence):
         "status_reasons": engineering["status_reasons"],
         "can_revise": compatible, "revision": run["summary"].get("revision"),
     }
+
+
+def _check_revision_source_numbers(run, source):
+    """新修订从已绑定原件核对物理数值，避免继承旧解码阶段吞掉的非零值。"""
+    index = run["summary"]["cases"][source["sequence"] - 1]["entry"]
+    entry = run["manifest"]["entries"][index - 1]
+    try:
+        raw = _read(run["directory"], entry["input"]["file"])
+        if _digest(raw) != source["sha256"]:
+            raise _mismatch()
+        document = loads_case_input(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
+        check_case_input_numbers(document)
+    except CaseInputUnderflow:
+        raise _error("audit_revision_unrepresentable_source") from None
+    except (OSError, ValueError, RecursionError):
+        raise _mismatch() from None
 
 
 def _interval_unit_change(path, raw):
@@ -354,6 +372,7 @@ def audit_revision(root, request):
                 _PREVIEWS.pop(key)
         elif request["confirmed"] is not True:
             raise AuditLoopError(HTTPStatus.BAD_REQUEST, "audit_confirmation_required")
+        _check_revision_source_numbers(prior, catalog["source"])
         data, preview = _prepare(request, document, catalog)
         if not preview["ready"]:
             if action == "run_revision":

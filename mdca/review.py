@@ -49,13 +49,17 @@ ROOT = HERE.parent
 from . import run_diagnostics as diag
 from .case_io import collect_candidates, publish_reports, run_cases_serial, split_batch_plugins, split_paths
 from .audit_core import OPTIONAL, REQUIRED_A, audit, load_case, parse_case_doc
-from .audit_result import PURPOSES  # noqa: E402
+from .audit_result import PURPOSES, report_issues  # noqa: E402
+from .engineering_display import (coverage_text, engineering_state, external_review,
+                                  thermal_interval_lines, unreviewed_lines, winding_limit_note)
 from .grading import grade, load_config  # noqa: E402
+from .thermal_receipt import thermal_receipt_warning
 from .inverter import kcl_diagnostic_notes
 from .provenance import LEDGER_NAME, sha256_bytes
 from .review_compare import (compare_reports, comparison_lines, duplicate_ids, failure_ids,
-                             finding_field_groups, finding_point_evidence, finding_unit_sources, point_evidence_digest,
-                             read_reference, unit_source_path, unit_sources_digest,
+                             finding_field_groups, finding_parameter_paths, finding_point_evidence, finding_unit_sources,
+                             point_evidence_digest,
+                             read_reference, review_archive_warning, unit_source_path, unit_sources_digest,
                              trace_entry)
 from .review_tasks import render_tasks
 from .plugins import PluginError  # noqa: E402
@@ -81,7 +85,7 @@ CLASSES: List[Tuple[str, str]] = [
 ]
 CLASS_LABEL = dict(CLASSES)
 DISPLAY_CLASS = dict(CLASS_LABEL, physically_impossible="模型内矛盾", clean="无旧版阻断记录")
-DISPLAY_TIER = {"淘汰": "退回核对", "送外部": "待评估送审"}
+DISPLAY_TIER = {"淘汰": "退回核对", "送外部": "送外部（旧档）"}
 ACTIONS = {
     "physically_impossible": "核对输入、模型前提和计算过程后重跑",
     "format_error": "按契约更正输入或来源后重交",
@@ -197,6 +201,7 @@ def _csv_numeric_guidance(case, fields, columns, skipped):
 
 def _review_json_row(row, report_id):
     """只在 JSON 投影时绑定列指引，缺少核验资料时保留原报告行。"""
+    review_archive_warning(row)
     compact = {key: value for key, value in row.items()
                if key not in ("guidance", "versions", "trace", "thermal_notes", "tasks")}
     plan = next((line.plan for line in row["guidance"] if isinstance(line, _CsvNumericGuidance)), None)
@@ -236,11 +241,12 @@ def _number_label(value):
     return repr(value).removesuffix(".0") if isinstance(value, float) else repr(value)
 
 
-def review_guidance(case, issues, coverage, default_action, *, csv_source=False, csv_numeric_columns=None):
+def review_guidance(case, issues, coverage, default_action, *, csv_source=False, csv_numeric_columns=None,
+                    parameter_paths=None):
     """用原始审计证据生成工程师可复核的补件清单。"""
     columns = _CSV_DECLARATION_COLUMNS if csv_source else {}
     notes, tasks = [], []
-    for issue in issues:
+    for index, issue in enumerate(issues):
         code = issue["code"]
         severity = issue["severity"]
         conservative_notice = code == "V2_conservative" and severity == "INFO"
@@ -308,6 +314,8 @@ def review_guidance(case, issues, coverage, default_action, *, csv_source=False,
             action = "提供最低带载母线电压与控制器限流记录"
         elif code == "P1_source_hash":
             action = "核对原始证据文件的相对路径、可读性与申报的 SHA-256"
+        if parameter_paths and (path := parameter_paths[index]):
+            action = action.rstrip("。") + f"。回查参数申报 {path}。"
         notes.append(f"{code} · {message}" + (f" · {action}" if action != default_action else ""))
         tasks.append({"kind": issue["severity"], "code": code, "fields": "、".join(issue["params"]),
                       "observation": message, "action": action})
@@ -330,21 +338,48 @@ def review_guidance(case, issues, coverage, default_action, *, csv_source=False,
     return notes, tasks
 
 
+def _display_state(row):
+    return engineering_state(row.get("engineering_audit"), row["status"], case_id=row.get("case_id"),
+                             blocked=bool(row.get("block_codes")))
+
+
+def _display_state_counts(rows):
+    counts = Counter(_display_state(row)[0] for row in rows)
+    return ((state, counts[state]) for state in ("PASS", "BLOCK", "INCOMPLETE", "UNKNOWN") if counts[state])
+
+
 def review_lines(row):
-    if "engineering_audit" in row:
-        result = row["engineering_audit"]
-        cov = result["coverage"]
-        yield (f"{row['case_id']} · 工程状态 {result['status']} · 用途 {result['purpose'] or '未指定'}"
-               f" · 必审 {cov['required_executed']}/{cov['required_total']} · {row['source']}")
-        for check in result["checks"]:
-            for node, record in check.get("nodes", {}).items():
-                if record["required"] and record["status"] != "EXECUTED":
-                    details = "、".join(record["missing_fields"] or record["rejected_fields"])
-                    yield f"必审节点未核对 {node} · {record['reason']}" + (f" · {details}" if details else "")
-    yield f"旧版兼容 {row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]}"
+    warning = review_archive_warning(row)
+    result = row.get("engineering_audit")
+    state, reasons = _display_state(row)
+    purpose = result.get("purpose") if isinstance(result, dict) else None
+    state_text = f"工程状态 {state}"
+    review = external_review(state, row.get("tier"))
+    if warning:
+        saved_status = result.get("status") if isinstance(result, dict) else None
+        if saved_status in ("PASS", "BLOCK", "INCOMPLETE"):
+            state_text = f"原记录工程状态 {saved_status}"
+            if saved_status != state:
+                state_text = f"读档工程状态 {state} · {state_text}"
+        if state == "PASS":
+            review = "暂缓送审，核对存档热证据"
+    yield (f"{row['case_id']} · {state_text} · {review}"
+           f" · 用途 {purpose or '未指定'} · {coverage_text(result)} · {row['source']}")
+    if warning:
+        yield (f"存档热证据存在矛盾或缺损（{warning}）。"
+               "热插件温度和裕量暂不可用，请核对原报告。")
+    if reasons:
+        yield "工程原因 " + "、".join(reasons)
+    yield from unreviewed_lines(result)
+    yield from thermal_interval_lines(result, hide_temperatures=warning is not None)
+    limit_note = winding_limit_note(result)
+    if limit_note:
+        yield limit_note
+    yield (f"旧版兼容 {row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]}"
+           f" · 旧版分级 {row.get('tier_label', '未记录')}（兼容记录）")
     yield "启用插件 " + ("、".join(row["plugins"]) or "无（A 路）")
-    yield ACTIONS[row["class"]]
-    yield from row.get("thermal_notes", [])
+    if not warning:
+        yield from row.get("thermal_notes", [])
     for item in row.get("trace", {}).get("sources", []):
         digest = (item["actual"] or "")[:12] or "未取得"
         yield f"证据 {item['name']} · {item['reason']} · SHA-256 摘要 {digest}"
@@ -366,7 +401,8 @@ def _thermal_notes(result):
     else:
         notes.append("未取得热模型温度，请核对输入拦截或求解状态。")
     if result["audit"].get("reasons"):
-        notes.append("审计原因 · " + "、".join(result["audit"]["reasons"]))
+        prefix = "旧版审计原因" if winding_limit_note(result.get("engineering_audit")) else "审计原因"
+        notes.append(prefix + " · " + "、".join(result["audit"]["reasons"]))
     return notes
 
 
@@ -410,12 +446,17 @@ def classify(block_codes: Iterable[str], review_codes: Iterable[str],
     return "needs_review"
 
 
+def _issue_codes(issues, severity):
+    return sorted({item["code"] for item in issues if item.get("severity") == severity})
+
+
 def review_one(label: str, case: Any, cfg: Dict[str, Any],
                plugins: Optional[str], *, purpose=None, csv_source=False, csv_numeric_columns=None) -> Dict[str, Any]:
     o = audit(case, plugins=plugins, purpose=purpose)
-    issues = (o.get("validation") or {}).get("issues") or []
-    blocks = sorted({i["code"] for i in issues if i.get("severity") == "BLOCK"})
-    reviews = sorted({i["code"] for i in issues if i.get("severity") == "REVIEW"})
+    archive_warning = thermal_receipt_warning(o)
+    issues = report_issues(o)
+    blocks = _issue_codes(issues, "BLOCK")
+    reviews = _issue_codes(issues, "REVIEW")
     status = str((o.get("audit") or {}).get("overall_status"))
 
     # 指纹：判据可能把指纹放在 detail.fingerprint，也可能放在 Tw_fingerprint /
@@ -442,7 +483,8 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
             fingerprints.append(f"{code}[{', '.join(got)}]")
 
     g = grade(o, cfg)
-    cls = classify(blocks, reviews, status)
+    legacy_issues = (o.get("validation") or {}).get("issues") or []
+    cls = classify(_issue_codes(legacy_issues, "BLOCK"), _issue_codes(legacy_issues, "REVIEW"), status)
     active = list((o.get("plugins") or {}).get("active") or [])
 
     # 盲区提示：A 路看不见的东西，必须在报告里说出来，
@@ -468,9 +510,15 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
     elif reviews:
         why = reviews[0]
 
-    guidance, tasks = review_guidance(case, issues, cov, ACTIONS[cls], csv_source=csv_source,
-                                      csv_numeric_columns=csv_numeric_columns)
     engineering = o["engineering_audit"]
+    parameter_paths = (finding_parameter_paths(issues, case.original_input, engineering, active)
+                       if not csv_source else None)
+    paths_by_finding = defaultdict(list)
+    for issue, path in zip(issues, parameter_paths or ()):
+        if path is not None:
+            paths_by_finding[f"{issue['severity']}:{issue['code']}"].append(path)
+    guidance, tasks = review_guidance(case, issues, cov, ACTIONS[cls], csv_source=csv_source,
+                                      csv_numeric_columns=csv_numeric_columns, parameter_paths=parameter_paths)
     point_evidence = finding_point_evidence(issues, engineering)
     point_digest = point_evidence_digest(case.case_id, engineering, point_evidence)
     unit_sources = finding_unit_sources(issues, engineering)
@@ -504,11 +552,13 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         "guidance": guidance,
         "tasks": tasks,
         "finding_fields": finding_field_groups(issues),
+        **({"finding_parameter_paths": dict(paths_by_finding)} if paths_by_finding else {}),
         "finding_point_evidence": point_evidence,
         "finding_unit_sources": unit_sources,
         **({"finding_unit_sources_sha256": unit_digest} if unit_digest is not None else {}),
         **({"finding_point_evidence_sha256": point_digest} if point_digest is not None else {}),
-        "thermal_notes": _thermal_notes(o),
+        "thermal_notes": [] if archive_warning else _thermal_notes(o),
+        **({"archive_warning": archive_warning} if archive_warning else {}),
         "trace": trace_entry(label, case.case_id, o["provenance"]),
         "versions": {key: o["provenance"][key] for key in ("code_digest", "constraint_version")},
     }
@@ -595,8 +645,8 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
         return
 
     print("\n【工程状态】")
-    for item in stats["engineering_status"]:
-        print(f"  {item['key']:<16}{item['count']:>4}")
+    for state, count in _display_state_counts(rows):
+        print(f"  {state:<16}{count:>4}")
     print("\n【旧版兼容分类】")
     for c in stats["classes"]:
         if c["count"] == 0:
@@ -608,7 +658,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     for s in stats["status"]:
         print(f"  {s['key']:<16}{s['count']:>4}")
 
-    print("\n【旧版兼容四档】")
+    print("\n【旧版兼容四档（兼容记录）】")
     for t in stats["tiers"]:
         print(f"  {DISPLAY_TIER.get(t['key'], t['key']):<10}{t['count']:>4}")
 
@@ -627,7 +677,7 @@ def print_console(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     for c in stats["top_codes"]:
         print(f"  {c['code']:<28}{c['count']:>4}")
 
-    print("\n【按来源交叉】")
+    print("\n【按来源交叉（旧版档位）】")
     if True:
         tiers = ["淘汰", "人工复核", "继续优化", "送外部"]
         hdr = f"  {'来源':<14}{'条数':>5}" + "".join(f"{DISPLAY_TIER.get(t, t):>10}" for t in tiers)
@@ -677,7 +727,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     L.append(f"> 实际启用的插件组合：{_md(' / '.join(modes))}")
     L.append(f"> 候选 {stats['total']} 条，读取或审计失败 {stats['failed']} 条")
     L.append("")
-    L.append("> 预审只反映已执行判据。档位用于安排复核，整机性能和放行仍需工程验证。")
+    L.append("> 以工程状态及其未审原因安排复核。旧版分类和档位仅作兼容记录。")
     L.append("")
 
     if comparison:
@@ -686,18 +736,17 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
             L.append("- " + _md(line))
         L.append("")
     L.extend(["## 工程状态", "", "| 工程状态 | 条数 |", "|---|---:|"])
-    for item in stats["engineering_status"]:
-        L.append(f"| {item['key']} | {item['count']} |")
+    for state, count in _display_state_counts(rows):
+        L.append(f"| {state} | {count} |")
     L.append("")
     L.append("## 一、旧版兼容分类")
     L.append("")
-    L.append("| 分类 | 条数 | 占比 | 该怎么处理 |")
-    L.append("|---|---:|---:|---|")
-    handle = ACTIONS
+    L.append("| 旧版分类 | 条数 | 占比 |")
+    L.append("|---|---:|---:|")
     for c in stats["classes"]:
         if c["count"] == 0:
             continue
-        L.append(f"| {DISPLAY_CLASS[c['key']]} | {c['count']} | {c['pct']}% | {handle[c['key']]} |")
+        L.append(f"| {DISPLAY_CLASS[c['key']]} | {c['count']} | {c['pct']}% |")
     L.append("")
 
     L.append("## 二、旧版兼容状态与档位")
@@ -707,7 +756,7 @@ def render_markdown(stats: Dict[str, Any], rows: List[Dict[str, Any]],
     for s in stats["status"]:
         L.append(f"| `{s['key']}` | {s['count']} |")
     L.append("")
-    L.append("| 档位 | 条数 |")
+    L.append("| 旧版档位（兼容记录） | 条数 |")
     L.append("|---|---:|")
     for t in stats["tiers"]:
         L.append(f"| {DISPLAY_TIER.get(t['key'], t['key'])} | {t['count']} |")
@@ -908,10 +957,10 @@ def _run_review(argv: List[str]) -> int:
     reference = None
     if reference_path is not None:
         try:
-            with diag.stage("input_read", source=reference_path.name):
+            with diag.stage("input_read", source="参照报告"):
                 reference = read_reference(reference_path)
         except (ValueError, OSError) as exc:
-            print(f"参照报告读取失败 {reference_path.name} · {exc}")
+            print(f"参照报告读取失败 · {exc}", file=sys.stderr)
             return 2
     protected = {ROOT / "grading.json", ROOT / "mdca_schema.json"}
     found, failures = collect_candidates(targets, parse_case_doc, arrays=True, protected=protected)

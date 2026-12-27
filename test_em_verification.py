@@ -24,7 +24,8 @@ class EMVerificationTests(unittest.TestCase):
         self.assertEqual(rows, run_em_verification())
         json.dumps(rows, allow_nan=False)
 
-    def test_injected_kernel_threshold_change_is_detected_at_metric_path(self):
+    def test_injected_kernel_threshold_change_is_detected_as_engine_result_error(self):
+        # 在内核生成比较量时注入，适配器必须以固定短码拒收。
         real = em_review.audit_electromagnetic_chain
 
         def loosen_threshold(*args, **kwargs):
@@ -35,6 +36,23 @@ class EMVerificationTests(unittest.TestCase):
             return report, findings
 
         with patch("mdca.em_review.audit_electromagnetic_chain", side_effect=loosen_threshold):
+            row = _indexed()["EM-single-native-evidence"]
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["actual"], {"error": {"code": "invalid_em_engine_result", "status": 500}})
+        self.assertIn("/actual/error", {change["path"] for change in row["changes"]})
+
+    def test_injected_kernel_threshold_change_is_detected_at_metric_path(self):
+        # 保留 P4.76 的测试 ID。在适配器返回响应后注入，验收器必须定位到阈值字段。
+        real = em_verification.review_em_request
+
+        def loosen_threshold(request):
+            result = real(request)
+            check = next(item for item in result["checks"] if item["id"] == "C2a")
+            if check["comparison"] is not None:
+                check["comparison"]["metric"]["threshold"] = 0.09
+            return result
+
+        with patch.object(em_verification, "review_em_request", side_effect=loosen_threshold):
             row = _indexed()["EM-single-native-evidence"]
         self.assertEqual(row["status"], "failed")
         self.assertIn({"case_id": row["id"], "path": "/actual/checks/C2a/comparison/metric/threshold",

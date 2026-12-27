@@ -13,7 +13,8 @@ from typing import Any
 
 from . import run_diagnostics as diag
 from .plugins import PluginError, split_plugin_args
-from .schema import CASE_ID_RE, read_jsonl
+from .schema import (CASE_ID_RE, COMPARISON_NUMBER_FIELDS, LIMIT_UNITS, META_NUMBER_FIELDS, POINT_UNITS,
+                     REPORTED_UNITS, SCALING_OPTION_UNITS, SCALING_SECTION_UNITS, TOPOLOGY_UNITS, read_jsonl)
 from .csv_input import read_csv_records
 
 
@@ -108,6 +109,143 @@ def _check_json_values(value, field="$", *, number_error=ValueError):
         value.encode("utf-8")
 
 
+UNREPRESENTABLE_CASE_NUMBER = "unrepresentable_case_number"
+_SCALAR_NUMBER_FIELDS = {"reported": REPORTED_UNITS, "_ai_reported": REPORTED_UNITS, "meta": META_NUMBER_FIELDS,
+                         "limits": LIMIT_UNITS, "topology_spec": TOPOLOGY_UNITS}
+
+
+class CaseInputUnderflow(ValueError):
+    """正式物理数字的非零词法值无法以现有精度表示。"""
+
+
+class _UnderflowedInputNumber(float):
+    """解码时暂存非零变零这一事实，进入正式输入前完成核对。"""
+
+
+def _input_float(token):
+    value = float(token)
+    if value == 0 and any(char in "123456789" for char in token.lower().partition("e")[0]):
+        return _UnderflowedInputNumber(value)
+    return value
+
+
+_DUPLICATE_KEY_REASON = "JSON 对象含有重复键"
+
+
+@dataclass(frozen=True, repr=False)
+class _DuplicateKeyObject:
+    """仅在分案前保留歧义对象的全部键值对，供输入文件保护使用。"""
+    pairs: list[tuple[str, Any]]
+
+
+def _case_object(pairs, *, defer_duplicate_check=False):
+    record = dict(pairs)
+    if len(record) == len(pairs):
+        return record
+    if defer_duplicate_check:
+        return _DuplicateKeyObject(pairs)
+    raise ValueError(_DUPLICATE_KEY_REASON)
+
+
+def loads_case_input(text, *, object_pairs_hook=None):
+    """默认拒收重复键，并保留待核对的非零下溢数字。"""
+    hook = _case_object if object_pairs_hook is None else object_pairs_hook
+    return json.loads(text, parse_float=_input_float, object_pairs_hook=hook)
+
+
+def _loads_candidate_input(text):
+    # 在候选边界拒收重复键，防止同一数组的好案被一并丢弃。
+    return loads_case_input(text, object_pairs_hook=lambda pairs: _case_object(pairs, defer_duplicate_check=True))
+
+
+def _has_duplicate_keys(value):
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, _DuplicateKeyObject):
+            return True
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
+
+
+def _field_values(record, key):
+    if isinstance(record, _DuplicateKeyObject):
+        for name, value in record.pairs:
+            if name == key:
+                yield value
+    elif isinstance(record, dict) and key in record:
+        yield record[key]
+
+
+def _protect_declared_sources(doc, path, protected):
+    for sources in _field_values(doc, "sources"):
+        if isinstance(sources, list):
+            for item in sources:
+                for name in _field_values(item, "path"):
+                    if isinstance(name, str) and name:
+                        protected.add(path.parent / name)
+
+
+def _scalar_slot(path, fields):
+    return bool(path) and path[0] in fields and (len(path) == 1 or path[1:] == ("value",))
+
+
+def _interval_bound(path):
+    return (bool(path) and type(path[-1]) is int
+            and (len(path) == 1 or len(path) == 2 and path[0] == "interval"))
+
+
+def _comparison_number_slot(path):
+    """只识别对比读取的顶层、meta、工况声明及已知工况区间。"""
+    if path[:1] == ("meta",):
+        path = path[1:]
+    if path[:1] == ("operating_point",):
+        path = path[1:]
+    elif len(path) >= 2 and path[0] == "operating_points" and type(path[1]) is int:
+        path = path[2:]
+    if path[:1] == ("domain",):
+        return len(path) >= 3 and path[1] in COMPARISON_NUMBER_FIELDS and _interval_bound(path[2:])
+    return _scalar_slot(path, COMPARISON_NUMBER_FIELDS)
+
+
+def _physical_numeric_slot(path):
+    group, *rest = path
+    slot = tuple(rest)
+    if group == "params":
+        return bool(slot) and (slot[1:] == ("value",) or slot[1:2] == ("interval",) and _interval_bound(slot[1:]))
+    if group == "domain":
+        return _interval_bound(slot[1:])
+    if group == "calibration":
+        return slot in (("delta_cal_K",), ("gamma",))
+    if group == "scaling":
+        return (_scalar_slot(slot, SCALING_OPTION_UNITS)
+                or bool(slot) and _scalar_slot(slot[1:], SCALING_SECTION_UNITS.get(slot[0], ())))
+    if group == "operating_points" and slot and type(slot[0]) is int and _scalar_slot(slot[1:], POINT_UNITS):
+        return True
+    return _scalar_slot(slot, _SCALAR_NUMBER_FIELDS.get(group, ())) or _comparison_number_slot(path)
+
+
+def check_case_input_numbers(document):
+    """在一个候选内拒收不能表示的物理量，清除其他字段的临时标记。"""
+    pending = [(document, ())]
+    while pending:
+        record, path = pending.pop()
+        if not isinstance(record, (dict, list)):
+            continue
+        entries = record.items() if isinstance(record, dict) else enumerate(record)
+        for key, value in entries:
+            location = (*path, key)
+            if type(value) is _UnderflowedInputNumber:
+                if _physical_numeric_slot(location):
+                    raise CaseInputUnderflow("正式输入的物理量非零数值下溢为零")
+                record[key] = float(value)
+            elif isinstance(value, (dict, list)):
+                pending.append((value, location))
+
+
 def _source_labels(files):
     """仅在文件名冲突时保留足以区分同名来源的末尾目录。"""
     groups = defaultdict(set)
@@ -161,19 +299,27 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
                 protected.add(path)
                 failure("input_file_failed", target, f"{type(exc).__name__}: {exc}", exc)
 
+    def duplicate_failure(path, suffix=""):
+        event = "input_record_failed" if suffix else "input_file_failed"
+        label = path.name
+        if labels[path] != label:
+            label += f"（输入文件 {file_sequence}）"
+        failure(event, label + suffix, _DUPLICATE_KEY_REASON, record=True)
+
     def append(doc, path, *, line=None, index=None, csv_numeric_columns=None):
         nonlocal sequence
-        sources = doc.get("sources") if isinstance(doc, dict) else None
-        if isinstance(sources, list):
-            for item in sources:
-                if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]:
-                    protected.add(path.parent / item["path"])
-        label = labels[path]
+        _protect_declared_sources(doc, path, protected)
+        suffix = ""
         if line is not None:
-            label += f":{line}"
+            suffix = f":{line}"
         elif index is not None:
-            label += f"#{index}"
+            suffix = f"#{index}"
+        if _has_duplicate_keys(doc):
+            duplicate_failure(path, suffix)
+            return
+        label = labels[path] + suffix
         try:
+            check_case_input_numbers(doc)
             _check_json_values(doc)
             source = str(path) if line is None and index is None else label
             case = parse(doc, source, source_path=path.absolute())
@@ -188,7 +334,7 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
 
     protected.update(files)
     labels = _source_labels(files)
-    for path in files:
+    for file_sequence, path in enumerate(files, start=1):
         try:
             with diag.stage("input_read", source=diag.source_label(path)):
                 if path.suffix.lower() == ".csv":
@@ -203,15 +349,25 @@ def collect_candidates(targets, parse, *, arrays=False, protected=None):
                         else:
                             append(doc, path, line=line, csv_numeric_columns=numeric_columns)
                 elif path.suffix.lower() == ".jsonl":
-                    for line, doc, error in read_jsonl(path):
+                    for line, doc, error in read_jsonl(path, loads=_loads_candidate_input):
                         if error:
                             failure("input_record_failed", f"{labels[path]}:{line}", f"JSONL 解析失败 {error}")
                         else:
                             append(doc, path, line=line)
                 else:
-                    raw = json.loads(path.read_text(encoding="utf-8-sig"))
-                    if arrays and isinstance(raw, dict) and isinstance(raw.get("cases"), list):
-                        raw = raw["cases"]
+                    raw = _loads_candidate_input(path.read_text(encoding="utf-8-sig"))
+                    if arrays:
+                        batches = [items for items in _field_values(raw, "cases") if isinstance(items, list)]
+                        if batches:
+                            if isinstance(raw, _DuplicateKeyObject) or _has_duplicate_keys(
+                                    [value for key, value in raw.items() if key != "cases"]):
+                                _protect_declared_sources(raw, path, protected)
+                                for items in batches:
+                                    for doc in items:
+                                        _protect_declared_sources(doc, path, protected)
+                                duplicate_failure(path)
+                                continue
+                            raw = batches[0]
                     if arrays and isinstance(raw, list):
                         for index, doc in enumerate(raw):
                             append(doc, path, index=index)

@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from mdca.motorcad_native import preview_native_csv
+from mdca.motorcad_native import _result_table_restart_line, preview_native_csv, preview_native_csv_bytes
 
 
 class NativePreviewTests(unittest.TestCase):
@@ -110,6 +110,48 @@ class NativePreviewTests(unittest.TestCase):
         rows = self.preview(expected_sha256=sha256(data).hexdigest())["rows"]
         self.assertEqual(rows[-1]["cells"], ["合成新增", "0", "°C", ""])
         self.assertEqual(rows[-1]["section"], "温度")
+
+    def test_calculation_stops_at_whitespace_and_empty_padding_without_rewriting_preview(self):
+        prefix = ("温度\nNode Temperatures\nNode to Node Thermal Resistances\n"
+                  "Node to Node Heat Flow\n附注\n;;;\n").encode("utf-8")
+        line = len(prefix.splitlines()) + 1
+        variants = (
+            ("温度 \n", ["温度 "], "section"),
+            ("\u00a0驱动\u3000\n", ["\u00a0驱动\u3000"], "section"),
+            ("温度; ;\t;\n", ["温度", " ", "\t", ""], "data"),
+            ('"\n驱动\u3000\n";\u00a0;;\n', ["\n驱动\u3000\n", "\u00a0", "", ""], "data"),
+        )
+        for source, cells, kind in variants:
+            with self.subTest(source=source):
+                raw = prefix + source.encode("utf-8") + "损耗\n合成;1;Watts;\n".encode("utf-8")
+                rows = preview_native_csv_bytes(raw, expected_sha256=sha256(raw).hexdigest(),
+                                                result_type="SteadyState")["rows"]
+                marker = rows[-3]
+                self.assertEqual((marker["kind"], marker["cells"], marker["line"]), (kind, cells, line))
+                self.assertEqual(marker["end_line"], line + source.count("\n") - 1)
+                self.assertIsNone(_result_table_restart_line(rows, "SteadyState", same_type_only=True))
+                self.assertEqual(_result_table_restart_line(rows, "SteadyState"), line)
+
+    def test_nonempty_cells_and_first_headers_before_signature_do_not_mark_a_restart(self):
+        text = ("温度\n驱动;;;\n温度 \n附注\n ;\u00a0;\t;\n温度\nT[环境];24;°C;\n"
+                "Node Temperatures\nNode to Node Thermal Resistances\nNode to Node Heat Flow\n"
+                "附注\n温度;0;;\n温度;;Watts;\n驱动;\u00a0;°C;\n")
+        raw = text.encode("utf-8")
+        rows = preview_native_csv_bytes(raw, expected_sha256=sha256(raw).hexdigest(),
+                                        result_type="SteadyState")["rows"]
+        self.assertIsNone(_result_table_restart_line(rows, "SteadyState"))
+        self.assertEqual([row["cells"] for row in rows[-3:]],
+                         [["温度", "0", "", ""], ["温度", "", "Watts", ""], ["驱动", "\u00a0", "°C", ""]])
+
+    def test_early_restart_after_data_does_not_relabel_or_filter_native_preview(self):
+        original = self.preview()
+        rows = original["rows"]
+        repeated = [row for row in rows if row["kind"] == "section" and row["section"] == "温度"]
+        self.assertEqual([(row["line"], row["cells"]) for row in repeated], [(1, ["温度"]), (5, ["温度"])])
+        self.assertEqual(_result_table_restart_line(rows, "SteadyState"), 5)
+        self.assertIsNone(_result_table_restart_line(rows, "SteadyState", same_type_only=True))
+        self.assertEqual(self.preview(), original)
+        self.assertEqual(self.path.read_bytes(), self.thermal)
 
     def test_reject_bad_hash_unreadable_invalid_structure_and_encoding(self):
         with self.assertRaisesRegex(ValueError, "摘要不符"):

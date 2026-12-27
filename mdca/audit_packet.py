@@ -1,5 +1,6 @@
 """投影已经核验的两轮热审资料，只向离线包发布白名单字段。"""
 from collections import Counter
+from http import HTTPStatus
 from math import isfinite
 
 from .audit_loop import (
@@ -9,7 +10,8 @@ from .audit_core import _norm_unit
 from .audit_result import THERMAL_REQUIRED
 from .audit_revision import _FIELDS, _catalog, _interval_unit_change, _prepare
 from .replay import ReplayError
-from .replay_compare import _canonical
+from .replay_compare import ARCHIVE_EVIDENCE_CONFLICT, AUDIT_VIEW_EVIDENCE_CONFLICT, _canonical
+from .thermal_receipt import INVALID_THERMAL_EQUILIBRIUM
 
 
 _STATES = {"PASS", "BLOCK", "INCOMPLETE"}
@@ -42,6 +44,7 @@ _EVENTS = {"coverage_lost", "coverage_gained", "anomaly_resolved",
 _COMPARABILITY = {"comparable", "measurement_basis_changed", "operating_context_changed",
                   "configuration_changed", "version_changed", "context_unavailable",
                   "pairing_not_verified", "design_changed"}
+_ARCHIVE_CONFLICT_CODES = (INVALID_THERMAL_EQUILIBRIUM, AUDIT_VIEW_EVIDENCE_CONFLICT)
 _FIELD_BY_NAME = {field.split(".")[1]: field for field in _FIELDS_AND_UNITS}
 _FIELD_BY_NAME.update(Tw_uncertainty="reported.Tw_unc", Tr_uncertainty="reported.Tr_unc")
 
@@ -340,6 +343,12 @@ def revision_interval_reviews(root, run, catalog):
             for row in rows if "interval_review" in row]
 
 
+def _has_archive_conflict(record):
+    return (record.get("archive_warning") in _ARCHIVE_CONFLICT_CODES
+            or record.get("engineering_comparability") == ARCHIVE_EVIDENCE_CONFLICT
+            or any(warning.get("code") in _ARCHIVE_CONFLICT_CODES for warning in record.get("archive_warnings", ())))
+
+
 def review_packet(root, request):
     """验证双轮绑定并返回本机回执与独立可导出的包。"""
     sequence = request.get("sequence")
@@ -350,6 +359,10 @@ def review_packet(root, request):
     root = _archive_root(root, create=False)
     old, new = (_load(root, bound, retain_inputs=True) for bound in (source_ref, ref))
     before, after, changes, comparison, bound = _verified_edge(old, new, sequence)
+    # v1 不能保留归档冲突。只对已核验的本案两轮与比较边暂停生成。
+    selected = old["summary"]["cases"][sequence - 1], new["summary"]["cases"][0]
+    if any(_has_archive_conflict(record) for record in (*selected, comparison)):
+        raise AuditLoopError(HTTPStatus.CONFLICT, "audit_packet_archive_conflict")
     projector = _Projection()
     requests = []
     rounds = {side: projector.round(catalog, side, requests)

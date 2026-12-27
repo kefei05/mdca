@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 from collections import Counter
-import json
 import math
 import ntpath
 import re
 from pathlib import Path
 
-from .audit_result import read_audit_cases
+from .audit_result import read_audit_cases, read_report_json, report_issues
 from .case_io import _check_json_values
+from .check_catalog import finding_check as _finding_check
+from .thermal_receipt import thermal_receipt_warning
 
 
 UNRECORDED = "报告未记录"
@@ -32,7 +33,7 @@ CONTEXT_FIELDS = ("load_case", "node", "unit", "temp_basis")
 
 def load_report(path):
     """只读取显式提供的报告，不读取其中的来源路径。"""
-    document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    document = read_report_json(Path(path))
     _check_json_values(document)
     entries = list(read_audit_cases(document))
     if not entries:
@@ -61,7 +62,7 @@ def _context(entry):
     report, engineering = entry["report"], entry["engineering_audit"] or {}
     original = engineering.get("original_input")
     provenance = report.get("provenance") or {}
-    return {
+    result = {
         "case_id": report.get("case_id"), "input_sequence": report.get("input_sequence"),
         "status": engineering.get("status"), "legacy_status": entry["legacy_status"],
         "purpose": engineering.get("purpose"), "coverage": engineering.get("coverage"),
@@ -78,15 +79,10 @@ def _context(entry):
         "params_overwritten": report.get("params_overwritten"),
         "declarations": engineering.get("declarations"),
     }
-
-
-def _findings(report):
-    findings = []
-    for collection in ("validation", "consistency"):
-        for finding in (report.get(collection) or {}).get("issues", []):
-            if finding not in findings:
-                findings.append(finding)
-    return findings
+    warning = thermal_receipt_warning(report)
+    if warning:
+        result["archive_warning"] = warning
+    return result
 
 
 def _legacy_check(report, check):
@@ -133,18 +129,23 @@ def _comparison_view(row, details=None, check=None):
 
 def explain(entry, check):
     """展示记录中的执行条件、原始输入、问题和比较量。"""
-    context = _context(entry)
+    return _explain(entry, check, _context(entry))
+
+
+def _explain(entry, check, context):
     report = entry["report"]
     records = (entry["engineering_audit"] or {}).get("checks") or []
     row = next((item for item in records if item["check"] == check), None)
     if row is None:
         row = _legacy_check(report, check)
-    found = _findings(report)
+    found = report_issues(report)
     dependencies = set(row.get("depends_on") or row.get("required_fields") or row.get("missing_fields") or ())
     dependencies.update(row.get("invalid_units") or ())
     codes = set(row.get("finding_codes") or ())
-    linked = [item for item in found if item["code"] in codes or
-              (not row.get("executed") and dependencies.intersection(item.get("params", [])))]
+    physical_codes = {item["code"] for item in (report.get("consistency") or {}).get("issues", [])}
+    linked = [item for item in found if (item["code"] in codes and _finding_check(item["code"]) == check)
+              or (not row.get("executed") and dependencies.intersection(item.get("params", []))
+                  and (item["code"] not in physical_codes or item["code"] == "V6_positive"))]
     formulas = FORMULAS.get(check)
     if formulas or check.startswith(("C1", "C2", "C3", "I3", "I4")):
         formulas = {**(formulas or {}), "reference": "docs/公式依据.md",
@@ -354,18 +355,23 @@ def _rank_candidates(report, inputs, finding):
 
 def locate(entry, finding_code=None):
     """保留异常和所有原命中，仅对核对线索排序。"""
-    context = _context(entry)
+    return _locate(entry, finding_code, _context(entry))
+
+
+def _locate(entry, finding_code, context):
     report = entry["report"]
     findings = []
-    for finding in _findings(report):
+    for finding in report_issues(report):
         if finding_code is not None and finding["code"] != finding_code:
             continue
         if finding_code is None and finding.get("severity") not in ("BLOCK", "REVIEW"):
             continue
         details = finding.get("detail") or {}
-        check = next((row for row in (entry["engineering_audit"] or {}).get("checks", [])
-                      if finding["code"] in row.get("finding_codes", [])), None)
-        comparison = _comparison_view(check, details, "I1_thermal_kcl" if finding["code"].startswith("I1_") else None)
+        owner = _finding_check(finding["code"])
+        check = None if owner is None else next(
+            (row for row in (entry["engineering_audit"] or {}).get("checks", [])
+             if row.get("check") == owner and finding["code"] in row.get("finding_codes", [])), None)
+        comparison = _comparison_view(check, details, owner)
         candidates = _rank_candidates(report, context["inputs"], finding)
         findings.append({**finding, **comparison, "candidates": candidates,
                          "candidates_recorded": bool(candidates) or any(
@@ -377,3 +383,9 @@ def locate(entry, finding_code=None):
     return {**context, "mode": "locate", "findings": findings, "missing_note": UNRECORDED,
             "unreviewed_checks": unreviewed,
             "next_action": "explain" if context["status"] == "INCOMPLETE" and not findings else None}
+
+
+def _archive_queries(entry, checks):
+    """单案聚合共用一次核对后的上下文。"""
+    context = _context(entry)
+    return _locate(entry, None, context), {check: _explain(entry, check, context) for check in checks}

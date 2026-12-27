@@ -9,7 +9,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from mdca.audit_loop import MAX_CASE_BYTES, MAX_REQUEST
+from mdca.audit_loop import MAX_CASE_BYTES, MAX_REQUEST, AuditLoopError, _read
 from mdca.local_server import AUDIT_LOOP_ROUTE, create_server
 from test_replay import thermal_case
 
@@ -56,6 +56,40 @@ class AuditLoopTests(unittest.TestCase):
         status, data = self.request(payload)
         self.assertEqual(status, 200, data)
         return data["run"]
+
+    def test_archive_reader_uses_bounded_blocks_and_inclusive_limit(self):
+        self.root.mkdir()
+        path = self.root / "artifact.json"
+        path.write_bytes(b"{}")
+        with path.open("rb") as stream:
+            with patch.object(stream, "read", wraps=stream.read) as read, patch.object(Path, "open", return_value=stream):
+                self.assertEqual(_read(self.root, path.name), b"{}")
+                self.assertTrue(all(0 < call.args[0] <= 64 * 1024 for call in read.call_args_list))
+
+        content = bytes(range(251)) * 400
+        limit = len(content)
+        path.write_bytes(content)
+        self.assertEqual(_read(self.root, path.name, limit), content)
+
+        # 文件在下一块读取前增长，仍应探测到超过上限的字节。
+        with path.open("ab") as writer, path.open("rb") as stream:
+            original_read = stream.read
+
+            def grow_after_first_read(size):
+                block = original_read(size)
+                if stream.tell() == len(block):
+                    writer.write(b"!")
+                    writer.flush()
+                return block
+
+            with patch.object(stream, "read", side_effect=grow_after_first_read), patch.object(Path, "open", return_value=stream):
+                with self.assertRaises(AuditLoopError) as caught:
+                    _read(self.root, path.name, limit)
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "audit_archive_mismatch"))
+        self.assertEqual(path.stat().st_size, limit + 1)
+
+        path.write_bytes(b"")
+        self.assertEqual(_read(self.root, path.name, 0), b"")
 
     def test_inspect_inputs_matches_formal_precheck_without_archive_access(self):
         good = thermal_case("good")

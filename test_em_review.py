@@ -4,11 +4,12 @@ from hashlib import sha256
 from http.client import HTTPConnection
 import json
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from mdca.em_review import EMReviewError, MAX_RESULT_LINES, review_em_csv_bytes
-from mdca import local_server
+from mdca import em_review, local_server
 
 
 _CSV = "\r\n".join([
@@ -102,11 +103,154 @@ class EMReviewTests(unittest.TestCase):
         self.assertEqual([row["findings"][0]["code"] for row in checks.values()], [
             "C2_copper_loss_mismatch", "C3_mech_power_mismatch", "C3_efficiency_denom_bug",
         ])
+        self.assertEqual([row["findings"][0]["severity"] for row in checks.values()], ["BLOCK", "BLOCK", "REVIEW"])
         self.assertLess(checks["C2a"]["comparison"]["residual"], 0)
         overflow = _checks(_review(_CSV.replace("+2.0000000E+00", "1e308")))
         self.assertEqual(overflow["C2a"]["reasons"], ["numeric_comparison_unavailable"])
         self.assertEqual(overflow["C3a"]["status"], "EXECUTED")
         self.assertEqual(overflow["C3b"]["status"], "EXECUTED")
+
+    def test_inconsistent_engine_findings_fail_with_a_fixed_error(self):
+        engine = em_review.audit_electromagnetic_chain
+        copper = "C2a_copper_loss_ohm"
+        mechanical = "C3a_mech_power"
+        efficiency = "C3b_efficiency_closure"
+        copper_block = _CSV.replace("3.00000000000000e+0", "2.9")
+        mechanical_block = _CSV.replace("轴转矩;1;", "轴转矩;2;")
+        efficiency_review = _CSV.replace("系统效率;50;", "系统效率;0;")
+        known = SimpleNamespace(code="C2_copper_loss_mismatch", severity="BLOCK")
+        unknown = SimpleNamespace(code="C:/SYN-PRIVATE.csv", severity="BLOCK", message="SYN-PRIVATE")
+        wrong_check = SimpleNamespace(code="C3_mech_power_mismatch", severity="BLOCK")
+        wrong_severity = SimpleNamespace(code=known.code, severity="REVIEW")
+        wrong_efficiency = SimpleNamespace(code="C3_efficiency_mismatch", severity="BLOCK")
+        cases = (
+            ("新码", _CSV, copper, [unknown], {}),
+            ("替换成新码", copper_block, copper, [unknown], {}),
+            ("错挂", copper_block, copper, [wrong_check], {}),
+            ("严重度错配", copper_block, copper, [wrong_severity], {}),
+            ("重复", copper_block, copper, [known, known], {}),
+            ("闭合仍报告异常", _CSV, copper, [known], {}),
+            ("铜损缺少异常", copper_block, copper, [], {}),
+            ("机械功率缺少异常", mechanical_block, mechanical, [], {}),
+            ("效率缺少异常", efficiency_review, efficiency, [], {}),
+            ("效率分支错误", efficiency_review, efficiency, [wrong_efficiency], {}),
+            ("阈值比较类型错误", copper_block, copper, None, {"exceeds_threshold": 1}),
+            ("缺少阈值比较", copper_block, copper, None, {"exceeds_threshold": None}),
+            ("阈值比较矛盾", copper_block, copper, [], {"exceeds_threshold": False}),
+            ("分母比较类型错误", efficiency_review, efficiency, None, {"alternate_within_threshold": 1}),
+        )
+        for name, text, engine_id, injected, signals in cases:
+            with self.subTest(name=name):
+                def modified(params):
+                    report, findings = engine(params)
+                    if engine_id in report["checks_run"]:
+                        comparison = report["details"][engine_id]["comparison"]
+                        for key, value in signals.items():
+                            if value is None:
+                                comparison.pop(key)
+                            else:
+                                comparison[key] = value
+                        if injected is not None:
+                            findings = injected
+                    return report, findings
+
+                with patch.object(em_review, "audit_electromagnetic_chain", side_effect=modified):
+                    with self.assertRaises(EMReviewError) as caught:
+                        _review(text)
+                self.assertEqual(caught.exception.status, 500)
+                self.assertEqual(caught.exception.code, "invalid_em_engine_result")
+                self.assertEqual(str(caught.exception), "invalid_em_engine_result")
+
+    def test_engine_comparison_echo_threshold_and_error_domain_are_validated(self):
+        engine = em_review.audit_electromagnetic_chain
+        for engine_id, error in (("C2a_copper_loss_ohm", "relative_error"),
+                                 ("C3a_mech_power", "relative_error"),
+                                 ("C3b_efficiency_closure", "difference")):
+            changes = ((error, -1), ("reported", 17), ("threshold", 2), ("reference", -1))
+            if error == "difference":
+                changes += (("alternate_difference", -1), ("alternate", 101), ("alternate", None))
+            for field, value in changes:
+                with self.subTest(engine_id=engine_id, field=field, value=value):
+                    def modified(params):
+                        report, findings = engine(params)
+                        if engine_id in report["checks_run"]:
+                            report["details"][engine_id]["comparison"][field] = value
+                        return report, findings
+
+                    with patch.object(em_review, "audit_electromagnetic_chain", side_effect=modified):
+                        with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                            _review()
+
+    def test_complete_checks_and_engine_response_shape_are_required(self):
+        engine = em_review.audit_electromagnetic_chain
+        for engine_id in ("C2a_copper_loss_ohm", "C3a_mech_power", "C3b_efficiency_closure"):
+            with self.subTest(engine_id=engine_id):
+                def missing_check(params):
+                    report, findings = engine(params)
+                    return ({"checks_run": [], "details": {}}, []) if engine_id in report["checks_run"] else (report, findings)
+
+                with patch.object(em_review, "audit_electromagnetic_chain", side_effect=missing_check):
+                    with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                        _review()
+
+        for response in (None, ("C:/SYN-PRIVATE.csv", []), ({"checks_run": ["C2a_copper_loss_ohm"]}, [])):
+            with self.subTest(response_type=type(response).__name__):
+                with patch.object(em_review, "audit_electromagnetic_chain", return_value=response):
+                    with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                        _review()
+
+    def test_engine_check_identity_and_unexecuted_findings_are_validated(self):
+        engine = em_review.audit_electromagnetic_chain
+        copper = "C2a_copper_loss_ohm"
+        for checks in ([], ["C3a_mech_power"], [copper, copper]):
+            with self.subTest(checks=checks):
+                def modified(params):
+                    report, findings = engine(params)
+                    if copper in report["checks_run"]:
+                        report["checks_run"] = checks
+                    return report, findings
+
+                with patch.object(em_review, "audit_electromagnetic_chain", side_effect=modified):
+                    with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                        _review()
+
+        zero_power = _CSV.replace("输出功率;6.283185307179586;", "输出功率;0;")
+        def finding_without_check(params):
+            report, findings = engine(params)
+            if not report["checks_run"]:
+                findings.append(SimpleNamespace(code="C3_efficiency_denom_bug", severity="REVIEW"))
+            return report, findings
+
+        with patch.object(em_review, "audit_electromagnetic_chain", side_effect=finding_without_check):
+            with self.assertRaisesRegex(EMReviewError, "^invalid_em_engine_result$"):
+                _review(zero_power)
+
+    def test_exact_flags_control_findings_when_display_metrics_equal_threshold(self):
+        engine = em_review.audit_electromagnetic_chain
+
+        def coincident_display_values(params):
+            report, findings = engine(params)
+            for key, metric_keys in (
+                ("C2a_copper_loss_ohm", ("relative_error",)),
+                ("C3b_efficiency_closure", ("difference", "alternate_difference")),
+            ):
+                if key in report["checks_run"]:
+                    comparison = report["details"][key]["comparison"]
+                    for metric in metric_keys:
+                        comparison[metric] = comparison["threshold"]
+            return report, findings
+
+        copper_block = _CSV.replace("3.00000000000000e+0", "2.9")
+        for eta, expected in ((0, ("C3_efficiency_denom_bug", "REVIEW")),
+                              (1, ("C3_efficiency_mismatch", "BLOCK"))):
+            with self.subTest(eta=eta):
+                text = copper_block.replace("系统效率;50;", f"系统效率;{eta};")
+                with patch.object(em_review, "audit_electromagnetic_chain", side_effect=coincident_display_values):
+                    checks = _checks(_review(text))
+                for key, finding in (("C2a", ("C2_copper_loss_mismatch", "BLOCK")), ("C3b", expected)):
+                    comparison = checks[key]["comparison"]["metric"]
+                    self.assertEqual(comparison["value"], comparison["threshold"])
+                    self.assertEqual(checks[key]["findings"], [dict(zip(("code", "severity"), finding))])
 
     def test_nonzero_reference_underflow_blocks_only_affected_check(self):
         copper = _CSV.replace("+2.0000000E+00", "2e-180").replace("3.00000000000000e+0", "0")
@@ -120,6 +264,15 @@ class EMReviewTests(unittest.TestCase):
                 self.assertEqual(results[code]["reasons"], ["numeric_comparison_unavailable"])
                 self.assertIsNone(results[code]["comparison"])
                 self.assertTrue(all(row["status"] == "EXECUTED" for key, row in results.items() if key != code))
+
+    def test_numeric_overflow_and_negative_alternate_efficiency_keep_native_behavior(self):
+        mechanical = _checks(_review(_CSV.replace("轴转矩;1;", "轴转矩;1e308;")))
+        self.assertEqual(mechanical["C3a"]["reasons"], ["numeric_comparison_unavailable"])
+        self.assertEqual(mechanical["C3a"]["findings"], [])
+        loss = _CSV.replace("总损耗(额定);6.283185307179586;", "总损耗(额定);12.6;")
+        efficiency = _checks(_review(loss))["C3b"]
+        self.assertEqual(efficiency["status"], "EXECUTED")
+        self.assertEqual(efficiency["findings"], [{"code": "C3_efficiency_mismatch", "severity": "BLOCK"}])
 
     def test_zero_power_only_prevents_efficiency_comparison(self):
         text = _CSV.replace("输出功率;6.283185307179586;", "输出功率;0;").replace("轴转矩;1;", "轴转矩;0;")

@@ -1,13 +1,21 @@
 """覆盖 CI 清单验收的输出格式和漏跑反例。"""
 from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import Path
+import re
+import sys
 import unittest
+from unittest.mock import patch
 
+import verify_inventory
 from verify_inventory import (
     BASELINE,
     InventoryError,
+    iter_test_ids,
     load_baseline,
     parse_unittest,
+    verify_cross_chains,
     verify_formula,
     verify_tests,
 )
@@ -146,6 +154,95 @@ class UnittestInventoryTest(unittest.TestCase):
         baseline = load_baseline(BASELINE)
         self.assertEqual(len(baseline), 506)
         self.assertEqual(set(baseline.values()), {1})
+
+
+class CrossChainInventoryTest(unittest.TestCase):
+    def test_requires_each_real_id_in_the_log(self):
+        import test_cross_formula
+
+        discovered = Counter(iter_test_ids(unittest.defaultTestLoader.loadTestsFromModule(test_cross_formula)))
+        self.assertEqual(verify_cross_chains(discovered, []), (3, 12))
+        key = "test_cross_formula.CopperToHeat.test_reference_and_hot_losses"
+        with self.assertRaises(InventoryError):
+            verify_cross_chains(discovered, [(key, "not available")])
+        for count in (0, 2):
+            changed = discovered.copy()
+            changed[key] = count
+            with self.assertRaises(InventoryError):
+                verify_cross_chains(changed, [])
+
+
+class FormulaExtensionInventoryTest(unittest.TestCase):
+    @staticmethod
+    def _current_chains():
+        suite = unittest.TestLoader().loadTestsFromNames(
+            ("test_cross_formula", "test_cross_formula_extension", "test_formula_contract")
+        )
+        return Counter(iter_test_ids(suite))
+
+    def _run_cli(self, discovered, log):
+        streams = {"unittest.log": log, "formula.log": formula_log()}
+        read_text = Path.read_text
+
+        def read_log(path, *args, **kwargs):
+            if path.name in streams:
+                return streams[path.name]
+            return read_text(path, *args, **kwargs)
+
+        args = ["verify_inventory.py", "--unittest-log", "unittest.log", "--formula-log", "formula.log"]
+        out, err = StringIO(), StringIO()
+        with patch.object(Path, "read_text", read_log), patch.object(sys, "argv", args), \
+                patch.object(verify_inventory, "discover_tests", return_value=discovered), \
+                redirect_stdout(out), redirect_stderr(err):
+            status = verify_inventory.main()
+        return status, out.getvalue(), err.getvalue()
+
+    def test_each_real_extension_is_discovered_and_passes_once(self):
+        discovered = self._current_chains()
+        self.assertEqual(verify_inventory.verify_formula_extensions(discovered, discovered, []), (3, 4))
+        for test_id in discovered:
+            if test_id.startswith("test_cross_formula."):
+                continue
+            for found, ran, skipped in ((0, 1, False), (1, 0, False), (0, 0, False),
+                                        (2, 1, False), (1, 2, False), (1, 1, True)):
+                with self.subTest(test_id=test_id, found=found, ran=ran, skipped=skipped):
+                    found_ids, executed_ids = discovered.copy(), discovered.copy()
+                    found_ids[test_id], executed_ids[test_id] = found, ran
+                    skips = [(test_id, "合成跳过")] if skipped else []
+                    with self.assertRaisesRegex(InventoryError, re.escape(test_id)):
+                        verify_inventory.verify_formula_extensions(found_ids, executed_ids, skips)
+
+    def test_cli_rejects_missing_extension_even_when_discovery_and_execution_agree(self):
+        complete = load_baseline(BASELINE) | self._current_chains()
+        for module in ("test_cross_formula_extension", "test_formula_contract"):
+            with self.subTest(module=module):
+                missing = next(key for key in complete if key.startswith(module + "."))
+                discovered = complete.copy()
+                del discovered[missing]
+                lines = [f"{name.rsplit('.', 1)[1]} ({name}) ... ok" for name in discovered]
+                status, out, err = self._run_cli(discovered, unittest_log(*lines, count=len(lines)))
+                self.assertEqual(status, 1)
+                self.assertIn(missing, err)
+                self.assertNotIn("扩展公式链 3 项，结构契约 4 项", out)
+
+    def test_cli_reports_extensions_separately_and_rejects_a_skipped_id(self):
+        discovered = load_baseline(BASELINE) | self._current_chains()
+        lines = [f"{name.rsplit('.', 1)[1]} ({name}) ... ok" for name in discovered]
+        status, out, err = self._run_cli(discovered, unittest_log(*lines, count=len(lines)))
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("跨模块公式链验收通过，3 组 12 个场景，已计入单测", out)
+        self.assertIn("覆盖 P4.76 基准 506 项", out)
+        self.assertIn("公式链验收通过，6 组 13 个场景，差异 0 项，执行错误 0 项", out)
+        self.assertIn("扩展公式链 3 项，结构契约 4 项，已计入单测", out.splitlines())
+
+        index, test_id = next((index, name) for index, name in enumerate(discovered)
+                              if name.startswith("test_formula_contract."))
+        lines[index] = lines[index].removesuffix("ok") + "skipped '合成跳过'"
+        log = unittest_log(*lines, count=len(lines), result="OK (skipped=1)")
+        status, out, err = self._run_cli(discovered, log)
+        self.assertEqual(status, 1)
+        self.assertIn(test_id, err)
+        self.assertNotIn("扩展公式链 3 项，结构契约 4 项", out)
 
 
 class FormulaInventoryTest(unittest.TestCase):

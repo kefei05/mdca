@@ -1,7 +1,7 @@
 """并排核对独立电磁导出，不从申报包推断最优方案。"""
 from argparse import ArgumentParser
 from collections import defaultdict
-from decimal import Context, Decimal, localcontext
+from decimal import Context, Decimal, DivisionByZero, InvalidOperation, Overflow, ROUND_HALF_EVEN, localcontext
 from http import HTTPStatus
 import json
 from math import isfinite
@@ -9,9 +9,10 @@ from pathlib import Path
 import re
 import sys
 
-from .audit_draft import _NUMERIC, _PUBLIC_EVIDENCE_ID, _evidence, _number
-from .em_review import EMReviewError, MAX_RESULT_BYTES, _SAFE_UNITS, review_em_request
-from .motorcad_native import preview_native_csv_bytes
+from .audit_draft import _NUMERIC, _number
+from .em_evidence import valid_public_evidence_id
+from .em_review import EMReviewError, MAX_RESULT_BYTES, _AMBIGUOUS_RESTART, _SAFE_UNITS, review_em_request
+from .motorcad_native import _result_table_restart_line, preview_native_csv_bytes
 
 
 _EXTRA_FIELDS = {
@@ -32,9 +33,14 @@ _TOLERANCE_VALUE = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 _ZERO = Decimal(0)
 _DECIMAL_LIMIT = Decimal("-273.15")
 _POINTS = {"eta", "torque_ripple_pct"}
+# 有限原值的指数跨度与最长有效数字都可用 1024 位覆盖。
+# 容差与指标差额的算术应独立于进程和调用线程的 Decimal 设置。
+_ARITHMETIC_CONTEXT = Context(prec=1024, rounding=ROUND_HALF_EVEN, Emin=-999999, Emax=999999,
+                              capitals=1, clamp=0, flags=[], traps=[InvalidOperation, DivisionByZero, Overflow])
 
 
 def _extra_fields(native):
+    restart_line = _result_table_restart_line(native, "EMagnetic")
     matches = defaultdict(list)
     for row in native:
         if row["kind"] != "data":
@@ -52,6 +58,8 @@ def _extra_fields(native):
             reasons.append("duplicate_field")
         records = []
         for line, text, raw_unit in rows:
+            if restart_line is not None and line >= restart_line:
+                reasons.append(_AMBIGUOUS_RESTART)
             value = _number(text)
             if raw_unit != unit:
                 reasons.append("invalid_unit")
@@ -100,9 +108,7 @@ def _validate_tolerance(tolerance, field):
             and tolerance["field"] == field and tolerance["kind"] in ("absolute", "relative_pct")
             and isinstance(tolerance["value"], str) and len(tolerance["value"]) <= 64
             and _TOLERANCE_VALUE.fullmatch(tolerance["value"])
-            and tolerance["approved"] is True and isinstance(tolerance["evidence_ref"], str)
-            and _PUBLIC_EVIDENCE_ID.fullmatch(tolerance["evidence_ref"])
-            and _evidence(tolerance["evidence_ref"])):
+            and tolerance["approved"] is True and valid_public_evidence_id(tolerance["evidence_ref"])):
         return dict(tolerance)
     raise EMReviewError(HTTPStatus.BAD_REQUEST, _INVALID_REQUEST)
 
@@ -111,8 +117,7 @@ def _differences(a, b, tolerance):
     # 将 0 的任意原始指数归一化。其他值的指数范围受原生字段的有限浮点校验限制。
     before, after = (None if value is None else Decimal(value) or _ZERO for value in (a, b))
     allowed = Decimal(tolerance["value"]) if tolerance is not None else _ZERO
-    # 1024 位覆盖两个可接受原值相减的最大指数跨度，以及 64 字符限值的精确乘积。
-    with localcontext(Context(prec=1024)):
+    with localcontext(_ARITHMETIC_CONTEXT):
         if tolerance is not None and tolerance["kind"] == "relative_pct":
             allowed = before.copy_abs() * allowed / 100 if before is not None else None
         difference = (after - before).copy_abs() if before is not None and after is not None else None
@@ -171,9 +176,8 @@ def _metric(left, right, enabled):
     if a is None or b is None:
         result.update(status="unavailable", reasons=["field_unavailable"])
         return result
-    # 覆盖有限浮点输入的指数跨度和最长原文有效数字，先做十进制运算再向外投影。
-    with localcontext() as context:
-        context.prec = 1024
+    # 先做十进制运算再向外投影。
+    with localcontext(_ARITHMETIC_CONTEXT):
         difference = b - a
         percentage = difference * 100 / a if not a.is_zero() else None
     delta = _float(difference)
@@ -209,7 +213,10 @@ def compare_em_request(request):
     return {"mode": mode, "context_confirmed": request["context_confirmed"], "before": before, "after": after,
             "comparability": {"status": status, "reasons": reasons, "conditions": conditions,
                               "qualification": qualification, "tolerance": tolerance,
-                              "absolute_difference": difference, "allowed_difference": allowed},
+                              "absolute_difference": difference, "allowed_difference": allowed,
+                              "scope": {"basis": "exported_csv_decimal",
+                                        "fields": [condition["field"] for condition in conditions],
+                                        "higher_precision_checked": False, "other_conditions": "declared_only"}},
             "metrics": [_metric(row, right[key], status == "comparable") for key, row in left.items()]}
 
 

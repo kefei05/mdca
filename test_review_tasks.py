@@ -533,6 +533,81 @@ class ReviewTasksTest(unittest.TestCase):
                 self.assertIn(expected, stdout)
                 self.assertIn(expected, markdown)
 
+    def test_twin_parameter_paths_keep_each_finding_and_csv_field(self):
+        documents, expected = [], {}
+        for section in ("reported", "_ai_reported"):
+            for code, severity in (("V2_unverified", "BLOCK"), ("V2_optimistic", "BLOCK"),
+                                   ("D1_out_of_domain", "REVIEW"), ("V2_benchmark_exempt", "REVIEW")):
+                name = f"{len(documents) + 1}-{code}"
+                params = {key: {"value": number, "unit": unit, "verified": True}
+                          for key, number, unit in (("Pcu", 10, "W"), ("Pfe", 1, "W"), ("Ta", 20, "C"),
+                                                    ("Tw", 49.942, "C"), ("Rsa", 2, "K/W"), ("Rws", 0.5, "K/W"))}
+                doc = {"schema": "1.0", "case_id": name, "params": params, "limits": {"Tw_max": 155},
+                       section: {"Tw": dict(params["Tw"])}}
+                if code == "D1_out_of_domain":
+                    doc["domain"] = {"Tw": [20, 49.94199]}
+                else:
+                    params["Tw"]["verified"] = False
+                if code == "V2_optimistic":
+                    params["Tw"]["conservatism"] = "optimistic"
+                if code == "V2_benchmark_exempt":
+                    doc["benchmark"] = True
+                expected[name] = (section, code, severity)
+                documents.append(doc)
+
+        conflicting = deepcopy(documents[0])
+        conflicting.update(case_id="Conflicting", reported={"Tw": {"value": 50, "unit": "C"}})
+        reported_only = deepcopy(documents[0])
+        reported_only.update(case_id="Reported-only")
+        del reported_only["params"]["Tw"]
+        multi = deepcopy(documents[0])
+        multi.update(case_id="Multiple")
+        multi["params"]["Pfe"]["verified"] = False
+        scale = json.loads((ROOT / "cases/joint_C_stretched_45mm.json").read_text(encoding="utf-8"))
+        scale.update(case_id="Scaling", plugins=["scaling"], domain={"Rws": [1, 1.5]})
+        scale["params"]["Rws"]["palette"].pop("temp_basis", None)
+        bad_names = deepcopy(documents[0])
+        bad_names.update(case_id="Unrecognized")
+        bad_names["params"]["Tw.extra"] = bad_names["params"].pop("Tw")
+        csv_source = self.root / "columns.csv"
+        csv_source.write_text("case_id,Tw_max[C],Pcu[W],Pcu.verified,Pfe[W],Pfe.verified,Ta[C],Ta.verified\n"
+                              "Csv,155,10,false,1,true,20,true\n", encoding="utf-8")
+        input_file = self.root / "twin.jsonl"
+        input_file.write_text("".join(json.dumps(doc) + "\n" for doc in
+                                      [*documents, conflicting, reported_only, multi, scale, bad_names]), encoding="utf-8")
+        self.invoke(input_file, csv_source, scope="thermal")
+        rows = {row["case_id"]: row for row in json.loads(self.report.read_text(encoding="utf-8"))["rows"]}
+        tasks = self.records()
+        for case_id, (section, code, severity) in expected.items():
+            with self.subTest(case_id=case_id):
+                row = rows[case_id]
+                self.assertEqual(row["finding_fields"][f"{severity}:{code}"], [["Tw"]])
+                self.assertEqual(row["finding_parameter_paths"], {f"{severity}:{code}": ["params.Tw"]})
+                original = row["engineering_audit"]["original_input"]
+                self.assertEqual(original[section]["Tw"]["value"], original["params"]["Tw"]["value"])
+                task, = (task for task in tasks if task["case_id"] == case_id and task["code"] == code)
+                self.assertEqual((task["fields"], len(task)), ("Tw", 15))
+                self.assertIn("回查参数申报 params.Tw。", task["action"])
+                self.assertNotIn(f"{section}.Tw", task["action"])
+                if code == "D1_out_of_domain":
+                    self.assertEqual(task["observation"], "Tw 申报 49.942–49.942 C，校准域 20–49.94199 C")
+                else:
+                    self.assertTrue(task["observation"].startswith("Tw=49.942 C · "))
+        for case_id in ("Conflicting", "Reported-only", "Scaling", "Unrecognized", "Csv"):
+            with self.subTest(case_id=case_id):
+                self.assertNotIn("finding_parameter_paths", rows[case_id])
+                self.assertTrue(all("回查参数申报" not in task["action"]
+                                    for task in tasks if task["case_id"] == case_id and task["code"] != "V2_conservative"))
+        self.assertIn("V3_palette_mix", rows["Conflicting"]["block_codes"])
+        self.assertIn("D1_out_of_domain", rows["Scaling"]["review_codes"])
+        self.assertEqual(rows["Multiple"]["finding_parameter_paths"], {"BLOCK:V2_unverified": ["params.Pfe", "params.Tw"]})
+        multi_tasks = [task for task in tasks if task["case_id"] == "Multiple" and task["code"] == "V2_unverified"]
+        self.assertEqual([task["fields"] for task in multi_tasks], ["Pfe", "Tw"])
+        self.assertTrue(all(f"params.{task['fields']}" in task["action"] for task in multi_tasks))
+        csv_task, = (task for task in tasks if task["case_id"] == "Csv" and task["code"] == "V2_unverified")
+        self.assertEqual(csv_task["fields"], "Pcu")
+        self.assertIn("Pcu.verified", csv_task["action"])
+
     def test_domain_display_retains_integer_evidence_beyond_binary64_precision(self):
         case = SimpleNamespace(params={"Tw": SimpleNamespace(unit="C", palette=SimpleNamespace(temp_basis=None))})
         issue = {"code": "D1_out_of_domain", "severity": "REVIEW", "params": ["Tw"], "message": "",
