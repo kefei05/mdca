@@ -450,6 +450,15 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 .alAttribution{margin:8px 0 10px;padding:9px 12px;border-left:3px solid #bc770d;background:#fff7e8;color:#694006;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .alAttribution b,.alAttribution span{display:block}
 .alAttribution code{white-space:normal;overflow-wrap:anywhere;color:inherit}
+#alOriginal{color:var(--ink);width:min(590px,94vw);max-height:88vh;overflow:auto;overflow-wrap:anywhere;margin:auto;border-radius:10px;padding:20px}
+#alOriginal::backdrop{background:#192f4966}
+#alOriginal table{table-layout:fixed;width:100%;margin:14px 0}
+#alOriginal caption{text-align:left;font-weight:700}
+#alOriginal th:first-child{width:47%}
+#alOriginal th,#alOriginal td{padding:7px 4px;font-size:13px}
+#alOriginal code,[data-archive-structure] code{white-space:normal;overflow-wrap:anywhere}
+#alOriginal p{font-size:14px;line-height:1.65;margin:10px 0}
+#alOriginal small{display:block;font-size:12px;line-height:1.6}
 .alContext{border-left:3px solid #ca8730;background:#fff8eb;color:#764005;padding:8px 11px;margin:8px 0 12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .alContext>div,.alContext details>div{display:flex;flex-wrap:wrap;gap:5px 11px;margin-top:4px;min-width:0}
 .alContext button,.alContext code{white-space:normal;overflow-wrap:anywhere;max-width:100%}
@@ -9610,6 +9619,7 @@ const alKeys=['design_id','version','point_id'];
 const al={files:[],design_id:'',version:'',point_id:'',attached:null,approved:false,busy:false,
  current:null,base:null,history:[],diff:null,message:'',error:false};
 const alMessages={
+ audit_archive_structure_unavailable:'节点记录损坏。请核对判据、节点和归档位置。',
  audit_revision_preview_mismatch:'预览已过期，或输入有变化。请重新核对并确认。',
  audit_revision_too_large:'修订记录超过归档上限，请先核对原始输入。',
  audit_revision_unrepresentable_source:'原案有非零物理量按当前精度会变成零，无法继续修订。请回查原始单位与指数，核实后重新编制新案。',
@@ -9987,7 +9997,100 @@ function alLoadConflict(c){
 }
 // 自动审计中，单案响应只会给出原报告热凭据、清单状态两种冲突。比较视图另有判据路径。
 const alCopyConflict='audit_view_evidence_conflict';
+// 结构问题属于本轮、本案和这一份执行副本。缺申报标志和节点记录损坏分开核对。
+const structureCode='audit_archive_structure_unavailable',structureField='archive_structure_issues';
+function structureRows(record){
+ if(!isRecord(record)||!Object.hasOwn(record,structureField))return [];
+ const rows=record[structureField],paths=new Set();
+ const valid=r=>{
+  if(!isRecord(r)||r.code!==structureCode||!['I1_thermal_kcl','I2_implied_resistance'].includes(r.check_id)||
+   Object.hasOwn(r,'node')&&!['Tw','Ts','Tr'].includes(r.node)||!Array.isArray(r.sources)||!r.sources.length||r.sources.length>2||
+   Object.keys(r).some(k=>!['code','check_id','node','path','sources'].includes(k)))return false;
+  const suffix='/nodes'+(r.node?'/'+r.node:'');
+  if(r.path!=='/checks/'+r.check_id+suffix||paths.has(r.path))return false;
+  paths.add(r.path);
+  return r.sources.every(path=>typeof path==='string'&&path.endsWith(suffix)&&
+   /^\/(engineering_audit\/checks|consistency\/execution)\/(0|[1-9]\d{0,5})$/.test(path.slice(0,-suffix.length)))&&
+   new Set(r.sources.map(p=>p.split('/')[1])).size===r.sources.length;
+ };
+ if(!Array.isArray(rows)||!rows.length||rows.length>8||!rows.every(valid))throw new ReportFormatError('归档节点位置无效，请重新打开回执。');
+ return rows;
+}
+const primaryIssue=r=>r.sources.some(p=>p.startsWith('/engineering_audit/'));
+const structureHeld=c=>structureRows(c).some(primaryIssue);
+function sameStructure(a,b){
+ const keys=c=>structureRows(c).map(r=>r.path+'|'+[...r.sources].sort().join('|'));
+ return sameIds(keys(a),keys(b));
+}
+function structureLocation(r){
+ return r.check_id.split('_')[0]+' · '+({Tw:'绕组 Tw',Ts:'定子 Ts',Tr:'转子 Tr'}[r.node]||'热节点表');
+}
+function structureNote(c,side=''){
+ const rows=structureRows(c);
+ if(!rows.length)return '';
+ const held=rows.some(primaryIssue),title=held?'节点记录损坏':'兼容副本记录损坏';
+ const label=side?side+' · 输入 #'+c.sequence+' · ':'';
+ const details=rows.map(r=>'<div>'+esc(structureLocation(r))+' · '+
+  (r.sources.length>1?'工程记录与兼容副本':primaryIssue(r)?'工程记录':'兼容副本')+r.sources.map(p=>'<div>'+code(p)+'</div>').join('')+'</div>').join('');
+ return '<aside class="alAttribution" role="alert" data-archive-structure="'+(held?'primary':'mirror')+'"><b>'+
+  esc(label+title)+'　'+esc([...new Set(rows.map(structureLocation))].join('、'))+'</b>'+
+  (held?'请核对原始申报和节点记录。本案保留原结论，暂停补件和变化判断。':'请核对两份执行记录。工程记录仍按原规则读取。')+
+  '<details><summary>查看归档位置</summary>'+details+'</details></aside>';
+}
+// 仅在报告摘要、案序和节点位置相符时回查数值，不把损坏的对象交给正常判据视图。
+function structureSourcesMatch(report,record){
+ const rows=structureRows(record);
+ const expected=new Map();
+ for(const [group,key] of [['engineering_audit','checks'],['consistency','execution']]){
+  const list=report[group]?.[key];
+  if(!Array.isArray(list))continue;
+  list.forEach((row,i)=>{
+   if(!['I1_thermal_kcl','I2_implied_resistance'].includes(row?.check)||!Object.hasOwn(row,'nodes'))return;
+   const add=suffix=>{
+    const k=group+'|'+row.check+'|'+suffix;
+    if(!expected.has(k))expected.set(k,row.check+'|/'+group+'/'+key+'/'+i+'/nodes'+suffix);
+   };
+   if(!isRecord(row.nodes)){add('');return}
+   for(const [name,node] of Object.entries(row.nodes)){
+    if(!isRecord(node))add(['Tw','Ts','Tr'].includes(name)?'/'+name:'');
+   }
+  });
+ }
+ return sameIds([...expected.values()],rows.flatMap(r=>r.sources.map(p=>r.check_id+'|'+p)));
+}
+function alOriginalRecord({run,sequence,original}){
+ const c=alOrigin(run,sequence),previous=$('#alOriginal');
+ if(!c||!structureRows(c).length||previous?.open)return;
+ // 原生 close 事件异步派发。快速切换案例时不能让已关闭的旧弹窗阻挡下一案。
+ previous?.remove();
+ const box=document.createElement('dialog'),values=[];
+ box.id='alOriginal';box.className='alcard';box.setAttribute('aria-labelledby','alOriginalTitle');
+ for(const area of ['reported','params','_ai_reported'])for(const node of ['Tw','Ts','Tr']){
+  if(!isRecord(original?.[area])||!Object.hasOwn(original[area],node))continue;
+  const row=original[area][node],v=isRecord(row)?row.value:row;
+  const value=Number.isFinite(v)||typeof v==='string'&&v.length<=60&&rawDecimal(v)?esc(v):'数值待核';
+  const unit=isRecord(row)&&Object.hasOwn(row,'unit')?(['C','°C','K'].includes(row.unit)?esc(row.unit):'单位待核'):'未单列单位';
+  values.push('<tr><th scope="row">'+code(area+'.'+node)+'</th><td>'+value+'</td><td>'+unit+'</td></tr>');
+ }
+ box.innerHTML='<div class="alhead"><h3 id="alOriginalTitle">原始申报 · 只读</h3><button type="button">关闭</button></div>'+
+  '<p>'+esc(c.case_id)+'　输入 #'+sequence+'　'+alCaseBadge(c)+'</p>'+executionAlert(c)+
+  (c.archive_warning?archiveAlert():'')+(c.archive_warnings?alManifestAlert():'')+structureNote(c)+
+  (!structureHeld(c)?'<p>两份记录未通过完整报告核对。此处只回查原始温度申报。</p>':'')+
+  (values.length?'<table><caption>原报告中的温度申报</caption><thead><tr><th>字段</th><th>记录值</th><th>单位</th></tr></thead><tbody>'+values.join('')+'</tbody></table>':
+   '<p>原申报未列出可回查的温度字段。</p>')+
+  '<p>保留原报告中的数值，不据此还原节点或判定申报已撤回。数字显示受浏览器精度限制。</p>'+
+  '<small>轮次 '+code(run.ref.run_id)+'<br>输入摘要 '+code(c.input_sha256)+'</small>';
+ document.body.append(box);
+ box.querySelector('button').onclick=()=>box.close();
+ box.onclose=()=>box.remove();
+ box.showModal();
+}
+
 function alValidSummary(c){
+ if(Object.hasOwn(c,structureField)){
+  if(c.archive_status!=='archived')return false;
+  try{structureRows(c)}catch{return false}
+ }
  if(Object.hasOwn(c,receiptField)){
   if(c.archive_status!=='archived')return false;
   try{bindReceipts(c,readReceipts(c))}catch{return false}
@@ -9999,9 +10102,9 @@ function alValidSummary(c){
  return !multiple||Array.isArray(items)&&items.length===1&&isRecord(w)&&Object.keys(w).length===2&&
   w.code===alCopyConflict&&w.path==='/report';
 }
-function alConflict(c){
+function alConflict(c,includeStructure=true){
  return [c?.archive_warning===thermalArchiveCode?'热凭据冲突':'',c?.archive_warnings?'归档摘要冲突':'',
-  c?.[receiptField]?'执行凭据冲突':''].filter(Boolean).join(' · ');
+  c?.[receiptField]?'执行凭据冲突':'',includeStructure&&structureHeld(c)?'节点记录损坏':''].filter(Boolean).join(' · ');
 }
 function alCaseBadge(c,brief=false){
  const s=c.engineering_status||'未知',flag=alConflict(c);
@@ -10027,10 +10130,13 @@ function alCase(c,index){
  const cv=c.coverage,s=c.engineering_status,ok=c.archive_status==='archived';
  return '<article class="alcase" tabindex="-1" id="al-case-'+index+'"><div class="alhead"><h4>'+esc(c.sequence)+' · '+esc(c.case_id||'输入未识别')+
  (ok?alCaseBadge(c):alTag('归档失败','alwarn'))+
- '</h4>'+(ok?'<div class="alrow"><button data-al-report="'+c.sequence+'">查看报告</button>'+(alDigest(c.case_hash)?rvButton(c.sequence):alTag('仅回查'))+'</div>':'')+'</div>'+
+  (ok&&structureRows(c).length&&!structureHeld(c)?alTag('兼容副本待核','alwarn'):'')+
+  '</h4>'+(ok?'<div class="alrow"><button data-al-report="'+c.sequence+'">'+(structureHeld(c)?'查看原始申报':'查看报告')+'</button>'+
+   (structureHeld(c)?alTag('暂不可补件','alwarn'):alDigest(c.case_hash)?rvButton(c.sequence):alTag('仅回查'))+'</div>':'')+'</div>'+
  (al.files.length?'<div class="alRelation" data-al-archived="'+(c.sequence-1)+'"></div>':'')+
  executionAlert(c)+(c.archive_warning?archiveAlert():'')+(c.archive_warnings?alManifestAlert():'')+
- (ok?'<div class="almeta"><b>'+(c[receiptField]?'原记执行 ':'必审完成 ')+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
+  structureNote(c)+
+ (ok?'<div class="almeta"><b>'+(c[receiptField]||structureHeld(c)?'原记执行 ':'必审完成 ')+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
  (c.status_reasons.length?'<p>'+esc(c.status_reasons.map(alLabel).join(' · '))+'</p>':''):
  '<p>'+esc(c.failure?.stage)+' · '+esc(alLabel(c.failure?.code))+'</p>')+
  (conflict.length?'<div class="alAttribution"><b>工况声明冲突 · 需复核</b>请核对以下字段是否属于同一负载工况。单轮结论未改变。'+
@@ -10048,7 +10154,7 @@ function alResults(r){
  '<div class="almeta">'+esc(alName(r))+' · '+esc(new Date(r.created_at).toLocaleString('zh-CN',{hour12:false}))+' 本地时间'+'</div>'+
  (r.replayed_from?'<p>重跑自 '+esc(r.replayed_from.run_id.slice(0,8))+'</p>':'')+
  (al.files.length?'<div class="alMatch" id="alArchiveMatch"><strong></strong><span></span></div>':'')+
-  '<div class="alstat">'+[[held?'原记录 PASS（待核 '+held+'）':'PASS',alCount(r,'PASS'),held?'alwarn':'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],[r.cases.some(c=>c[receiptField])?'原记必审执行':'必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
+  '<div class="alstat">'+[[held?'原记录 PASS（待核 '+held+'）':'PASS',alCount(r,'PASS'),held?'alwarn':'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],[r.cases.some(c=>c[receiptField]||structureHeld(c))?'原记必审执行':'必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
  '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
  alIndex(r,al.diff)+rvLineage(r)+basisBatch(r)+(counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
  '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑归档并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
@@ -10105,11 +10211,11 @@ function alPairTargets(diff,entry){
 }
 function alPairLinks(targets,i){
  return '<div class="alTrace">'+Object.entries(targets).map(([side,x])=>
-  x.run?'<button data-al-pair="'+i+'" data-al-side="'+side+'">'+x.title+'报告 <span>'+
+  x.run?'<button data-al-pair="'+i+'" data-al-side="'+side+'">'+x.title+(structureHeld(alSummary(x.run,x.sequence))?'原始申报':'报告')+' <span>'+
    esc(x.run.ref.run_id.slice(0,8))+' · #'+x.sequence+'</span></button>':
    '<small>'+x.title+' · '+x.reason+'</small>').join('')+'</div>';
 }
-async function alReadReport(run,sequence){
+async function alReadReport(run,sequence,allowOriginal=false){
  const c=alOrigin(run,sequence);
  if(!c)alFail('没有可核对的归档，请重新打开回执。');
  const expected=run.report_view_sha256[sequence-1];
@@ -10124,19 +10230,34 @@ async function alReadReport(run,sequence){
  if(report?.case_id!==c.case_id||(e?.original_input?.case_id!=null&&e.original_input.case_id!==c.case_id)||
     (e?.status??null)!==(c.engineering_status??null)||alMatchHash(e?.case_hash)!==c.case_hash)reject();
  try{
+  const structural=structureRows(c).length>0;
+  if(!sameStructure(c,response)||!structureSourcesMatch(report,c)||!equalReceipts(readReceipts(c),readReceipts(response)))reject();
+  if(structural&&!equalReceipts(readReceipts(c),executionIssues(report)))reject();
+  const raw=()=>({original:e?.original_input,run,sequence,readOnly:true});
+  if(structureHeld(c)){
+   if(!allowOriginal)alFail(alMessages[structureCode]);
+   return raw();
+  }
   const held=queryDispute(c);
   if(held&&isRecord(e))disputedReports.set(e,report);
-  const item=readFullReport(report);
-  if(!equalReceipts(readReceipts(c),readReceipts(response))||
-     !equalReceipts(readReceipts(c),receiptRows(item)))
+  let item;
+  try{item=readFullReport(report)}
+  catch(problem){
+   // 兼容副本异常时，完整报告原有校验照常生效。仅供用户主动回查原值。
+   if(allowOriginal&&structural&&problem instanceof ReportFormatError)return raw();
+   throw problem;
+  }
+  if(!equalReceipts(readReceipts(c),receiptRows(item)))
    throw new ReportFormatError('归档清单、读档响应与原报告的执行凭据不一致，暂缓送审。');
   if(held&&!e)disputedReports.set(item,report);
   return {item,run,sequence,readOnly:!alDigest(c.case_hash)};
  }catch(e){
+  if(e?.display)throw e;
   alFail('输入 #'+sequence+' 的归档报告无法展示。'+reportReason(e));
  }
 }
 function alShowReport(source){
+ if(Object.hasOwn(source,'original')){alOriginalRecord(source);return}
  const {item,run,sequence,readOnly}=source;
  ++loadId;bundle=null;batchFailures=null;batchGaps=null;statusFilter='all';view=0;alInvalidate();
  alSources.set(item,source);
@@ -10538,14 +10659,20 @@ function alCopyPath(p){
 }
 function alArchivePair(diff,entry,targets){
  const declared=Object.hasOwn(entry,'archive_warnings'),restricted=entry.engineering_comparability==='archive_evidence_conflict';
- const paired=targets&&!['unpaired','duplicate_identity','missing_pairing_identity'].includes(entry.comparison);
+ const paired=targets&&!(entry.comparison==='unavailable'&&(Array.isArray(entry.before)||Array.isArray(entry.after)))&&!['unpaired','duplicate_identity','missing_pairing_identity'].includes(entry.comparison);
  const expected=new Set(),seen=new Set();
  let execution=false;
  const invalid={bad:true,html:'<aside role="alert" class="caution" data-al-archive="unbound">归档警告与两轮记录不符。请重开回执，核对前暂停解释这组变化。</aside>'};
  // 先核对每侧记录。即使上层声称没有警告，也不能把孤立的冲突当成消除。
  if(targets)for(const [side,s] of Object.entries(targets)){
   const trace=Array.isArray(entry[side])?entry[side][0]:entry[side];
-  try{if(!equalReceipts(readReceipts(trace),readReceipts(alSummary(s.run,s.sequence))))return invalid}
+  try{
+   const summary=alSummary(s.run,s.sequence);
+   if(!equalReceipts(readReceipts(trace),readReceipts(summary))||!sameStructure(trace,summary))return invalid;
+   if(structureHeld(summary)&&(diff.data.comparable!==false||entry.changes?.length||entry.coverage_events?.length||
+    entry.basis_changes!=null||!['unavailable','needs_review','execution_unavailable','duplicate_identity'].includes(entry.comparison)||
+    entry.engineering_comparability==='comparable'))return invalid;
+  }
   catch{return invalid}
  }
  if(paired)for(const [key,s] of Object.entries(targets)){
@@ -10561,7 +10688,8 @@ function alArchivePair(diff,entry,targets){
   if(paired||!targets)return null;
   const notes=[];
   for(const s of Object.values(targets)){
-   const warning=alConflict(alSummary(s.run,s.sequence));
+   const c=alSummary(s.run,s.sequence);
+   const warning=alConflict(c,false);
    if(warning)notes.push('<div>'+s.title+' · '+warning+'</div>');
   }
   return notes.length?{bad:false,html:'<aside role="alert" class="caution" data-al-archive="single">'+
@@ -10594,13 +10722,21 @@ function alArchivePair(diff,entry,targets){
  }
  if(expected.size)return invalid;
  return {bad:false,html:'<aside role="alert" class="caution" data-al-archive="bound">'+rows.join('')+
+  (Object.values(targets).some(t=>structureHeld(alSummary(t.run,t.sequence)))?
+   '请逐项核对原报告，记录损坏的案例暂不判断变化。':
   (execution?'暂缓送审。请分别核对两轮原报告，暂不判断异常是否消除。':
-   '仅回查冲突部分。其余独立判据的执行、异常与覆盖变化分别列出。')+'</aside>'};
+   '仅回查冲突部分。其余独立判据的执行、异常与覆盖变化分别列出。'))+'</aside>'};
 }
 function alReviewIndex(diff){
  const links=diff.data.entries.map((entry,i)=>{
   const targets=alPairTargets(diff,entry);
-  if(!targets?.before.run)return '';
+  if(!targets)return '';
+  const held=Object.values(targets).filter(t=>structureHeld(alSummary(t.run,t.sequence)));
+  if(held.length){
+   const flag=alArchivePair(diff,entry,targets)?.bad?'归档位置待核':held.map(t=>t.title+'节点记录损坏').join(' · ');
+   return '<button type="button" data-focus-review data-al-jump="pair-'+i+'"><strong>'+esc(held[0].caseId)+'</strong>'+flag+'</button>';
+  }
+  if(!targets.before.run)return '';
   const events=entry.coverage_events||[],flags=[];
   const alert=alArchivePair(diff,entry,targets);
   if(alert)flags.push(alert.bad?'归档警告待核':'归档冲突');
@@ -10644,8 +10780,8 @@ function alChange(entry,index){
  }
  return '<article class="alcase" tabindex="-1" id="al-pair-'+index+'"><div class="alhead"><h4>'+esc(row?.case_id||'未能唯一配对')+' '+alTag(alLabel(entry.comparison))+'</h4>'+
  '<small>'+esc(state('before'))+' → '+esc(state('after'))+'</small></div>'+
- (alert?.html||'')+
- (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'&&entry.engineering_comparability!=='archive_evidence_conflict'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
+  (alert?.html||'')+Object.values(targets).map(t=>structureNote(alSummary(t.run,t.sequence),t.title)).join('')+
+ (Object.values(targets).some(t=>structureHeld(alSummary(t.run,t.sequence)))?'<p>本案比较受限。请单独回查原始申报。</p>':entry.engineering_comparability&&entry.engineering_comparability!=='comparable'&&entry.engineering_comparability!=='archive_evidence_conflict'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
  basis.html+twDeclarationNote(events)+alEvidenceNote(events)+[...groups.values()].map(e=>{
   const review=e.code==='anomaly_resolution_needs_review'||(e.code==='anomaly_resolved'&&basis.restricted.has(e.check));
   const title=review?'异常消除待核实':alLabel(e.code);
@@ -10779,6 +10915,19 @@ async function alPost(payload,signal){
  if(response.status===409&&['preview_revision','run_revision'].includes(payload.action)&&data?.error==='audit_revision_unrepresentable_source'){
   throw Object.assign(new Error(),{invalidRevisionSource:true,display:alMessages.audit_revision_unrepresentable_source});
  }
+ if(response.status===409&&(data?.error===structureCode||
+   data?.error==='audit_packet_archive_conflict'&&data.details)){
+  const detail=data.details,after=detail?.side==='after',packet=payload.action==='review_packet';
+  let where='';
+  try{
+   const issues=structureRows(detail).filter(primaryIssue);
+   if(issues.length&&Number.isInteger(detail.sequence)&&detail.sequence>0&&detail.sequence<=20&&
+      (after?packet&&detail.sequence===1:detail.side==='before'&&detail.sequence===payload.sequence))
+    where=(after?'本轮':packet?'原轮':'所选')+'输入 #'+detail.sequence+' · '+issues.map(structureLocation).join('、')+'。';
+  }catch{/* 位置无法核实时只显示拒收原因。 */}
+  const note=data.error===structureCode?(packet?'已停止导出。':'')+alMessages[structureCode]:alMessages.audit_packet_archive_conflict;
+  throw Object.assign(new Error(),{invalidRevisionSource:true,archiveStructure:true,display:where+note});
+ }
  if(!response.ok)alFail(alMessages[data.error]||'本机服务拒绝请求，请检查输入。');
  if(payload.action==='inspect_inputs'&&data?.request_sha256!==await alHash(bytes)){
   alFail('检查响应与本次请求不符，未显示。请重新检查。');
@@ -10848,9 +10997,9 @@ async function alReport(sequence,run=al.current,route={}){
  const active=()=>view===6&&root?.isConnected&&root===$('#alWork')&&al.current===current&&id===loadId&&
   (!route.diff||route.diff===al.diff);
  try{
-  const source=await alReadReport(run,sequence);
+  const source=await alReadReport(run,sequence,!route.claim);
   if(!active()){al.message='已离开原选择，未打开报告。';return}
-  al.message='已读取 '+alName(run)+' · 第 '+sequence+' 案报告。';
+  al.message='已读取 '+alName(run)+' · 第 '+sequence+(source.readOnly?' 案原始记录。':' 案报告。');
   const paths=[...new Set([...(route.paths||[]),...alLoadConflict(alOrigin(run,sequence))])];
   if(route.claim){
    const current=alSingleLoadBinding(run,sequence);
@@ -11607,6 +11756,7 @@ const pcRules=['margin_K','abs_residual_K'];
 const pcState={runs:[],receipts:[],items:[],find:'',status:'',point:'',result:null,request:0,waiting:false,notice:'',error:false,
  showContext:false,showScore:false,mobile:1,fields:{},checked:{}};
 const pcReasonMap={
+ audit_archive_structure_unavailable:'节点记录损坏',
  execution_receipt_conflict:'执行凭据冲突，暂缓送审',
  missing_declaration:'未申报',invalid_declaration:'申报无效',rejected_declaration:'申报被拒收',peer_context_conflict:'方案间口径冲突',context_missing:'待核实共同工况',context_invalid:'工况声明有误',archive_unavailable:'归档不可用',
  point_id_conflict:'工况标识不同',speed_conflict:'转速不符',torque_conflict:'负载不符',cooling_conflict:'冷却条件不符',
@@ -11750,8 +11900,9 @@ function pcMetric(c,k,i,span){
 }
 function pcEngineering(c){
  const state=c.engineering_status;
- const issues=[c.risks?.some(r=>r?.code===thermalArchiveCode)?'热凭据冲突':'',c[receiptField]?'执行凭据冲突':''].filter(Boolean);
- if(!issues.length)return pcBadge(state);
+ const issues=[c.risks?.some(r=>r?.code===thermalArchiveCode)?'热凭据冲突':'',c[receiptField]?'执行凭据冲突':'',
+  structureHeld(c)?'节点记录损坏':''].filter(Boolean);
+ if(!issues.length)return pcBadge(state)+(structureRows(c).length?pcSmall('兼容副本待核'):'');
  return alTag('原记录 '+(state||'未知'),state==='BLOCK'?'albad':'alwarn')+
   '<span class="pcWarn">'+issues.join(' · ')+' · 暂停评分</span>';
 }
@@ -11763,7 +11914,7 @@ function pcMatrix(data){
  const row=(name,content,cls='')=>'<tr class="'+cls+'"><th scope="row">'+name+'</th>'+rows.map((c,i)=>'<td class="'+hidden(i)+'">'+content(c,i)+'</td>').join('')+'</tr>';
  const header=rows.map((c,i)=>'<th scope="col" class="'+hidden(i)+'"><div class="pcBar">'+
  (i?'<button class="pcLink" data-pc-base="'+i+'">设为参考</button>':'<span class="pcFlag">'+wfIcon('layers')+'参考案</span>')+
- '<button class="pcLink" data-pc-report="'+i+'">报告 ↗</button></div><b>'+esc(c.case_id)+'</b>'+
+ '<button class="pcLink" data-pc-report="'+i+'">'+(structureHeld(c)?'原始申报':'报告')+' ↗</button></div><b>'+esc(c.case_id)+'</b>'+
  pcSmall(c.design_id+' / '+c.design_version)+pcSmall(c.point_id+' · '+c.ref.run_id.slice(0,8)+' #'+c.sequence)+'</th>').join('');
  const reason=pcReasons([...(data.context.reasons||[]),...(data.scoring.reasons||[])]);
  return '<section class="pcPane"><div class="pcBar pcTableTitle"><h3>热审对照 · '+rows.length+' 案</h3><span class="pcTip">差值 = 当前案 − 参考案，点击差值核对原值</span>'+
@@ -11773,7 +11924,7 @@ function pcMatrix(data){
  row('工程判定',c=>pcEngineering(c)+(c.failure?pcSmall(alLabel(c.failure.code)):'')+
   (c.metrics.margin_K?.value<0?'<small class="bad">存在负裕量</small>':''))+
  row('比较条件',(c,i)=>'<span class="'+(c.comparability.status==='incomparable'?'pcWarn':'')+'">'+
-  (i===0?'参考案':c.comparability.status==='comparable'?(Number.isFinite(c.metrics.margin_K.value)?'可比':'仅可比有效项'):'不可比')+'</span>'+pcSmall(pcReasons(c.comparability.reasons)))+
+  (i===0?(structureHeld(c)?'参考案受限':'参考案'):c.comparability.status==='comparable'?(Number.isFinite(c.metrics.margin_K.value)?'可比':'仅可比有效项'):'不可比')+'</span>'+pcSmall((i&&structureHeld(rows[0])?'请换参考案。':'')+pcReasons(c.comparability.reasons)))+
  (data.scoring.status!=='not_requested'?row('按权重计分',c=>c.score.status==='scored'?'<span class="pcScore">'+esc(pcNum(c.score.total))+'</span>'+
   c.score.contributions.map(x=>pcSmall(pcMeasures[x.metric]?.[0]+' '+pcNum(x.standard_score)+' × '+pcNum(x.weight)+' = '+pcNum(x.contribution))).join(''):
   '<span class="pcWarn">暂停</span>'+pcSmall([...new Set(c.score.reasons.map(r=>pcLabel(r.code)))].join('；'))):'')+
@@ -11801,7 +11952,7 @@ function pcModal(title,html){
 }
 function pcCheckSummary(c){
  const checks=c.checks.map(row=>{
-  const nodes=Object.entries(row.nodes||{}).filter(([,r])=>r.required||r.declared).map(([name,r])=>
+  const nodes=Object.entries(row.nodes||{}).filter(([,r])=>isRecord(r)&&(r.required||r.declared)).map(([name,r])=>
    name+' '+pcLabel(r.status)+(r.reason&&r.status!=='EXECUTED'?' · '+pcLabel(r.reason):''));
   const missing=row.missing_fields||[];
   return '<p><b>'+esc(row.check.split('_')[0]+' · '+pcLabel(row.status))+'</b> '+
@@ -11820,7 +11971,7 @@ function pcTrace(i,key){
   const m=key?c.metrics[key]:null;
   return '<section><h4>'+esc((key&&n===0?'参考 · ':'')+c.case_id+' / '+c.design_version)+'</h4>'+
    '<p>'+esc(c.design_id+' · '+c.point_id+' · #'+c.sequence)+'</p>'+
-   (c[receiptField]||c.risks?.some(r=>r?.code===thermalArchiveCode)?pcEngineering(c):'')+
+   (c[receiptField]||c.risks?.some(r=>r?.code===thermalArchiveCode)?pcEngineering(c):'')+structureNote(c)+
    (m?'<div class="pcFigure">'+esc(m.value??'—')+' '+esc(m.unit)+'</div>'+
     (key==='margin_K'?'<p>上限 '+esc(c.metrics.limit_C.value)+' °C − 复算 '+esc(c.metrics.model_C.value)+' °C</p>':'')+
     (n===1?'<p>相对参考案 '+esc(c.deltas[key])+' '+esc(m.unit)+'</p>':'')+
@@ -11929,6 +12080,7 @@ async function pcCompare(){
    d.context.status==='invalid'?'请核对工况信息和证据编号。':pairs+' / '+(p.items.length-1)+' 个方案与参考案口径一致，仅对有效值求差。';
   p.showContext=d.context.status!=='confirmed';p.showScore=d.scoring.status==='invalid';
   if(d.scoring.status==='invalid')p.notice+=' 评分设置有误，暂不计分。';
+  if(structureHeld(d.cases[0]))p.notice='参考案的节点记录损坏，请换用记录完整的参考案。';
  }catch(e){
   if(p.request!==id)return;
   p.error=true;p.notice=e.display||'无法读取对比结果，请核对归档和本机服务。';
@@ -11957,7 +12109,7 @@ function pcReport(i){
  if(!item||!previous||pcState.waiting)return;
  pcState.result=null;
  pcAsync(async()=>{
-  const source=await alReadReport(item.r,item.c.sequence);
+  const source=await alReadReport(item.r,item.c.sequence,true);
   return ()=>{
    if(pcState.items[i]!==item)return;
    pcState.result=previous;pcState.notice='返回后可继续对比原选择。';
@@ -12147,7 +12299,7 @@ function pcSameFields(a,b){
 function pcSameSummary(a,b){
  return isRecord(a)&&isRecord(b)&&['sequence','entry','case_id','archive_status','engineering_status',
   'input_sha256','case_hash','execution_status','required_executed','required_total'].every(k=>a[k]===b[k])&&
-  a.failure?.code===b.failure?.code&&pcSameFields(a.coverage,b.coverage)&&equalReceipts(readReceipts(a),readReceipts(b));
+  a.failure?.code===b.failure?.code&&pcSameFields(a.coverage,b.coverage)&&sameStructure(a,b)&&equalReceipts(readReceipts(a),readReceipts(b));
 }
 function pcContextMatches(ctx,sent){
  if(!isRecord(ctx)||!Array.isArray(ctx.reasons))return false;
@@ -12200,6 +12352,10 @@ function pcRowMatches(row,item,i,data){
  const declared=[...readReceipts(data.cases[0]),...readReceipts(row)],conflicts=reasons.filter(r=>r?.code===receiptCode);
  if(!sameIds([...new Set(declared.map(x=>x.path))],[...new Set(conflicts.map(x=>x.path))]))return false;
  if(declared.length&&(row.events.length||row.score?.status==='scored'))return false;
+ const held=[data.cases[0],row].flatMap(c=>structureRows(c).filter(primaryIssue));
+ const issues=reasons.filter(r=>r?.code===structureCode);
+ if(!sameIds([...new Set(held.map(r=>r.path))],[...new Set(issues.map(r=>r.path))])||
+    held.length&&(row.events.length||row.score?.status==='scored'))return false;
  const comparable=data.context.status==='confirmed'&&!data.cases[0].comparability.reasons.length&&!reasons.length;
  if(status!==(i===0?'reference':comparable?'comparable':'incomparable'))return false;
  // 不可比时只能列覆盖变化和依据减弱。参考案本身不产生变化或差值。
@@ -12539,7 +12695,7 @@ function rvParseSheet(text,rows,codes,edits){
 function rvOpen(run,sequence){
  if($('#rvDialog')||al.busy||dr.busy||pcState.waiting)return;
  const entry=alOrigin(run,sequence);
- if(!entry||!alDigest(entry.case_hash))return;
+ if(!entry||structureHeld(entry)||!alDigest(entry.case_hash))return;
  const identity={ref:run.ref,sequence};
  const dialog=document.createElement('dialog');
  dialog.id='rvDialog';dialog.setAttribute('aria-labelledby','rvTitle');document.body.append(dialog);
@@ -13090,7 +13246,7 @@ function rpCheckIntervals(report,records,source,edge){
 }
 // v1 离线表不能携带本机归档警告。只看所选原案、本案和对应比较边。
 function rpCheckArchive(...rows){
- if(rows.some(r=>isRecord(r)&&(Object.hasOwn(r,receiptField)||Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
+ if(rows.some(r=>isRecord(r)&&(structureHeld(r)||Object.hasOwn(r,receiptField)||Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
     r.engineering_comparability==='archive_evidence_conflict')))alFail(alMessages.audit_packet_archive_conflict);
 }
 function rpValidate(data,body,run,source,comparison,reports){
@@ -13104,6 +13260,7 @@ function rpValidate(data,body,run,source,comparison,reports){
   original.input_sha256===run.revision.source.sha256&&run.cases.length===1&&run.revision.source.case_id===fresh.case_id);
  const edgeRecord=comparison?.entries?.[0];
  rpCheckArchive(original,fresh,edgeRecord,edgeRecord?.before,edgeRecord?.after);
+ ok(sameStructure(original,edgeRecord?.before)&&sameStructure(fresh,edgeRecord?.after));
  ok(q.version===1&&q.scope==='thermal'&&q.case_alias==='CASE-01'&&q.before.state===original.engineering_status&&q.after.state===fresh.engineering_status);
  const known=(v,map)=>ok(typeof v==='string'&&Object.hasOwn(map,v));
  const choices={
@@ -13350,7 +13507,10 @@ function rpOpen(run){
    if(!active())return;
    const compared=await alPost({action:'compare',before:body.source_ref,after:body.ref});
    if(!active())return;
-    rpCheckArchive(compared.before?.cases?.[body.sequence-1],compared.after?.cases?.[0]);
+   const before=compared.before?.cases?.[body.sequence-1],after=compared.after?.cases?.[0];
+   rpCheckArchive(before,after);
+   if(!sameStructure(before,original.run.cases[body.sequence-1])||!sameStructure(after,run.cases[0]))
+    alFail(alMessages.audit_packet_archive_conflict);
    const [left,right]=await Promise.all([alReadReport(original.run,body.sequence),alReadReport(run,1)]);
    if(!active())return;
    rpValidate(response,body,run,original.run,compared.comparison,{before:left.item,after:right.item});
@@ -13370,7 +13530,9 @@ function rpOpen(run){
    if(!active())return;
    shown=null;pane.replaceChildren();
    const notice=alMessages.audit_packet_archive_conflict;
-   bar.innerHTML='<span role="alert">'+(error?.display===notice?notice:'未能核实两轮记录，已停止导出。请关闭窗口并重新打开原回执。')+'</span>';
+   bar.innerHTML='<span role="alert"></span>';
+   bar.firstElementChild.textContent=error?.archiveStructure||error?.display===notice?
+    error.display:'未能核实两轮记录，已停止导出。请关闭窗口并重新打开原回执。';
   }finally{pending=false}
  }
  refresh();

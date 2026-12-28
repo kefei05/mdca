@@ -4,7 +4,8 @@ from http import HTTPStatus
 from math import isfinite
 
 from .audit_loop import (
-    AuditLoopError, _archive_root, _comparison, _digest, _invalid, _load, _mismatch, _ref, _revision_input,
+    AuditLoopError, _archive_root, _comparison, _digest, _invalid, _load, _mismatch, _ref,
+    _require_archive_structure, _revision_input,
 )
 from .audit_core import _norm_unit
 from .audit_result import THERMAL_REQUIRED
@@ -201,8 +202,15 @@ def _verified_edge(old, new, sequence, *, compare=True):
     revision = new["metadata"].get("revision")
     if revision is None or revision["source"]["ref"] != old["summary"]["ref"] or revision["source"]["sequence"] != sequence:
         raise _mismatch()
+    if compare:
+        before_cases = old["summary"]["cases"][sequence - 1:sequence]
+        after_cases = new["summary"]["cases"][:1]
+        if any(case.get(EXECUTION_ARCHIVE_FIELD) for case in (*before_cases, *after_cases)):
+            for side, cases in (("before", before_cases), ("after", after_cases)):
+                for case in cases:
+                    _require_archive_structure(case, side=side, code="audit_packet_archive_conflict")
     document, before = _catalog(old, sequence)
-    input_document, after = _catalog(new, 1)
+    input_document, after = _catalog(new, 1, side="after")
     bound = "revision_sha256" in input_document.get("audit_draft", {})
     try:
         edits = {change["field"]: change["after"]["evidence"] for change in revision["changes"]}

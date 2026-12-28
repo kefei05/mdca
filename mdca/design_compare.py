@@ -10,6 +10,7 @@ from .audit_core import _norm_unit, finite_number
 from .audit_result import (THERMAL_INPUT_UNITS, THERMAL_REQUIRED, WINDING_LIMIT_BASIS_REASON,
                            declared_winding_limit_conflict, winding_limit_comparison_evidence,
                            report_winding_limit_unavailable)
+from .execution_archive import unavailable_archive_structure
 from .motorcad_mapping import _has_declared_value
 from .palette import MIX_BLOCKING
 from .schema import COMPARISON_CONDITIONS as _CONDITIONS
@@ -430,6 +431,7 @@ def _snapshot(run, sequence, context):
         reasons.append(_reason("archive_unavailable"))
     if case.get(EXECUTION_ARCHIVE_FIELD):
         reasons.extend(_reason(EXECUTION_RECEIPT_CONFLICT, item["path"]) for item in case[EXECUTION_ARCHIVE_FIELD])
+    reasons.extend(_reason(item["code"], item["path"]) for item in unavailable_archive_structure(case))
     if _record(case["failure"]).get("code") == "duplicate_case_id":
         reasons.append(_reason("duplicate_case_identity"))
     temperature_known = bool(facts["node_conflict"]) and not any(
@@ -503,7 +505,8 @@ def _events(reference, target, comparable):
     """分别记录判据和节点覆盖，依据变弱时不确认异常消除。"""
     from .execution_archive import EXECUTION_ARCHIVE_FIELD
 
-    if any(case.get(EXECUTION_ARCHIVE_FIELD) for case in (reference, target)):
+    if any(case.get(EXECUTION_ARCHIVE_FIELD) or unavailable_archive_structure(case)
+           for case in (reference, target)):
         return []
     events = []
 

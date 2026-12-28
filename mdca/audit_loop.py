@@ -21,7 +21,10 @@ from .replay_compare import (
 )
 from .schema import CASE_ID_RE, SCHEMA_VERSION
 from .thermal_receipt import thermal_receipt_warning
-from .execution_archive import EXECUTION_ARCHIVE_FIELD, execution_archive_conflicts
+from .execution_archive import (
+    ARCHIVE_STRUCTURE_FIELD, ARCHIVE_STRUCTURE_UNAVAILABLE, EXECUTION_ARCHIVE_FIELD,
+    archive_structure_issues, execution_archive_conflicts, unavailable_archive_structure,
+)
 
 
 MAX_REQUEST = 8 * 1024 * 1024
@@ -47,9 +50,10 @@ _COVERAGE = {"EXECUTED": "complete", "PARTIAL": "partial",
 class AuditLoopError(ValueError):
     """本地服务可返回的固定错误码。"""
 
-    def __init__(self, status, code):
+    def __init__(self, status, code, *, details=None):
         self.status = status
         self.code = code
+        self.details = details
         super().__init__(code)
 
 
@@ -59,6 +63,13 @@ def _invalid():
 
 def _mismatch():
     return AuditLoopError(HTTPStatus.CONFLICT, "audit_archive_mismatch")
+
+
+def _require_archive_structure(case, *, side, code=ARCHIVE_STRUCTURE_UNAVAILABLE):
+    if unavailable_archive_structure(case):
+        raise AuditLoopError(HTTPStatus.CONFLICT, code, details={
+            "sequence": case["sequence"], "side": side, ARCHIVE_STRUCTURE_FIELD: case[ARCHIVE_STRUCTURE_FIELD],
+        })
 
 
 def _matches(pattern, value):
@@ -478,6 +489,9 @@ def _summary(ref, metadata, manifest, reports, load_conflicts):
         execution_conflicts = execution_archive_conflicts(report)
         if execution_conflicts:
             case_summaries[-1][EXECUTION_ARCHIVE_FIELD] = execution_conflicts
+        structure_issues = archive_structure_issues(report)
+        if structure_issues:
+            case_summaries[-1][ARCHIVE_STRUCTURE_FIELD] = structure_issues
         if archive_manifest_state_conflict(entry, states):
             case_summaries[-1]["archive_warnings"] = [{"code": AUDIT_VIEW_EVIDENCE_CONFLICT, "path": "/report"}]
         if load_conflicts.get(index):
@@ -499,13 +513,22 @@ def _comparison(left, right):
     by_entry = [{row["entry"]: row for row in summary["cases"] if row["entry"] is not None}
                 for summary in (first, second)]
     for entry in comparison["entries"]:
+        structure_unavailable = False
         for side, cases in zip(("before", "after"), by_entry):
             trace = entry.get(side)
             traces = trace if isinstance(trace, list) else ([trace] if trace else [])
             for item in traces:
                 case = cases[item["sequence"]]
                 item.update(case_id=case["case_id"], case_sequence=case["sequence"])
+                # 即使稳定视图还存在独立绑定故障，仍可定位已核验原报告中的坏节点。
+                _project_archive_structure(case, item)
+                structure_unavailable |= bool(unavailable_archive_structure(case))
+        entry.setdefault("changes", [])
         entry.setdefault("coverage_events", [])
+        if structure_unavailable:
+            entry.setdefault("engineering_comparability", "context_unavailable")
+            entry.setdefault("basis_changes", None)
+            continue
         if entry["comparison"] in ("unavailable", "execution_unavailable", "unpaired"):
             trace = entry["before"]
             if isinstance(trace, list):
@@ -525,7 +548,6 @@ def _comparison(left, right):
                     {"code": "coverage_lost", "path": path, "before": {"status": status}, "after": None}
                     for path, status in executed.items() if path not in present
                 )
-        entry.setdefault("changes", [])
         if not (same_design and same_point):
             entry["engineering_comparability"] = "design_changed" if not same_design else "operating_context_changed"
             entry.pop("comparability_paths", None)
@@ -572,6 +594,13 @@ def _safe_comparison_response(response):
     """仅服务生成的比较条目可回传经过白名单的案内路径。"""
     safe = _safe_value(response, pointers=True)
     for entry, projected in zip(response["comparison"]["entries"], safe["comparison"]["entries"]):
+        for side in ("before", "after"):
+            trace, safe_trace = entry.get(side), projected.get(side)
+            if isinstance(trace, list):
+                for item, safe_item in zip(trace, safe_trace):
+                    _project_archive_structure(item, safe_item)
+            elif trace is not None:
+                _project_archive_structure(trace, safe_trace)
         if "comparability_paths" in entry:
             projected.pop("comparability_paths", None)
             paths = [path for path in entry["comparability_paths"]
@@ -582,12 +611,19 @@ def _safe_comparison_response(response):
         if key not in response:
             continue
         for case, projected in zip(response[key]["cases"], safe[key]["cases"]):
+            _project_archive_structure(case, projected)
             paths = [path for path in case.get("load_case_conflict_paths", [])
                      if isinstance(path, str) and path in PUBLIC_LOAD_CASE_PATHS]
             projected.pop("load_case_conflict_paths", None)
             if paths:
                 projected["load_case_conflict_paths"] = paths
     return safe
+
+
+def _project_archive_structure(record, projected):
+    # 仅放行由归档读端生成的已知判据、节点和报告数组指针。
+    if ARCHIVE_STRUCTURE_FIELD in record:
+        projected[ARCHIVE_STRUCTURE_FIELD] = record[ARCHIVE_STRUCTURE_FIELD]
 
 
 def _compare_response(left, right):
@@ -638,7 +674,10 @@ def _design_comparison(root, items, request):
             identities.add(identity)
         cases.append((run, sequence))
     result = compare_designs(cases, request["context"], request["scoring"])
-    return _safe_value({"comparison": result}, pointers=True)
+    safe = _safe_value(result, pointers=True)
+    for case, projected in zip(result["cases"], safe["cases"]):
+        _project_archive_structure(case, projected)
+    return {"comparison": safe}
 
 
 def audit_loop(root, data):
@@ -711,8 +750,8 @@ def audit_loop(root, data):
             binding = {key: case[key] for key in ("sequence", "case_id", "input_sha256", "case_hash")}
             binding.update(ref=summary["ref"], report_view_sha256=summary["report_view_sha256"][sequence - 1])
             view = _safe_value(report)
-            warnings = ({EXECUTION_ARCHIVE_FIELD: case[EXECUTION_ARCHIVE_FIELD]}
-                        if EXECUTION_ARCHIVE_FIELD in case else {})
+            warnings = {field: case[field] for field in (EXECUTION_ARCHIVE_FIELD, ARCHIVE_STRUCTURE_FIELD)
+                        if field in case}
             if text_report:
                 return {"report_json": _encode(view).decode("utf-8"), "binding": binding, **warnings}
             return {"report": view, "binding": binding, **warnings}

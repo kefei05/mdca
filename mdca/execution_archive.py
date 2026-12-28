@@ -2,12 +2,15 @@
 
 import re
 
+from .audit_result import THERMAL_REQUIRED
 from .check_catalog import CHECK_CATALOG, CHECK_REQUIREMENTS
 
 
 EXECUTION_RECEIPT_CONFLICT = "execution_receipt_conflict"
 EXECUTION_ARCHIVE_FIELD = "execution_archive_conflicts"
 EXECUTION_HOLD = "暂缓送审，核对存档执行凭据"
+ARCHIVE_STRUCTURE_FIELD = "archive_structure_issues"
+ARCHIVE_STRUCTURE_UNAVAILABLE = "audit_archive_structure_unavailable"
 _CHECK_IDS = frozenset(item.check_id for item in CHECK_CATALOG)
 _STATES = {"EXECUTED": (True, True), "PARTIAL": (True, True), "SKIPPED": (False, True),
            "NOT_APPLICABLE": (False, False)}
@@ -27,6 +30,39 @@ _CONFLICT_PATH = re.compile(
 
 def _record(value):
     return value if isinstance(value, dict) else {}
+
+
+def archive_structure_issues(report):
+    """定位热必审节点中存在但无法读取的对象。旧档缺键和空对象照常读取。"""
+    issues = {}
+    for section, field in (("engineering_audit", "checks"), ("consistency", "execution")):
+        rows = _record(_record(report).get(section)).get(field)
+        if not isinstance(rows, list):
+            continue
+        for index, value in enumerate(rows):
+            row = _record(value)
+            check = row.get("check")
+            if check not in THERMAL_REQUIRED or "nodes" not in row:
+                continue
+            nodes = row["nodes"]
+            invalid = (sorted({name if name in _THERMAL_NODES else ""
+                               for name, node in nodes.items() if not isinstance(node, dict)})
+                       if isinstance(nodes, dict) else [""])
+            for name in invalid:
+                suffix = "/nodes" + (f"/{name}" if name else "")
+                issue = issues.setdefault((check, name), {})
+                # 每份执行清单只保留首个位置，既有重复判据另由执行冲突诊断。
+                issue.setdefault(section, f"/{section}/{field}/{index}{suffix}")
+    return [{"code": ARCHIVE_STRUCTURE_UNAVAILABLE, "check_id": check,
+             "path": f"/checks/{check}/nodes" + (f"/{name}" if name else ""),
+             **({"node": name} if name else {}), "sources": list(sources.values())}
+            for (check, name), sources in issues.items()]
+
+
+def unavailable_archive_structure(record):
+    """工程执行清单供比较与补件消费。兼容清单的结构提示只用于回查。"""
+    return [issue for issue in _record(record).get(ARCHIVE_STRUCTURE_FIELD, ())
+            if any(path.startswith("/engineering_audit/checks/") for path in issue["sources"])]
 
 
 def _ids(container, field, path, mark):

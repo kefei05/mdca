@@ -208,8 +208,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _error(self, status: int, code: str) -> None:
-        body = json.dumps({"error": code}).encode("utf-8")
+    def _error(self, status: int, code: str, *, details=None) -> None:
+        result = {"error": code}
+        if details is not None:
+            result["details"] = details
+        body = json.dumps(result).encode("utf-8")
         self._reply(status, "application/json; charset=utf-8", body)
 
     def send_error(self, code, message=None, explain=None):
@@ -433,7 +436,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                     return
                 body.extend(encoded)
         except AuditLoopError as error:
-            self._error(error.status, error.code)
+            self._error(error.status, error.code, details=error.details)
             return
         except Exception:
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "audit_archive_failed")

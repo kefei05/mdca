@@ -8,6 +8,9 @@ import json
 from .audit_core import OPTIONAL, REQUIRED_A
 from .design_compare import _CONDITIONS, _COOLING, _STEADY, _case_basis, _text
 from .check_catalog import CHECK_REQUIREMENTS, OPTIONAL_CHECK_REQUIREMENTS
+from .execution_archive import (
+    ARCHIVE_STRUCTURE_FIELD, archive_structure_issues, unavailable_archive_structure,
+)
 from .palette import MIX_BLOCKING
 from .schema import PALETTE_ENUMS, TEMP_TYPES
 
@@ -180,6 +183,9 @@ def bind_archive_audit_view(view, report, archive_warning, *, manifest=None):
     execution_conflicts = execution_archive_conflicts(report)
     if execution_conflicts:
         bound[EXECUTION_ARCHIVE_FIELD] = execution_conflicts
+    structure_issues = archive_structure_issues(report)
+    if structure_issues:
+        bound[ARCHIVE_STRUCTURE_FIELD] = structure_issues
     common = (view.keys() & bound.keys()) - {"checks", "precision"}
     # 旧报告的空覆盖和 UNKNOWN 来自视图默认值，不能当作原有声明。
     for key, present in (("status", "engineering_status" in states), ("execution_status", "execution_status" in states),
@@ -240,7 +246,8 @@ def _trace(manifest, row, problem=None, *, view=None):
         return None
     from .execution_archive import EXECUTION_ARCHIVE_FIELD
 
-    execution_conflicts = _record(view).get(EXECUTION_ARCHIVE_FIELD)
+    notices = {field: view[field] for field in (EXECUTION_ARCHIVE_FIELD, ARCHIVE_STRUCTURE_FIELD)
+               if _record(view).get(field)}
     states = _record(view).get("_archive_states") if row["kind"] == "audit" else None
     status, execution = row.get("engineering_status"), row.get("execution_status")
     if isinstance(states, dict):
@@ -257,7 +264,7 @@ def _trace(manifest, row, problem=None, *, view=None):
             "confirmations": row.get("confirmations") if problem is None else None,
             "report": row.get("report") if problem is None else None,
             "view": row.get("view") if problem is None else None, "failure": problem or row.get("failure"),
-            **({EXECUTION_ARCHIVE_FIELD: execution_conflicts} if execution_conflicts else {})}
+            **notices}
 
 
 def _path(root: str, key: str) -> str:
@@ -335,7 +342,8 @@ PUBLIC_COMPARABILITY_PATHS = frozenset({
 _EXECUTION_FIELDS = ("status", "executed", "required", "declared", "applicable", "reason", "applicability_reason",
                      "missing_fields", "rejected_fields", "invalid_units", "anomaly", "finding_codes")
 _VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input", "_input_basis", "_archive_states",
-                  "_archive_warning", "_archive_checks_unknown", "_view_conflicts", "_thermal_copy_conflict"}
+                  "_archive_warning", "_archive_checks_unknown", "_view_conflicts", "_thermal_copy_conflict",
+                  ARCHIVE_STRUCTURE_FIELD}
 ARCHIVE_EVIDENCE_CONFLICT = "archive_evidence_conflict"
 AUDIT_VIEW_EVIDENCE_CONFLICT = "audit_view_evidence_conflict"
 DECLARATION_EVIDENCE_MISSING = "declaration_evidence_missing"
@@ -733,6 +741,8 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
                            "after": right.get("precision", "original_strings")}
     if any(warning["code"] == EXECUTION_RECEIPT_CONFLICT for warning in warnings):
         return {**result, "comparison": "needs_review", "engineering_comparability": ARCHIVE_EVIDENCE_CONFLICT}
+    if unavailable_archive_structure(left) or unavailable_archive_structure(right):
+        return {**result, "comparison": "unavailable", "engineering_comparability": "context_unavailable"}
     omit_thermal = not mapping and any(view.get("_archive_warning") or view.get("_thermal_copy_conflict")
                                        for view in (left, right))
     omit_checks = not mapping and any(view.get("_archive_checks_unknown") for view in (left, right))
@@ -811,9 +821,12 @@ def compare_entries(before: dict, after: dict, before_views: dict, after_views: 
             counts[row.get("audit_case_id_sha256")] > 1 for items, counts in ((left, first_audit), (right, second_audit))
             for row in items)
         if duplicate or not left or not right:
-            rows.append({"comparison": "duplicate_identity" if duplicate else "unpaired",
-                         "before": [trace(before, row, before_views) for row in left],
-                         "after": [trace(after, row, after_views) for row in right]})
+            entry = {"comparison": "duplicate_identity" if duplicate else "unpaired",
+                     "before": [trace(before, row, before_views) for row in left],
+                     "after": [trace(after, row, after_views) for row in right]}
+            if not duplicate and any(unavailable_archive_structure(item) for item in (*entry["before"], *entry["after"])):
+                entry.update(comparison="unavailable", engineering_comparability="context_unavailable")
+            rows.append(entry)
         else:
             a, b = left[0], right[0]
             rows.append(_compare_pair(before, after, a, b, before_views[a["sequence"]], after_views[b["sequence"]]))

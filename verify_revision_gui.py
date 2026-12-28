@@ -328,6 +328,43 @@ for(const k of ['source','pair','server']){
  await wait(()=>find('#rpDialog [role=alert]')?.textContent.includes('归档冲突'),'archive-export');
  await blocked();
 }
+// 复核包直接拒收时，仅显示经验证的侧别、原案序和工程节点，错位详情不得冒用。
+for(const which of ['before','after','mixed','wrong']){
+ const saved=which==='after';
+ if(saved)await showPacket();
+ window.fetch=async(...args)=>{
+  const request=JSON.parse(args[1].body);
+  if(request.action!=='review_packet')return originalFetch(...args);
+  const issue={code:'audit_archive_structure_unavailable',check_id:'I1_thermal_kcl',node:'Tw',
+   path:'/checks/I1_thermal_kcl/nodes/Tw',sources:['/engineering_audit/checks/9/nodes/Tw']};
+  return Response.json({error:which==='mixed'?'audit_packet_archive_conflict':issue.code,details:{
+   side:saved?'after':'before',sequence:which==='wrong'?19:saved?1:request.sequence,archive_structure_issues:[issue]}},{status:409});
+ };
+ click(saved?'#rpHtml':'#rpShow');
+ await wait(()=>find('#rpDialog [role=alert]'),'structure-export-hold');
+ const note=find('#rpDialog [role=alert]').textContent;
+ check(note.includes('已停止导出')&&(which==='wrong'?!note.includes('#')&&!note.includes('Tw'):
+  note.includes(saved?'本轮输入 #1':'原轮输入 #1')&&note.includes('I1')&&note.includes('Tw')&&
+  (!saved||!note.includes('原轮'))&&(which!=='mixed'||note.includes('归档冲突'))),'structure-export-side');
+ await blocked();
+}
+// 取包后重新读取的两侧摘要与比较轨迹应对应。仅比较响应新增警告也不能继续保存。
+for(const area of ['source','current','before','after','mirror']){
+ window.fetch=async(...args)=>{
+  const response=await originalFetch(...args);
+  if(JSON.parse(args[1].body).action!=='compare')return response;
+  const d=await response.json();
+  const target=area==='source'?d.before.cases[0]:area==='current'?d.after.cases[0]:
+   d.comparison.entries[0][area==='mirror'?'before':area];
+  target.archive_structure_issues=[{code:'audit_archive_structure_unavailable',check_id:'I2_implied_resistance',node:'Tw',
+   path:'/checks/I2_implied_resistance/nodes/Tw',sources:[(area==='mirror'?'/consistency/execution/':'/engineering_audit/checks/')+'10/nodes/Tw']}];
+  return Response.json(d);
+ };
+ click('#rpShow');
+ await wait(()=>find('#rpHtml')||find('#rpDialog [role=alert]'),'structure-packet-refresh');
+ check(!find('#rpHtml')&&!!find('#rpDialog [role=alert]'),'structure-packet-guard');
+ await blocked();
+}
 for(const change of [
  d=>{d.packet.after.anomalies=['I1_kcl_violation']},
  d=>{d.packet.changes[0].before.unit=null},
@@ -543,6 +580,108 @@ for(const mutate of [
 """
 
 
+# 故意让第二案的节点记录损坏。第一案预检失败，输入序号与归档序号相差一位。
+_ISOLATION = _SETUP + r"""
+const a=find('#al-case-1'),b=find('#al-case-2');
+check(a&&b&&a.querySelector('[data-archive-structure="primary"]')&&
+ a.textContent.includes('原记录 PASS')&&a.textContent.includes('I1')&&a.textContent.includes('Tw')&&
+ !a.querySelector('[data-rv-start]')&&!b.querySelector('[data-archive-structure]')&&
+ b.querySelector('[data-rv-start="3"]'),'structure-isolation');
+const limited=al.current.cases[1],primary=limited.archive_structure_issues[0];
+check(limited.entry===1&&limited.sequence===2&&primary.sources.length===2,'structure-index');
+for(const edit of [x=>x.path='/checks/I2_implied_resistance/nodes/Tw',x=>x.sources=['SYN-UNBOUND'],
+                   x=>x.sources.push(x.sources[0])]){
+ const doc=structuredClone(al.current);
+ edit(doc.cases[1].archive_structure_issues[0]);
+ let stopped=false;
+ try{alCheckRun(doc)}catch{stopped=true}
+ check(stopped,'structure-bad-summary');
+}
+click('[data-al-report="2"]');
+await wait(()=>!al.busy,'structure-read');
+const peek=find('#alOriginal');
+check(peek?.open&&peek.textContent.includes('reported.Tw')&&peek.textContent.includes('53.333')&&
+ peek.textContent.includes(primary.sources[0])&&!peek.querySelector('[data-rv-start]'),'structure-readonly');
+click('#alOriginal button');
+// 主节点损坏时，仍须由原报告核对执行冲突。两处摘要同时漏报也不能显示成无冲突。
+const disputed=al.current.cases[3],stripped=structuredClone(al.current);
+check(disputed.execution_archive_conflicts?.length&&structureHeld(disputed),'structure-conflict-summary');
+delete stripped.cases[3].execution_archive_conflicts;
+window.fetch=async(...args)=>{
+ const response=await originalFetch(...args),data=await response.json();
+ delete data.execution_archive_conflicts;
+ return Response.json(data);
+};
+let refused=false;
+try{await alReadReport(stripped,4,true)}catch{refused=true}finally{window.fetch=originalFetch}
+check(refused,'structure-conflict-omitted');
+click('[data-al-report="4"]');
+await wait(()=>!al.busy,'structure-both');
+check(find('#alOriginal [data-execution-warning]')?.textContent.includes('/consistency/ran')&&
+ !!find('#alOriginal [data-archive-structure]'),'structure-both-open');
+click('#alOriginal button');
+// 兼容副本异常不授予新的修订、导出权限。主记录原值可以独立回查。
+check(find('#al-case-4 [data-archive-structure="mirror"]')&&find('#al-case-4 [data-rv-start="5"]'),'structure-mirror');
+click('[data-al-report="5"]');
+await wait(()=>!al.busy,'structure-mirror-open');
+check(find('#alOriginal [data-archive-structure="mirror"]')&&find('#alOriginal')?.textContent.includes('53.333')&&
+ !find('#alOriginal [data-rv-start]'),'structure-mirror-original');
+click('#alOriginal button');
+await open(3);
+field('reported.Tw');edit('53.334','SYN-B-UPDATE');
+await preview();await run();click('#rvSee');
+check(al.current.cases[0].case_id==='SYN-INTACT'&&al.diff.data.entries.length===1&&
+ al.diff.data.entries[0].before.case_sequence===3&&!find('#al-pair-0 [data-archive-structure]'),'structure-binding');
+click('#rpShow');await wait(()=>find('#rpDialog .rpSheet')||find('#rpDialog [role=alert]'),'structure-packet');
+check(find('#rpHtml')&&find('.rpSheet')?.textContent.includes('53.334'),'structure-intact-package');
+click('#rpClose');await restore();
+check(!!find('#al-case-1 [data-archive-structure]')&&!!find('[data-rv-start="3"]'),'structure-return');
+"""
+
+
+def _isolation_seed(folder):
+    from unittest.mock import patch
+    from mdca import replay
+
+    valid = next(r["input"] for r in cases() if r["id"] == "T01")
+    items = []
+    for doc in ({}, dict(valid, case_id="SYN-INCOMPLETE-RECORD"), dict(valid, case_id="SYN-INTACT"),
+                dict(valid, case_id="SYN-DAMAGED-CONFLICT"), dict(valid, case_id="SYN-OLD-COPY")):
+        text = json.dumps(doc, ensure_ascii=False)
+        items.append({"text": text, "sha256": sha256(text.encode()).hexdigest()})
+    audit = replay.audit
+
+    def altered(*args, **kwargs):
+        report = audit(*args, **kwargs)
+        if report["case_id"] in ("SYN-INCOMPLETE-RECORD", "SYN-DAMAGED-CONFLICT"):
+            for rows in (report["engineering_audit"]["checks"], report["consistency"]["execution"]):
+                next(c for c in rows if c["check"] == "I1_thermal_kcl")["nodes"]["Tw"] = None
+        if report["case_id"] == "SYN-DAMAGED-CONFLICT":
+            report["consistency"]["ran"] = False
+        if report["case_id"] == "SYN-OLD-COPY":
+            report["engineering_audit"]["checks"] = deepcopy(report["engineering_audit"]["checks"])
+            rows = report["consistency"]["execution"]
+            next(c for c in rows if c["check"] == "I2_implied_resistance")["nodes"]["Tw"] = None
+        return report
+
+    request = dict(action="run", confirmed=True, design_id="SYN", version="v1", point_id="P1", cases=items)
+    with patch.object(replay, "audit", side_effect=altered):
+        return audit_loop(folder, json.dumps(request).encode())["run"]["ref"]
+
+
+def _isolation_flow(folder, browser, server, original):
+    runs = folder / "runs"
+    ref = _isolation_seed(runs)
+    before = _snapshot(runs)
+    count = len(list(runs.glob("[0-9a-f]" * 32)))
+    flow = _ISOLATION.replace("__REF__", json.dumps(ref))
+    server.page = _instrument(original, flow.replace("__PLACEHOLDERS__", json.dumps(sorted(_EVIDENCE_PLACEHOLDERS))))
+    _run(browser, server.url, folder / "isolation", "受损案回查、正常案补件与复核包绑定")
+    after = _snapshot(runs)
+    if len(list(runs.glob("[0-9a-f]" * 32))) != count + 1 or any(after.get(k) != v for k, v in before.items()):
+        raise RuntimeError("补件归档轮数不符或旧档发生变化")
+
+
 def _seed(folder):
     records = {r["id"]: r["input"] for r in cases()}
     items = []
@@ -606,10 +745,11 @@ def main(argv=None):
                         _run(browser, server.url, folder / profile, label)
                         if len(list(runs.glob("[0-9a-f]" * 32))) != expected or _snapshot(archive) != old:
                             raise RuntimeError("原案不一致或新轮次数不符")
+                    _isolation_flow(folder, browser, server, original)
                 finally:
                     server.shutdown()
                     thread.join()
-            print("原归档未变，四次重跑各生成一轮")
+            print("原归档未变，四次常规重跑和一次混合批次补件各生成一轮")
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1

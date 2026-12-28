@@ -12,7 +12,7 @@ from .audit_draft import _DEFAULTS, _UNITS, _evidence, _legacy_evidence, _manual
 from .audit_loop import (
     AuditLoopError, MAX_CASE_BYTES, _IDENTITY_KEYS, _archive_root, _comparison,
     _HEX64, _digest, _encode, _invalid, _load, _matches, _mismatch, _pairs, _read, _ref,
-    _safe_comparison_response, _safe_value, _start,
+    _require_archive_structure, _safe_comparison_response, _safe_value, _start,
 )
 from .audit_result import THERMAL_REQUIRED
 from .case_io import CaseInputUnderflow, check_case_input_numbers, loads_case_input
@@ -39,7 +39,7 @@ def _error(code):
     return AuditLoopError(HTTPStatus.CONFLICT, code)
 
 
-def _catalog(run, sequence):
+def _catalog(run, sequence, *, side="before"):
     cases = run["summary"]["cases"]
     if sequence > len(cases):
         raise _invalid()
@@ -49,6 +49,7 @@ def _catalog(run, sequence):
     document = run["inputs"].get(index)
     if report is None or document is None:
         raise AuditLoopError(HTTPStatus.NOT_FOUND, "audit_report_not_found")
+    _require_archive_structure(case, side=side)
     engineering = report["engineering_audit"]
     source = {
         "ref": run["summary"]["ref"], "sequence": sequence, "sha256": case["input_sha256"],
@@ -296,9 +297,10 @@ def enrich_comparison(old, new, comparison):
     entry = next((entry for entry in entries if isinstance(entry.get("before"), dict)), None)
     if entry is None:
         return comparison
-    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, unavailable_archive_structure
 
-    if any(entry[side].get(EXECUTION_ARCHIVE_FIELD) for side in ("before", "after")):
+    if any(entry[side].get(EXECUTION_ARCHIVE_FIELD) or unavailable_archive_structure(entry[side])
+           for side in ("before", "after")):
         return comparison
     before_sequence = entry["before"]["case_sequence"]
     if direct and before_sequence != source["sequence"]:
