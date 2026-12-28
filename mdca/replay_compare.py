@@ -8,6 +8,7 @@ import json
 from .audit_core import OPTIONAL, REQUIRED_A
 from .design_compare import _CONDITIONS, _COOLING, _STEADY, _case_basis, _text
 from .check_catalog import CHECK_REQUIREMENTS, OPTIONAL_CHECK_REQUIREMENTS
+from .comparison_resistance import I2_RWS_FINDING, i2_rws_missing_check_finding, i2_rws_resolution_reason
 from .execution_archive import (
     ARCHIVE_STRUCTURE_FIELD, archive_structure_issues, unavailable_archive_structure,
 )
@@ -290,21 +291,38 @@ def _coverage_events(before, after, *, comparable, archive_views=None) -> list:
     if left.get("_archive_checks_unknown") or right.get("_archive_checks_unknown"):
         return events
     conflicts = set(left.get("_view_conflicts", ())) | set(right.get("_view_conflicts", ()))
+    old_anomalies, new_anomalies = (_record(view.get("engineering")).get("anomalies") for view in (left, right))
 
-    def inspect(left, right, path):
+    def inspect(left, right, path, *, check=None):
         state = (right or {}).get("status")
         previously_executed = left.get("executed") is True or left.get("status") == "EXECUTED"
         fully_executed = state == "EXECUTED" and (right or {}).get("executed", True) is True
         if previously_executed and (not fully_executed) and (state != "PARTIAL" or left.get("status") == "EXECUTED"):
             events.append({"code": "coverage_lost", "path": path, "before": left, "after": right})
-        elif (comparable and left.get("anomaly") is True and fully_executed and right.get("anomaly") is False
+        elif (comparable and left.get("anomaly") is True and fully_executed
               and not any(conflict == path or conflict.startswith(path + "/nodes/") for conflict in conflicts)):
-            events.append({"code": "anomaly_resolved", "path": path, "before": left, "after": right})
+            event = {"code": "anomaly_resolved", "path": path, "before": left, "after": right}
+            old_codes = left.get("finding_codes")
+            if check == "I2_implied_resistance" and (
+                    isinstance(old_codes, list) and I2_RWS_FINDING in old_codes
+                    or i2_rws_missing_check_finding(left, old_anomalies)):
+                new_codes = right.get("finding_codes")
+                if any(isinstance(codes, list) and I2_RWS_FINDING in codes for codes in (new_codes, new_anomalies)):
+                    return
+                reason = i2_rws_resolution_reason(left, right)
+                if reason is not None:
+                    if right.get("anomaly") is False:
+                        event["original_code"] = event["code"]
+                    events.append({**event, "code": "anomaly_resolution_needs_review",
+                                   "reason": reason, "finding_code": I2_RWS_FINDING})
+                    return
+            if right.get("anomaly") is False:
+                events.append(event)
 
     for key, left in sorted(before.get("checks", {}).items()):
         right = after.get("checks", {}).get(key)
         path = _path("/checks", key)
-        inspect(left, right, path)
+        inspect(left, right, path, check=key)
         for node, node_left in sorted(_record(left.get("nodes")).items()):
             node_right = _record(_record(right).get("nodes")).get(node)
             if isinstance(node_left, dict) and (isinstance(node_right, dict) or node_right is None):
@@ -640,7 +658,8 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
             if (node == "Tw" and "declared" not in current and current.get("executed") is not False
                     and current.get("status") not in ("SKIPPED", "NOT_APPLICABLE", "NOT_EXECUTED")):
                 loss["reason"] = DECLARATION_EVIDENCE_MISSING
-        resolved = [event for event in events if event["code"] == "anomaly_resolved"
+        resolved = [event for event in events
+                    if (event["code"] == "anomaly_resolved" or event.get("finding_code") == I2_RWS_FINDING)
                     and (event["path"] == path or event["path"].startswith(path + "/nodes/"))]
         if not resolved:
             continue
@@ -698,7 +717,11 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
                   "measurement_basis_changed" if changes else None)
         if reason:
             for event in resolved:
-                event.update(code="anomaly_resolution_needs_review", original_code="anomaly_resolved", reason=reason)
+                if event["code"] == "anomaly_resolved":
+                    event["original_code"] = event["code"]
+                event.update(code="anomaly_resolution_needs_review", reason=reason)
+                if event["after"].get("anomaly") is False:
+                    event.pop("finding_code", None)
                 if changes:
                     event["measurement_basis_changes"] = changes
     return events

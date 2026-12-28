@@ -10595,11 +10595,34 @@ function twDeclarationNote(events){
  return missing+(invalid?
   '<div class="alAttribution" data-tw-declaration="invalid"><b>I2 · 绕组 Tw 申报标志无效</b>本轮 <code>declared = null</code>。空值无法证明温度已撤回，请核对原始申报和补件依据。</div>':'');
 }
+// 只解释后端指明的旧异常，不从显示值、状态变化或另一个 Rws 数值自行判定结案。
+const rwsReasons={
+ i2_rws_basis_changed:'本轮改按申报 Ts 反推 Rws。请核对 Ts 与原轮 Rsa 的依据。',
+ i2_rws_before_unavailable:'原轮按 Rsa 反推的 Rws 缺少有效记录。请回查原轮反推依据。',
+ i2_rws_after_unavailable:'无法确认本轮按 Rsa 反推的 Rws 已转正。请核对本轮 Rsa 和反推记录。'
+};
+function rwsReviewTarget(e,source){
+ if(e?.code!=='anomaly_resolution_needs_review'||e.finding_code!=='I2_negative_implied_Rws')return false;
+ if(source==='packet')return e.check_id==='I2_implied_resistance'&&e.node===null;
+ if(e.path!=='/checks/I2_implied_resistance'||e.node!=null)return false;
+ return source==='design'?e.check_id==='I2_implied_resistance'&&e.review_required===true:
+  e.check_id===undefined||e.check_id==='I2_implied_resistance';
+}
+function rwsReviewText(e,source){
+ if(!rwsReviewTarget(e,source)||typeof e.reason!=='string'||!Object.hasOwn(rwsReasons,e.reason))return '';
+ const text=rwsReasons[e.reason];
+ return source==='design'?text.replaceAll('原轮','参考案').replaceAll('本轮','对照案'):text;
+}
+function rwsReviewNote(events,source){
+ const reasons=new Set(events.map(e=>rwsReviewText(e,source)).filter(Boolean));
+ return reasons.size?'<div class="alAttribution" data-rws-review><b>I2 · 原绕组热阻异常需复核</b>'+
+  [...reasons].map(esc).join(' ')+'</div>':'';
+}
 function alEvidenceNote(events){
  const notes=new Set();
  const reasons={measurement_basis_changed:'取值口径变化',input_basis_weakened:'依据减少或条件放宽',input_basis_unknown:'依据不完整',node_coverage_lost:'部分测点失去覆盖'};
  for(const event of events){
-  if(event.code!=='anomaly_resolution_needs_review')continue;
+  if(event.code!=='anomaly_resolution_needs_review'||rwsReviewText(event))continue;
   const old=alEvidencePaths(event,'before'),now=alEvidencePaths(event,'after');
   const paths=new Set([...old,...now].map(x=>x.path));
   const label=Object.hasOwn(reasons,event.reason)?reasons[event.reason]:'依据需复核';
@@ -10789,7 +10812,7 @@ function alChange(entry,index){
  '<small>'+esc(state('before'))+' → '+esc(state('after'))+'</small></div>'+
   (alert?.html||'')+Object.values(targets).map(t=>structureNote(alSummary(t.run,t.sequence),t.title)).join('')+
  (Object.values(targets).some(t=>structureHeld(alSummary(t.run,t.sequence)))?'<p>本案比较受限。请单独回查原始申报。</p>':entry.engineering_comparability&&entry.engineering_comparability!=='comparable'&&entry.engineering_comparability!=='archive_evidence_conflict'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
- basis.html+twDeclarationNote(events)+alEvidenceNote(events)+[...groups.values()].map(e=>{
+ basis.html+twDeclarationNote(events)+rwsReviewNote(events)+alEvidenceNote(events)+[...groups.values()].map(e=>{
   const review=e.code==='anomaly_resolution_needs_review'||(e.code==='anomaly_resolved'&&basis.restricted.has(e.check));
   const title=review?'异常消除待核实':alLabel(e.code);
   const tone=review||e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?(alert?'':'alok'):'';
@@ -11889,12 +11912,12 @@ function pcIssues(c){
 function pcEvents(c){
  const seen=new Set();
  for(const e of c.events||[]){
-  if(e.code==='basis_weakened'&&e.after==='not_used')continue;
+  if(rwsReviewText(e,'design')||e.code==='basis_weakened'&&e.after==='not_used')continue;
   const key=(e.check_id||'').split('_')[0];
   if(e.node&&c.events.some(x=>!x.node&&x.code===e.code&&x.check_id===e.check_id))continue;
   seen.add([key,e.node||e.field,pcLabel(e.code),e.finding_code&&pcLabel(e.finding_code)].filter(Boolean).join(' · '));
  }
- return [...seen].map(x=>'<div>'+esc(x)+'</div>').join('');
+ return rwsReviewNote(c.events||[],'design')+[...seen].map(x=>'<div>'+esc(x)+'</div>').join('');
 }
 function pcMetric(c,k,i,span){
  const m=c.metrics[k],v=m?.value,d=c.deltas[k];
@@ -12938,7 +12961,7 @@ function rvOpen(run,sequence){
   const diff={before:run,after:d.run,data:d.comparison};
   const alert=alArchivePair(diff,change,alPairTargets(diff,change));
   const raw=alert?.bad?[]:change?.coverage_events||[];
-  const events=raw.filter(e=>!(['anomaly_resolved','coverage_gained'].includes(e.code)&&raw.some(x=>x.code==='coverage_lost'&&x.path.split('/')[2]===e.path.split('/')[2]))).map(e=>{
+  const events=raw.filter(e=>!rwsReviewText(e)&&!(['anomaly_resolved','coverage_gained'].includes(e.code)&&raw.some(x=>x.code==='coverage_lost'&&x.path.split('/')[2]===e.path.split('/')[2]))).map(e=>{
    const p=e.path.split('/');
    return [p[2]?.split('_')[0],p[3]==='nodes'?p[4]:'',rvLabel(e.code)].filter(Boolean).join(' · ');
   });
@@ -12947,7 +12970,7 @@ function rvOpen(run,sequence){
   return '<div class="rvReview"><h3>本轮结果已归档</h3><div class="rvPair">'+stamp(entry,run,'原轮')+stamp(newCase,d.run,'新轮')+'</div>'+rvOutcome(newCase)+
    (alert?.html||'')+
    (d.comparison.comparable&&!alert?'':'<p class="rvProblem">本次对比受限。保留执行变化，不能据此判定设计改善。</p>')+
-   twDeclarationNote(raw)+'<h4>判据与覆盖变化</h4><div class="rvFlex">'+([...new Set(events)].map(s=>alTag(s)).join('')||'查看下方两轮记录。')+'</div>'+
+   twDeclarationNote(raw)+rwsReviewNote(raw)+'<h4>判据与覆盖变化</h4><div class="rvFlex">'+([...new Set(events)].map(s=>alTag(s)).join('')||'查看下方两轮记录。')+'</div>'+
    d.changes.map(c=>'<article><b>'+esc(rvTitle(c.field))+'</b>　'+esc(rvValue(c.before))+' → '+esc(rvValue(c.after))+rvTxt(c.after.evidence?.evidence)+rvIntervalChange(c)+rvVerificationNote(c)+'</article>').join('')+
    (alert?.bad?'':alDetail('两轮完整变化',alJSON(d.comparison)))+'</div>';
  }
@@ -13257,6 +13280,13 @@ function rpCheckArchive(...rows){
  if(rows.some(r=>isRecord(r)&&(structureHeld(r)||Object.hasOwn(r,receiptField)||Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
     r.engineering_comparability==='archive_evidence_conflict')))alFail(alMessages.audit_packet_archive_conflict);
 }
+// 离线包只保留有限数值。旧档中未提供的阈值和非数值投影在包内均为 null。
+function rwsPacketMatches(raw,resistance){
+ const v=raw&&Object.hasOwn(raw,'Rws_given_Rsa')?raw.Rws_given_Rsa:raw?.Rws;
+ if(v==null)return resistance===null;
+ const projected=n=>Number.isFinite(n)?n:null;
+ return resistance?.value_K_per_W===projected(v)&&resistance.threshold_K_per_W===projected(raw.threshold);
+}
 function rpValidate(data,body,run,source,comparison,reports){
  const draft=reports.after.engineering_audit.original_input.audit_draft;
  const ok=v=>{if(!v)throw Error()};
@@ -13359,9 +13389,32 @@ function rpValidate(data,body,run,source,comparison,reports){
    const row=reports.after.engineering_audit.checks.find(c=>c.check==='I2_implied_resistance');
    ok(row?.nodes?.Tw?.declared===null&&event.after?.declared===null);
   }
-  if(!flagReason)reason(e.reason);
+  // 新原因仅可用于 I2 的原反推项。复核包、比较事件和两侧原报告必须对应。
+  const rws=rwsReviewText(event);
+  if(rwsReviewTarget(event)||Object.hasOwn(e,'finding_code')){
+   ok(rwsReviewTarget(event)&&rwsReviewTarget(e,'packet')&&q.comparability==='comparable');
+   for(const side of ['before','after']){
+    const audit=reports[side].engineering_audit;
+    const row=audit.checks.find(c=>c.check===e.check_id),c=q[side].checks.find(c=>c.check_id===e.check_id);
+    const raw=row?.evidence?.comparison;
+    ok(row&&c&&sameQueryRecord(row.finding_codes,event[side]?.finding_codes)&&
+     sameQueryRecord(raw,event[side]?.evidence?.comparison));
+    const codes=row.finding_codes,hasCode=Array.isArray(codes)&&codes.includes(e.finding_code);
+    const reported=Array.isArray(audit.anomalies)&&audit.anomalies.includes(e.finding_code);
+    if(side==='before'){
+     const absent=codes===undefined||Array.isArray(codes)&&!codes.length;
+     ok(hasCode||absent&&row.anomaly===true&&reported&&q.before.anomalies.includes(e.finding_code));
+    }else ok(!hasCode&&!reported);
+    ok(rwsPacketMatches(raw,c.resistance));
+    if(event.reason==='i2_rws_basis_changed'){
+     const id=side==='before'?'Rws_given_Rsa':'Rws';
+     ok(isRecord(raw?.exact)&&Object.hasOwn(raw.exact,id));
+    }
+   }
+  }
+  if(!flagReason&&!rws)reason(e.reason);
   ok(event.code===e.code&&event.path==='/checks/'+e.check_id+(e.node?'/nodes/'+e.node:'')&&
-   e.reason===(flagReason||choices.reasons.includes(event.reason)?event.reason:null));
+   e.reason===(flagReason||rws||choices.reasons.includes(event.reason)?event.reason:null));
   if(e.code==='anomaly_resolved'){
    const c=q.after.checks.find(x=>x.check_id===e.check_id);
    ok(q.comparability==='comparable'&&!e.reason&&c.status==='EXECUTED'&&!c.anomalies.length&&
@@ -13395,11 +13448,13 @@ function rpFiles(q){
  const compact=n=>n==null?'—':String(+n.toPrecision(9));
  const temperature=z=>z?small(join([['declared_C','申报','°C'],['reference_C','复算','°C'],['residual_K','残差','K'],['threshold_K','阈值','K']]
   .map(([k,l,u])=>z[k]!=null?l+' '+(k==='declared_C'?z[k]:compact(z[k]))+' '+u:''))):'';
- const check=c=>{
+ const switched=q.events.some(e=>rwsReviewText(e,'packet')&&e.reason==='i2_rws_basis_changed');
+ const check=(c,side)=>{
   const z=c.comparison;
+  const origin=switched&&c.check_id==='I2_implied_resistance'?(side==='before'?'按 Rsa 反推':'按 Ts 反推'):'反推';
   return '<strong>'+esc(code(c.status))+'</strong>'+small(join([code(c.reason),reason(c.anomalies)]))+
    (c.feedback?small('反馈增益 '+compact(c.feedback.gain)+' · 边界 '+compact(c.feedback.threshold)):'')+
-   (c.resistance?small('反推 Rws '+compact(c.resistance.value_K_per_W)+' K/W · 边界 '+compact(c.resistance.threshold_K_per_W)+' K/W'):'')+
+   (c.resistance?small(origin+' Rws '+compact(c.resistance.value_K_per_W)+' K/W · 边界 '+compact(c.resistance.threshold_K_per_W)+' K/W'):'')+
    (c.nodes.some(n=>n.node==='Tw'&&n.comparison)?'':temperature(z))+
    c.nodes.filter(n=>n.status!=='NOT_APPLICABLE').map(n=>small(join([code(n.node),code(n.status),code(n.reason)]))+temperature(n.comparison)).join('');
 
@@ -13407,7 +13462,7 @@ function rpFiles(q){
  const ids=Array.from(new Set([...q.before.checks,...q.after.checks].map(c=>c.check_id)));
  const cells=ids.map(id=>[esc(code(id)),...['before','after'].map(side=>{
   const c=q[side].checks.find(c=>c.check_id===id);
-  return c?check(c):'无记录';
+  return c?check(c,side):'无记录';
  })]);
  const grouped=side=>{
   const groups=new Map();
@@ -13426,12 +13481,13 @@ function rpFiles(q){
  const addedLine=added.length?'<p class="rpEvent" data-tone="risk">本轮新增记录 · '+esc(reason(added))+'</p>':'';
  const byCheck=new Map();
  for(const e of q.events){
-  const k=[e.check_id,e.code,e.reason].join('|');
+  const k=[e.check_id,e.code,e.reason,e.finding_code].join('|');
   if(!byCheck.has(k))byCheck.set(k,{...e,nodes:new Set()});
   if(e.node)byCheck.get(k).nodes.add(code(e.node));
  }
  const events=[...byCheck.values()].map(e=>{
-
+  const rws=rwsReviewText(e,'packet');
+  if(rws)return '<p class="rpEvent" data-tone="risk">I2 · 原绕组热阻异常需复核 · '+esc(rws)+'</p>';
   const tone=e.code==='anomaly_resolved'?'closed':['coverage_gained','anomaly_persists'].includes(e.code)?'':'risk';
   return '<p class="rpEvent" data-tone="'+tone+'">'+esc(join([code(e.code),code(e.check_id),[...e.nodes].join('、'),code(e.reason)]))+'</p>';
  }).join('');

@@ -44,6 +44,22 @@ check(cells('按权重计分').map(td=>td.querySelector('.pcScore')?.textContent
 check(cells('按权重计分')[0].textContent.includes('80 × 0.6 = 48')&&
  cells('按权重计分')[0].textContent.includes('60 × 0.4 = 24'),'contributions');
 check(cells('相对参考案')[3].textContent.includes('失去覆盖'),'lost');
+// 原反推项需复核时，仍保留另一项新异常，区分两种反推依据。
+{
+ const event={check_id:'I2_implied_resistance',path:'/checks/I2_implied_resistance',review_required:true,
+  code:'anomaly_resolution_needs_review',finding_code:'I2_negative_implied_Rws',reason:'i2_rws_basis_changed'};
+ const added={check_id:event.check_id,code:'anomaly_added',finding_code:'I2_negative_implied_R'};
+ const show=events=>{const p=document.createElement('div');p.innerHTML=pcEvents({events});return p};
+ const out=show([event,added,event]);
+ check(out.textContent.includes('对照案改按申报 Ts')&&out.textContent.includes('参考案 Rsa')&&out.textContent.includes('Rws')&&out.textContent.includes('需复核')&&
+  out.textContent.includes('新增异常')&&!out.textContent.includes('异常消除')&&
+  !out.textContent.includes(event.code)&&out.querySelectorAll('[data-rws-review]').length===1,'rws-design');
+ for(const [reason,label] of [['i2_rws_before_unavailable','参考案按 Rsa'],['i2_rws_after_unavailable','对照案按 Rsa']])
+  check(show([{...event,reason}]).textContent.includes(label),'rws-design-reason');
+ for(const mod of [{check_id:'I1_thermal_kcl'},{path:event.path+'/nodes/Tw'},{finding_code:'I2_negative_implied_Rrs'},
+  {reason:'not_a_reason'},{review_required:false}])
+  check(!show([{...event,...mod}]).querySelector('[data-rws-review]'),'rws-design-scope');
+}
 // 保留轮次和输入序号，单独改变归档标识、覆盖、工况、规则或贡献。
 const reference=structuredClone(pcState.result),choice=pcState.items,submitted=pcPayload();
 for(const patch of [

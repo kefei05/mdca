@@ -668,6 +668,25 @@ const entry=pair.data.entries[idx];
    {...mark,path:'/checks/I1_thermal_kcl/nodes/Tw/extra'},{...mark,path:'/checks/other/nodes/Tw'}])
   check(!show([e]).querySelector('[data-tw-declaration]'),'tw-flag-scope');
 }
+// 原来依赖 Rsa 的反推异常需要单独说明，不能把其他异常或节点当成这个结论。
+{
+ const probe=document.createElement('div');
+ const issue={path:'/checks/I2_implied_resistance',code:'anomaly_resolution_needs_review',
+  finding_code:'I2_negative_implied_Rws',reason:'i2_rws_basis_changed',original_code:'anomaly_resolved'};
+ for(const [reason,word] of [['i2_rws_basis_changed','改按申报 Ts'],['i2_rws_before_unavailable','原轮按 Rsa'],
+  ['i2_rws_after_unavailable','本轮按 Rsa']]){
+  const event={...issue,reason};
+  probe.innerHTML=alChange({...entry,coverage_events:[event,event,{code:'anomaly_resolved',path:'/checks/I1_thermal_kcl'}]},idx);
+  const warnings=probe.querySelectorAll('[data-rws-review]');
+  check(warnings.length===1&&warnings[0].textContent.includes(word)&&warnings[0].textContent.includes('Rws')&&
+   !warnings[0].closest('details')&&probe.textContent.includes('I1_thermal_kcl')&&probe.textContent.includes('异常消除'),'rws-pair');
+ }
+ for(const mod of [{path:issue.path+'/nodes/Tw'},{code:'coverage_lost'},{finding_code:'I2_negative_implied_R'},
+   {path:'/checks/I1_thermal_kcl'},{reason:'input_basis_weakened'}]){
+  probe.innerHTML=alChange({...entry,coverage_events:[{...issue,...mod}]},idx);
+  check(!probe.querySelector('[data-rws-review]'),'rws-pair-scope');
+ }
+}
 // 用已回查的 T04 副本检查归档冲突的展示。清单声明与热插件凭据分别处理。
 {
  const shadow=structuredClone(pair),record=shadow.data.entries[idx];

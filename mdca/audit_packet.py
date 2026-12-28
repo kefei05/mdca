@@ -10,6 +10,7 @@ from .audit_loop import (
 from .audit_core import _norm_unit
 from .audit_result import THERMAL_REQUIRED
 from .audit_revision import _FIELDS, _catalog, _interval_unit_change, _prepare
+from .comparison_resistance import I2_RWS_FINDING, I2_RWS_REVIEW_REASONS
 from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
 from .replay import ReplayError
 from .replay_compare import (
@@ -195,9 +196,16 @@ class _Projection:
                 if code == "coverage_lost" and parts[-2:] == ["nodes", "Tw"]:
                     reasons = (_I2_WINDING_COVERAGE_REASONS if parts[2] == "I2_implied_resistance"
                                else _WINDING_COVERAGE_REASONS)
-                result.append({"code": code, "check_id": parts[2],
-                               "node": parts[4] if len(parts) == 5 else None,
-                               "reason": self.choose(event.get("reason"), reasons)})
+                scoped = (code == "anomaly_resolution_needs_review" and parts == ["", "checks", "I2_implied_resistance"]
+                          and event.get("finding_code") == I2_RWS_FINDING)
+                if scoped:
+                    reasons = reasons | I2_RWS_REVIEW_REASONS
+                projected = {"code": code, "check_id": parts[2],
+                             "node": parts[4] if len(parts) == 5 else None,
+                             "reason": self.choose(event.get("reason"), reasons)}
+                if scoped:
+                    projected["finding_code"] = I2_RWS_FINDING
+                result.append(projected)
         return result
 
 

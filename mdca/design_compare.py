@@ -10,6 +10,7 @@ from .audit_core import _norm_unit, finite_number
 from .audit_result import (THERMAL_INPUT_UNITS, THERMAL_REQUIRED, WINDING_LIMIT_BASIS_REASON,
                            declared_winding_limit_conflict, winding_limit_comparison_evidence,
                            report_winding_limit_unavailable)
+from .comparison_resistance import I2_RWS_FINDING, i2_rws_missing_check_finding, i2_rws_resolution_reason
 from .execution_archive import unavailable_archive_structure
 from .motorcad_mapping import _has_declared_value
 from .palette import MIX_BLOCKING
@@ -546,16 +547,40 @@ def _events(reference, target, comparable):
                     f"/input/params/{field}", field=field)
         if not comparable or not level(before) or not level(after):
             continue
-        old = set(before.get("finding_codes", ())) & set(reference["anomalies"])
-        new = set(after.get("finding_codes", ())) & set(target["anomalies"])
-        for code in sorted(new - old):
+        old_codes, new_codes = (row.get("finding_codes", ()) for row in (before, after))
+        if check_id == _I2:
+            if not isinstance(old_codes, (list, tuple)) or not isinstance(new_codes, (list, tuple)):
+                continue
+            old_codes, new_codes = (tuple(code for code in codes if isinstance(code, str))
+                                    for codes in (old_codes, new_codes))
+        old = set(old_codes) & set(reference["anomalies"])
+        new = set(new_codes) & set(target["anomalies"])
+        added, removed = new - old, old - new
+        from_archive = check_id == _I2 and i2_rws_missing_check_finding(before, reference["anomalies"])
+        if from_archive:
+            added.discard(I2_RWS_FINDING)
+            if I2_RWS_FINDING not in target["anomalies"] and I2_RWS_FINDING not in new_codes:
+                removed.add(I2_RWS_FINDING)
+        for code in sorted(added):
             add("anomaly_added", check_id, False, True, path, finding_code=code)
-        for code in sorted(old - new):
-            for risk in unconfirmed:
-                add("basis_weakened", check_id, None, risk["code"], risk["path"], finding_code=code)
+        for code in sorted(removed):
+            if code in old:
+                for risk in unconfirmed:
+                    add("basis_weakened", check_id, None, risk["code"], risk["path"], finding_code=code)
             if (level(after) < 2 or lost or weakened
                     or unconfirmed or any((check_id, field) not in bases[1] for field in THERMAL_INPUT_UNITS)):
                 continue
+            if check_id == _I2 and code == I2_RWS_FINDING:
+                if code in new_codes or code in target["anomalies"]:
+                    continue
+                reason = i2_rws_resolution_reason(before, after)
+                if reason is not None:
+                    origin = {"original_code": "anomaly_resolved"} if code in old else {}
+                    add("anomaly_resolution_needs_review", check_id, True, False, path, finding_code=code,
+                        reason=reason, **origin)
+                    continue
+                if code not in old:
+                    continue
             add("anomaly_resolved", check_id, True, False, path, finding_code=code)
     return events
 

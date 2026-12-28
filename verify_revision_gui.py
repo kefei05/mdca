@@ -373,6 +373,7 @@ for(const change of [
  // 仅比较结果给出的 Tw 缺标事件可携带该原因，补件要求和撤回记录不能冒用。
  d=>{d.packet.requests[0].reason='declaration_evidence_missing'},
  d=>{d.packet.requests[0].reason='declaration_evidence_invalid'},
+ d=>{d.packet.requests[0].reason='i2_rws_after_unavailable'},
  d=>{d.packet.events.find(e=>e.code==='coverage_lost'&&e.node==='Tw'&&e.check_id==='I2_implied_resistance').reason='declaration_evidence_invalid'},
  d=>{d.packet.events.find(e=>e.code==='coverage_lost'&&e.node==='Tw').reason='declaration_evidence_missing'},
  d=>{d.packet.after.checks[0].nodes.find(n=>n.node==='Tw').comparison=d.packet.before.checks[0].comparison}
@@ -649,6 +650,49 @@ check(find('#rpHtml')&&warning.includes('I2')&&warning.includes('申报标志无
  warning.includes('null')&&!warning.includes('撤回申报'),'invalid-preview');
 click('#rpHtml');await wait(()=>offline,'invalid-save');
 check(offline.includes('申报标志无效')&&!offline.includes('撤回申报')&&offline.includes('53.335'),'invalid-offline');
+click('#rpClose');
+// 普通补件只增加 Ts。新 Rws 为正，不能替代原来的 Rws_given_Rsa。
+await alTask(()=>alOpen(origin));
+await open(6);change(find('#rvFilter'),'all');field('reported.Ts');edit('35','SYN-TS');
+await preview();await run();
+check(find('.rvReview [data-rws-review]')?.textContent.includes('改按申报 Ts')&&
+ !find('.rvReview').innerText.includes('I2 · 异常消除'),'rws-revision');
+click('#rvSee');
+check(find('#al-pair-0 [data-rws-review]')?.textContent.includes('Rws'),'rws-after-revision');
+offline='';
+click('#rpShow');await wait(()=>find('#rpHtml')||find('#rpDialog [role=alert]'),'rws-preview');
+const matching='.rpSheet .rpEvent[data-tone="risk"]';
+const evidence=[...document.querySelectorAll(matching)].some(x=>x.innerText.includes('改按申报 Ts')&&x.innerText.includes('Rws'));
+check(!!find('#rpHtml')&&evidence&&!find('.rpSheet').innerText.includes('异常消除 · I2'),'rws-review-sheet');
+click('#rpHtml');await wait(()=>offline,'rws-save');
+check(offline.includes('改按申报 Ts')&&offline.includes('按 Rsa 反推')&&offline.includes('按 Ts 反推')&&
+ !offline.includes('异常消除 · I2')&&!offline.includes('SYN-TS'),'rws-paper');
+// 旧档缺阈值，或原值无可用数值投影时，保留原接口的空值语义。有效值被替换仍拒绝。
+for(const key of ['Rws_given_Rsa','Rws']){
+ const mirror=(value_K_per_W,threshold_K_per_W)=>({value_K_per_W,threshold_K_per_W});
+ check(rwsPacketMatches({[key]:0},mirror(0,null))&&
+  rwsPacketMatches({[key]:'missing',threshold:0},mirror(null,0))&&
+  rwsPacketMatches({[key]:false,threshold:false},mirror(null,null))&&
+  rwsPacketMatches({[key]:null},null)&&!rwsPacketMatches({[key]:null},mirror(null,null))&&
+  !rwsPacketMatches({[key]:1},mirror(1,0))&&!rwsPacketMatches({[key]:0},mirror(null,null)), 'rws-projection');
+}
+// 比较事件与包中原因或异常码不一致时，不使用此前预览。
+for(const modify of [x=>x.reason='i2_rws_after_unavailable',x=>x.finding_code='I2_negative_implied_R',
+ x=>delete x.finding_code,x=>x.node='Tw',
+ (_,p)=>p.after.checks.find(c=>c.check_id==='I2_implied_resistance').resistance.value_K_per_W=3,
+ (_,p)=>p.before.checks.find(c=>c.check_id==='I2_implied_resistance').resistance=null]){
+ offline='';
+ window.fetch=async(...args)=>{
+  const resp=await originalFetch(...args);
+  if(JSON.parse(args[1].body).action!=='review_packet')return resp;
+  const data=await resp.json();modify(data.packet.events.find(e=>e.reason==='i2_rws_basis_changed'),data.packet);
+  return Response.json(data);
+ };
+ click('#rpHtml');await wait(()=>find('#rpDialog [role=alert]')||offline,'rws-recheck');
+ window.fetch=originalFetch;
+ check(!offline&&!find('#rpHtml')&&!find('.rpSheet'),'rws-no-mismatch');
+ click('#rpClose');click('#rpShow');await wait(()=>find('#rpHtml'),'rws-reopen');
+}
 """
 
 
@@ -657,9 +701,11 @@ def _isolation_seed(folder):
     from mdca import replay
 
     valid = next(r["input"] for r in cases() if r["id"] == "T01")
+    rws = deepcopy(next(r["input"] for r in cases() if r["id"] == "T02"))
+    rws["params"]["Peddy"]["value"] = 0
     items = []
     for doc in ({}, dict(valid, case_id="SYN-INCOMPLETE-RECORD"), dict(valid, case_id="SYN-INTACT"),
-                dict(valid, case_id="SYN-DAMAGED-CONFLICT"), dict(valid, case_id="SYN-OLD-COPY")):
+                dict(valid, case_id="SYN-DAMAGED-CONFLICT"), dict(valid, case_id="SYN-OLD-COPY"), rws):
         text = json.dumps(doc, ensure_ascii=False)
         items.append({"text": text, "sha256": sha256(text.encode()).hexdigest()})
     audit = replay.audit
@@ -705,7 +751,7 @@ def _isolation_flow(folder, browser, server, original):
     server.page = _instrument(original, flow.replace("__PLACEHOLDERS__", json.dumps(sorted(_EVIDENCE_PLACEHOLDERS))))
     _run(browser, server.url, folder / "isolation", "受损案回查、正常案补件与复核包绑定")
     after = _snapshot(runs)
-    if len(list(runs.glob("[0-9a-f]" * 32))) != count + 1 or any(after.get(k) != v for k, v in before.items()):
+    if len(list(runs.glob("[0-9a-f]" * 32))) != count + 2 or any(after.get(k) != v for k, v in before.items()):
         raise RuntimeError("补件归档轮数不符或旧档发生变化")
 
 
@@ -776,7 +822,7 @@ def main(argv=None):
                 finally:
                     server.shutdown()
                     thread.join()
-            print("原归档未变，四次常规重跑和一次混合批次补件各生成一轮")
+            print("原归档未变，四次常规重跑和两次混合批次补件各生成一轮")
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1

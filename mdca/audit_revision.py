@@ -17,6 +17,7 @@ from .audit_loop import (
 from .audit_result import THERMAL_REQUIRED
 from .case_io import CaseInputUnderflow, check_case_input_numbers, loads_case_input
 from .design_compare import _case_basis
+from .comparison_resistance import i2_rws_missing_check_finding
 from .replay_compare import _OPERATING_FIELDS, _canonical
 from .schema import PALETTE_ENUMS, TEMP_TYPES, validate_document
 
@@ -332,6 +333,10 @@ def enrich_comparison(old, new, comparison):
                         and prior_node.get("status") == "SKIPPED" and node.get("status") == "EXECUTED"):
                     events.append({"code": "coverage_gained", "path": path + "/nodes/" + name,
                                    "before": "SKIPPED", "after": "EXECUTED"})
+        # I2 旧行缺少异常码列表时，覆盖增益仍可核对，连续命中没有行级交集。
+        if (check["check"] == "I2_implied_resistance" and "finding_codes" not in previous
+                and i2_rws_missing_check_finding(previous, old_report.get("anomalies"))):
+            continue
         persistent = (set(previous["finding_codes"]) & set(check["finding_codes"])
                       & set(old_report.get("anomalies", [])) & set(new_report.get("anomalies", [])))
         if comparable and persistent:
