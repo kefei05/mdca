@@ -338,6 +338,7 @@ _VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input",
                   "_archive_warning", "_archive_checks_unknown", "_view_conflicts", "_thermal_copy_conflict"}
 ARCHIVE_EVIDENCE_CONFLICT = "archive_evidence_conflict"
 AUDIT_VIEW_EVIDENCE_CONFLICT = "audit_view_evidence_conflict"
+DECLARATION_EVIDENCE_MISSING = "declaration_evidence_missing"
 _PUBLIC_ARCHIVE_CHECKS = CHECK_REQUIREMENTS.keys() | OPTIONAL_CHECK_REQUIREMENTS.keys()
 _THERMAL_REPORT_FIELDS = {"model", "coupling", "temperature", "verdict_point", "verdict_box",
                           "box_coupling", "stress_tests"}
@@ -614,11 +615,19 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
         for node, prior in sorted(old_nodes.items()):
             current = new_nodes.get(node, {})
             node_path = path + "/nodes/" + node
-            if (_record(prior).get("declared") and isinstance(current, dict) and not current.get("declared")) and not any(
-                event["code"] == "coverage_lost" and event["path"] == node_path for event in events
-            ):
-                events.append({"code": "coverage_lost", "path": node_path, "before": prior,
-                               "after": current or None, "reason": "declaration_withdrawn"})
+            if not (_record(prior).get("declared") and isinstance(current, dict) and not current.get("declared")):
+                continue
+            loss = next((event for event in events if event["code"] == "coverage_lost" and event["path"] == node_path),
+                        None)
+            if loss is None:
+                loss = {"code": "coverage_lost", "path": node_path, "before": prior, "after": current or None}
+                if node != "Tw" or "declared" in current:
+                    loss["reason"] = "declaration_withdrawn"
+                events.append(loss)
+            # Tw 的声明缺省只表示归档缺证。已有明确未执行时保留原覆盖事实。
+            if (node == "Tw" and "declared" not in current and current.get("executed") is not False
+                    and current.get("status") not in ("SKIPPED", "NOT_APPLICABLE", "NOT_EXECUTED")):
+                loss["reason"] = DECLARATION_EVIDENCE_MISSING
         resolved = [event for event in events if event["code"] == "anomaly_resolved"
                     and (event["path"] == path or event["path"].startswith(path + "/nodes/"))]
         if not resolved:

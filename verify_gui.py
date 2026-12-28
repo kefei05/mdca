@@ -637,6 +637,26 @@ const idx=pair.data.entries.findIndex(e=>e.before?.case_id==='T04');
 const button=side=>'[data-al-pair="'+idx+'"][data-al-side="'+side+'"]';
 const left=button('before'),right=button('after');
 const entry=pair.data.entries[idx];
+// 仅使用后端给出的本轮 Tw 缺证原因。失去覆盖与执行冲突分别呈现。
+{
+ const show=events=>{
+  const node=document.createElement('div');
+  node.innerHTML=alChange({...entry,coverage_events:events},idx);
+  return node;
+ };
+ const mark={code:'coverage_lost',reason:'declaration_evidence_missing',path:'/checks/I1_thermal_kcl/nodes/Tw'};
+ const other={...mark,path:'/checks/I2_implied_resistance/nodes/Tw'};
+ for(const events of [[mark],[other],[mark,other]]){
+  const card=show(events),tips=card.querySelectorAll('[data-tw-declaration]');
+  check(tips.length===1&&!tips[0].closest('details')&&tips[0].textContent.includes('申报标志缺失')&&
+   !tips[0].textContent.includes('撤回申报')&&card.textContent.includes('失去覆盖')&&
+   !card.querySelector('[data-execution-warning]'),'missing-tw-flag');
+ }
+ for(const e of [{...mark,reason:null},{...mark,reason:'declaration_withdrawn'},
+   {...mark,code:'coverage_gained'},{...mark,path:'/checks/I1_thermal_kcl/nodes/Tr'},
+   {...mark,path:'/checks/I1_thermal_kcl/nodes/Tw/extra'},{...mark,path:'/checks/other/nodes/Tw'}])
+  check(!show([e]).querySelector('[data-tw-declaration]'),'tw-flag-scope');
+}
 // 用已回查的 T04 副本检查归档冲突的展示。清单声明与热插件凭据分别处理。
 {
  const shadow=structuredClone(pair),record=shadow.data.entries[idx];

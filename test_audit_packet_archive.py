@@ -67,8 +67,8 @@ class AuditPacketArchiveTests(unittest.TestCase):
             return self.request("run", confirmed=True, design_id="synthetic", version="v1", point_id="op",
                                 cases=[_case(doc) for doc in documents])["run"]["ref"]
 
-    def revise(self, ref, *, sequence=1, value="44.039", **effects):
-        edit = {"mode": "manual", "value": value, "unit": "C", "method": "measured", "evidence": "SYN-PACKET"}
+    def revise(self, ref, *, sequence=1, value="44.039", evidence="SYN-PACKET", **effects):
+        edit = {"mode": "manual", "value": value, "unit": "C", "method": "measured", "evidence": evidence}
         revision = {"ref": ref, "sequence": sequence, "reason": "SYN-PACKET", "edits": {"reported.Tw": edit}}
         with archive_effects(**effects):
             preview = self.request("preview_revision", **revision)
@@ -90,6 +90,105 @@ class AuditPacketArchiveTests(unittest.TestCase):
             self.packet(before, after, sequence=sequence)
         self.assertEqual((failure.exception.status, failure.exception.code), (HTTPStatus.CONFLICT, code))
         self.assertEqual(hashes(), saved)
+
+    def test_missing_winding_declaration_keeps_archive_values_and_packet_eligibility(self):
+        from test_design_compare import DesignCompareTests, thermal_case
+
+        doc = thermal_case("SYN-MISSING-TW", 50.198)
+        doc["params"]["Peddy"]["value"] = 0
+        base = self.archive(doc, plugins=())
+        before = self.revise(base, value="50.199", plugins=())
+        scoring = DesignCompareTests()
+        scoring.root = self.root
+        path = f"/checks/{_I1}/nodes/Tw"
+        missing = "declaration_evidence_missing"
+
+        for copies in (("engineering_audit", "consistency"), ("engineering_audit",), ("consistency",)):
+            with self.subTest(copies=copies):
+                def omit_declaration(report):
+                    report["engineering_audit"]["checks"] = deepcopy(report["engineering_audit"]["checks"])
+                    for section in copies:
+                        key = "checks" if section == "engineering_audit" else "execution"
+                        check = next(row for row in report[section][key] if row["check"] == _I1)
+                        del check["nodes"]["Tw"]["declared"]
+
+                after = self.revise(before, value="50.2", evidence="SYN-UPDATED", plugins=(),
+                                    report_change=omit_declaration)
+                state = {p.relative_to(self.root): sha256(p.read_bytes()).hexdigest()
+                         for p in self.root.rglob("*") if p.is_file()}
+                raw = self.request("report", ref=after, sequence=1)["report"]["engineering_audit"]
+                self.assertEqual(raw["status"], "PASS")
+                self.assertEqual(raw["original_input"]["reported"]["Tw"], 50.2)
+                entry, = self.request("compare", before=before, after=after)["comparison"]["entries"]
+                packet = self.packet(before, after)["packet"]
+                change, = [row for row in packet["changes"] if row["field"] == "reported.Tw"]
+                self.assertEqual((change["before"]["value"], change["after"]["value"]), (50.199, 50.2))
+                events = [event for event in entry["coverage_events"] if event["path"] == path]
+                projected = [event for event in packet["events"]
+                             if event["check_id"] == _I1 and event["node"] == "Tw"]
+                if "engineering_audit" in copies:
+                    event, = events
+                    self.assertEqual((event["code"], event["reason"]), ("coverage_lost", missing))
+                    self.assertEqual(event["after"]["status"], "EXECUTED")
+                    self.assertNotIn("declared", event["after"])
+                    self.assertEqual(projected, [{"code": "coverage_lost", "check_id": _I1,
+                                                  "node": "Tw", "reason": missing}])
+                else:
+                    self.assertEqual((events, projected), ([], []))
+                score = scoring.compare((before, 1), (after, 1))["cases"][1]["score"]
+                self.assertEqual((score["status"], score["total"]), ("scored", 72))
+                self.assertEqual({p.relative_to(self.root): sha256(p.read_bytes()).hexdigest()
+                                  for p in self.root.rglob("*") if p.is_file()}, state)
+
+    def test_empty_winding_nodes_keep_lost_coverage_and_hold_anomaly_resolution(self):
+        checks = {_I1, "I2_implied_resistance"}
+
+        def empty_nodes(report):
+            for rows in (report["engineering_audit"]["checks"], report["consistency"]["execution"]):
+                for row in rows:
+                    if row["check"] in checks:
+                        row["nodes"]["Tw"].clear()
+
+        before = self.archive(document(bad_i1=True), plugins=())
+        after = self.archive(document(), plugins=(), report_change=empty_nodes)
+        entry, = self.request("compare", before=before, after=after)["comparison"]["entries"]
+        self.assertEqual((entry["before"]["engineering_status"], entry["after"]["engineering_status"]),
+                         ("BLOCK", "PASS"))
+        paths = {f"/checks/{name}/nodes/Tw" for name in checks}
+        events = [event for event in entry["coverage_events"] if event["path"] in paths]
+        self.assertEqual({event["path"] for event in events}, paths)
+        for event in events:
+            self.assertEqual((event["code"], event["reason"], event["after"]),
+                             ("coverage_lost", "declaration_evidence_missing", {}))
+            self.assertEqual(event["before"]["status"], "EXECUTED")
+        self.assertFalse(any(event["code"] == "anomaly_resolved" and event["path"].startswith(f"/checks/{_I1}")
+                             for event in entry["coverage_events"]))
+
+    def test_explicit_winding_retraction_keeps_reason_after_skipped_round(self):
+        from test_design_compare import thermal_case
+
+        doc = thermal_case("SYN-SKIPPED-TW", 50.2)
+        del doc["params"]["Rws"]
+        before = self.archive(doc, plugins=())
+        revision = {"ref": before, "sequence": 1, "reason": "SYN-REMOVE",
+                    "edits": {"reported.Tw": {"mode": "remove", "evidence": "SYN-RETRACTION"}}}
+        with archive_effects(plugins=()):
+            preview = self.request("preview_revision", **revision)
+            self.assertTrue(preview["ready"], preview["issues"])
+            result = self.request("run_revision", **revision, confirmed=True, preview_token=preview["preview_token"])
+        after = result["run"]["ref"]
+        entry, = result["comparison"]["entries"]
+        event, = [row for row in entry["coverage_events"] if row["path"] == f"/checks/{_I1}/nodes/Tw"]
+        self.assertIs(event["before"]["declared"], True)
+        self.assertEqual(event["before"]["status"], "SKIPPED")
+        self.assertIs(event["after"]["declared"], False)
+        self.assertEqual(event["after"]["status"], "NOT_APPLICABLE")
+        self.assertEqual((event["code"], event.get("reason")), ("coverage_lost", "declaration_withdrawn"))
+        packet = self.packet(before, after)["packet"]
+        self.assertIn({"code": "coverage_lost", "check_id": _I1, "node": "Tw", "reason": "declaration_withdrawn"},
+                      packet["events"])
+        change, = [row for row in packet["changes"] if row["field"] == "reported.Tw"]
+        self.assertEqual((change["before"]["value"], change["after"]["value"]), (50.2, None))
 
     def test_packet_refuses_missing_required_execution_state_without_rewriting_archive(self):
         before = self.archive(document())

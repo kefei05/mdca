@@ -333,6 +333,9 @@ for(const change of [
  d=>{d.packet.changes[0].before.unit=null},
  d=>{d.packet.requests[0].reason='anomaly_resolved'},
  d=>{d.packet.events[0].code='anomaly_resolved'},
+ // 仅比较结果给出的 Tw 缺标事件可携带该原因，补件要求和撤回记录不能冒用。
+ d=>{d.packet.requests[0].reason='declaration_evidence_missing'},
+ d=>{d.packet.events.find(e=>e.code==='coverage_lost'&&e.node==='Tw').reason='declaration_evidence_missing'},
  d=>{d.packet.after.checks[0].nodes.find(n=>n.node==='Tw').comparison=d.packet.before.checks[0].comparison}
 ]){
  intercept(change);click('#rpShow');await blocked();

@@ -10459,6 +10459,14 @@ function alEvidencePaths(event,side){
  }
  return claims;
 }
+function missingTwDeclaration(event){
+ return event?.code==='coverage_lost'&&event.reason==='declaration_evidence_missing'&&
+  (event.path==='/checks/I1_thermal_kcl/nodes/Tw'||event.path==='/checks/I2_implied_resistance/nodes/Tw');
+}
+function twDeclarationNote(events){
+ return events.some(missingTwDeclaration)?
+  '<div class="alAttribution" data-tw-declaration="missing"><b>绕组 Tw · 申报标志缺失</b>请回查本轮原始申报和补件依据，核实温度记录。</div>':'';
+}
 function alEvidenceNote(events){
  const notes=new Set();
  const reasons={measurement_basis_changed:'取值口径变化',input_basis_weakened:'依据减少或条件放宽',input_basis_unknown:'依据不完整',node_coverage_lost:'部分测点失去覆盖'};
@@ -10638,7 +10646,7 @@ function alChange(entry,index){
  '<small>'+esc(state('before'))+' → '+esc(state('after'))+'</small></div>'+
  (alert?.html||'')+
  (entry.engineering_comparability&&entry.engineering_comparability!=='comparable'&&entry.engineering_comparability!=='archive_evidence_conflict'?'<p>'+esc(entry.engineering_comparability==='operating_context_changed'&&paths.some(alLoadPath)?'请核对负载工况及相关记录。下列字段未必都发生变化':alLabel(entry.engineering_comparability))+'，仅核对输入和执行记录。</p>':'')+
- basis.html+alEvidenceNote(events)+[...groups.values()].map(e=>{
+ basis.html+twDeclarationNote(events)+alEvidenceNote(events)+[...groups.values()].map(e=>{
   const review=e.code==='anomaly_resolution_needs_review'||(e.code==='anomaly_resolved'&&basis.restricted.has(e.check));
   const title=review?'异常消除待核实':alLabel(e.code);
   const tone=review||e.code==='coverage_lost'?'alwarn':e.code==='anomaly_resolved'?(alert?'':'alok'):'';
@@ -12776,7 +12784,7 @@ function rvOpen(run,sequence){
   return '<div class="rvReview"><h3>本轮结果已归档</h3><div class="rvPair">'+stamp(entry,run,'原轮')+stamp(newCase,d.run,'新轮')+'</div>'+rvOutcome(newCase)+
    (alert?.html||'')+
    (d.comparison.comparable&&!alert?'':'<p class="rvProblem">本次对比受限。保留执行变化，不能据此判定设计改善。</p>')+
-   '<h4>判据与覆盖变化</h4><div class="rvFlex">'+([...new Set(events)].map(s=>alTag(s)).join('')||'查看下方两轮记录。')+'</div>'+
+   twDeclarationNote(raw)+'<h4>判据与覆盖变化</h4><div class="rvFlex">'+([...new Set(events)].map(s=>alTag(s)).join('')||'查看下方两轮记录。')+'</div>'+
    d.changes.map(c=>'<article><b>'+esc(rvTitle(c.field))+'</b>　'+esc(rvValue(c.before))+' → '+esc(rvValue(c.after))+rvTxt(c.after.evidence?.evidence)+rvIntervalChange(c)+rvVerificationNote(c)+'</article>').join('')+
    (alert?.bad?'':alDetail('两轮完整变化',alJSON(d.comparison)))+'</div>';
  }
@@ -13017,7 +13025,7 @@ Object.assign(rpNames,{
  not_applicable:'不适用',inversion_precondition_unmet:'反推条件不足',stator_comparison_tolerance_not_approved:'定子温差容差待确认',
  invalid_unit:'单位不合法',invalid_value:'数值无效',upstream_rejected:'上游字段被拒收',conflicting_declarations:'申报冲突',
  unsupported_uncertainty_source:'不支持该不确定度来源',unit_missing:'缺少单位',non_finite_value:'数值非有限',non_positive_value:'数值非正',
- node_coverage_lost:'测点未覆盖',declaration_withdrawn:'撤回申报',input_basis_weakened:'依据减少',input_basis_unknown:'依据待确认',
+ node_coverage_lost:'测点未覆盖',declaration_withdrawn:'撤回申报',declaration_evidence_missing:'申报标志缺失，请核对原档',input_basis_weakened:'依据减少',input_basis_unknown:'依据待确认',
  measurement_basis_changed:'计量口径变化',required_checks_not_executed:'必审未完成',required_nodes_not_executed:'必审核对点未完成',
  required_checks_executed_without_anomaly:'必审未发现异常',missing_evidence:'缺少证据',source_evidence_rejected:'来源证据被拒收',
  I2_non_positive_temp_rise:'I2 温升非正',I2_negative_implied_R:'I2 反推热阻非正',I2_negative_implied_Rrs:'I2 反推转子热阻非正',
@@ -13179,10 +13187,11 @@ function rpValidate(data,body,run,source,comparison,reports){
  const events=pair.coverage_events.filter(e=>choices.events.includes(e.code)&&/^\/checks\/(I1_thermal_kcl|I2_implied_resistance)(\/nodes\/T[wrs])?$/.test(e.path));
  ok(q.events.length===events.length);
  q.events.forEach((e,i)=>{
-  inGroup(e.code,'events');check(e.check_id);node(e.node);reason(e.reason);
-  const event=events[i];
+  inGroup(e.code,'events');check(e.check_id);node(e.node);
+  const event=events[i],missing=missingTwDeclaration(event);
+  if(!missing)reason(e.reason);
   ok(event.code===e.code&&event.path==='/checks/'+e.check_id+(e.node?'/nodes/'+e.node:'')&&
-   e.reason===(choices.reasons.includes(event.reason)?event.reason:null));
+   e.reason===(missing||choices.reasons.includes(event.reason)?event.reason:null));
   if(e.code==='anomaly_resolved'){
    const c=q.after.checks.find(x=>x.check_id===e.check_id);
    ok(q.comparability==='comparable'&&!e.reason&&c.status==='EXECUTED'&&!c.anomalies.length&&
