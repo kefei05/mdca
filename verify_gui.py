@@ -652,7 +652,18 @@ const entry=pair.data.entries[idx];
    !tips[0].textContent.includes('撤回申报')&&card.textContent.includes('失去覆盖')&&
    !card.querySelector('[data-execution-warning]'),'missing-tw-flag');
  }
- for(const e of [{...mark,reason:null},{...mark,reason:'declaration_withdrawn'},
+ const invalid={...other,reason:'declaration_evidence_invalid'};
+ for(const events of [[invalid],[invalid,invalid],[mark,invalid]]){
+  const card=show(events),tips=card.querySelectorAll('[data-tw-declaration="invalid"]');
+  check(tips.length===1&&!tips[0].closest('details')&&tips[0].textContent.includes('I2')&&
+   tips[0].textContent.includes('申报标志无效')&&tips[0].textContent.includes('null')&&
+   !card.textContent.includes('撤回申报')&&card.textContent.includes('失去覆盖')&&
+   !!card.querySelector('[data-tw-declaration="missing"]')===events.includes(mark)&&
+   !card.querySelector('[data-execution-warning]'),'invalid-tw-flag');
+ }
+ for(const e of [{...invalid,path:mark.path},{...invalid,code:'coverage_gained'},
+   {...invalid,path:'/checks/I2_implied_resistance/nodes/Tr'},{...invalid,path:other.path+'/extra'},
+   {...mark,reason:null},{...mark,reason:'declaration_withdrawn'},
    {...mark,code:'coverage_gained'},{...mark,path:'/checks/I1_thermal_kcl/nodes/Tr'},
    {...mark,path:'/checks/I1_thermal_kcl/nodes/Tw/extra'},{...mark,path:'/checks/other/nodes/Tw'}])
   check(!show([e]).querySelector('[data-tw-declaration]'),'tw-flag-scope');

@@ -140,6 +140,48 @@ class AuditPacketArchiveTests(unittest.TestCase):
                 self.assertEqual({p.relative_to(self.root): sha256(p.read_bytes()).hexdigest()
                                   for p in self.root.rglob("*") if p.is_file()}, state)
 
+    def test_null_i2_winding_declaration_is_invalid_only_in_engineering_record(self):
+        from test_design_compare import thermal_case
+
+        check_id = "I2_implied_resistance"
+        path = f"/checks/{check_id}/nodes/Tw"
+        doc = thermal_case("SYN-NULL-TW", 50.199)
+        doc["params"]["Peddy"]["value"] = 0
+        before = self.archive(doc, plugins=())
+        for copies in (("engineering_audit", "consistency"), ("engineering_audit",), ("consistency",)):
+            with self.subTest(copies=copies):
+                def null_declaration(report):
+                    report["engineering_audit"]["checks"] = deepcopy(report["engineering_audit"]["checks"])
+                    for section in copies:
+                        key = "checks" if section == "engineering_audit" else "execution"
+                        check = next(row for row in report[section][key] if row["check"] == check_id)
+                        check["nodes"]["Tw"]["declared"] = None
+
+                after = self.revise(before, value="50.2", plugins=(), report_change=null_declaration)
+                saved = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+                raw = self.request("report", ref=after, sequence=1)["report"]
+                self.assertEqual(raw["engineering_audit"]["status"], "PASS")
+                self.assertEqual(raw["engineering_audit"]["original_input"]["reported"]["Tw"], 50.2)
+                section = copies[0]
+                key = "checks" if section == "engineering_audit" else "execution"
+                check = next(row for row in raw[section][key] if row["check"] == check_id)
+                self.assertIsNone(check["nodes"]["Tw"]["declared"])
+                entry, = self.request("compare", before=before, after=after)["comparison"]["entries"]
+                events = [row for row in entry["coverage_events"] if row["path"] == path]
+                if len(copies) == 2:
+                    expected = "declaration_evidence_invalid"
+                    projected = [row for row in self.packet(before, after)["packet"]["events"]
+                                 if row["check_id"] == check_id and row["node"] == "Tw"]
+                    event, = events
+                    self.assertEqual((event["code"], event["reason"]), ("coverage_lost", expected))
+                    self.assertEqual(event["after"], check["nodes"]["Tw"])
+                    self.assertEqual(projected, [{"code": "coverage_lost", "check_id": check_id,
+                                                  "node": "Tw", "reason": expected}])
+                else:
+                    self.assertEqual(events, [])
+                    self.assert_refused(before, after)
+                self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, saved)
+
     def test_empty_winding_nodes_keep_lost_coverage_and_hold_anomaly_resolution(self):
         checks = {_I1, "I2_implied_resistance"}
 

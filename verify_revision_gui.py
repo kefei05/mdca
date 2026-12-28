@@ -372,6 +372,8 @@ for(const change of [
  d=>{d.packet.events[0].code='anomaly_resolved'},
  // 仅比较结果给出的 Tw 缺标事件可携带该原因，补件要求和撤回记录不能冒用。
  d=>{d.packet.requests[0].reason='declaration_evidence_missing'},
+ d=>{d.packet.requests[0].reason='declaration_evidence_invalid'},
+ d=>{d.packet.events.find(e=>e.code==='coverage_lost'&&e.node==='Tw'&&e.check_id==='I2_implied_resistance').reason='declaration_evidence_invalid'},
  d=>{d.packet.events.find(e=>e.code==='coverage_lost'&&e.node==='Tw').reason='declaration_evidence_missing'},
  d=>{d.packet.after.checks[0].nodes.find(n=>n.node==='Tw').comparison=d.packet.before.checks[0].comparison}
 ]){
@@ -636,6 +638,17 @@ click('#rpShow');await wait(()=>find('#rpDialog .rpSheet')||find('#rpDialog [rol
 check(find('#rpHtml')&&find('.rpSheet')?.textContent.includes('53.334'),'structure-intact-package');
 click('#rpClose');await restore();
 check(!!find('#al-case-1 [data-archive-structure]')&&!!find('[data-rv-start="3"]'),'structure-return');
+// 重新打开归档，从真实比较、复核包与另存 HTML 验证 I2 空标志的含义。
+await alTask(()=>alOpen(__INVALID_REF__));
+let offline='';
+rpSave=(name,mime,body)=>{offline=body};
+click('#rpShow');
+await wait(()=>find('#rpHtml')||find('#rpDialog [role=alert]'),'invalid-packet');
+const warning=find('.rpSheet .rpEvent[data-tone="risk"]')?.textContent||'';
+check(find('#rpHtml')&&warning.includes('I2')&&warning.includes('申报标志无效')&&
+ warning.includes('null')&&!warning.includes('撤回申报'),'invalid-preview');
+click('#rpHtml');await wait(()=>offline,'invalid-save');
+check(offline.includes('申报标志无效')&&!offline.includes('撤回申报')&&offline.includes('53.335'),'invalid-offline');
 """
 
 
@@ -666,15 +679,29 @@ def _isolation_seed(folder):
 
     request = dict(action="run", confirmed=True, design_id="SYN", version="v1", point_id="P1", cases=items)
     with patch.object(replay, "audit", side_effect=altered):
-        return audit_loop(folder, json.dumps(request).encode())["run"]["ref"]
+        ref = audit_loop(folder, json.dumps(request).encode())["run"]["ref"]
+
+    # 只在合成副本归档前注入空标志，保留两处执行记录及原始申报。
+    def empty_flag(*args, **kwargs):
+        report = audit(*args, **kwargs)
+        for rows in (report["engineering_audit"]["checks"], report["consistency"]["execution"]):
+            next(c for c in rows if c["check"] == "I2_implied_resistance")["nodes"]["Tw"]["declared"] = None
+        return report
+
+    data = dict(ref=ref, sequence=3, reason="SYN-CHECK", edits={"reported.Tw": {
+        "mode": "manual", "value": "53.335", "unit": "C", "method": "measured", "evidence": "SYN-FLAG"}})
+    with patch.object(replay, "audit", side_effect=empty_flag):
+        draft = audit_loop(folder, json.dumps(dict(data, action="preview_revision")).encode())
+        saved = dict(data, action="run_revision", confirmed=True, preview_token=draft["preview_token"])
+        return ref, audit_loop(folder, json.dumps(saved).encode())["run"]["ref"]
 
 
 def _isolation_flow(folder, browser, server, original):
     runs = folder / "runs"
-    ref = _isolation_seed(runs)
+    ref, invalid = _isolation_seed(runs)
     before = _snapshot(runs)
     count = len(list(runs.glob("[0-9a-f]" * 32)))
-    flow = _ISOLATION.replace("__REF__", json.dumps(ref))
+    flow = _ISOLATION.replace("__REF__", json.dumps(ref)).replace("__INVALID_REF__", json.dumps(invalid))
     server.page = _instrument(original, flow.replace("__PLACEHOLDERS__", json.dumps(sorted(_EVIDENCE_PLACEHOLDERS))))
     _run(browser, server.url, folder / "isolation", "受损案回查、正常案补件与复核包绑定")
     after = _snapshot(runs)

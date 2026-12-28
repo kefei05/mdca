@@ -347,6 +347,7 @@ _VIEW_METADATA = {"confirmation_set", "equivalence_verified", "_declared_input",
 ARCHIVE_EVIDENCE_CONFLICT = "archive_evidence_conflict"
 AUDIT_VIEW_EVIDENCE_CONFLICT = "audit_view_evidence_conflict"
 DECLARATION_EVIDENCE_MISSING = "declaration_evidence_missing"
+DECLARATION_EVIDENCE_INVALID = "declaration_evidence_invalid"
 _PUBLIC_ARCHIVE_CHECKS = CHECK_REQUIREMENTS.keys() | OPTIONAL_CHECK_REQUIREMENTS.keys()
 _THERMAL_REPORT_FIELDS = {"model", "coupling", "temperature", "verdict_point", "verdict_box",
                           "box_coupling", "stress_tests"}
@@ -629,7 +630,10 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
                         None)
             if loss is None:
                 loss = {"code": "coverage_lost", "path": node_path, "before": prior, "after": current or None}
-                if node != "Tw" or "declared" in current:
+                if (check == "I2_implied_resistance" and node == "Tw"
+                        and "declared" in current and current["declared"] is None):
+                    loss["reason"] = DECLARATION_EVIDENCE_INVALID
+                elif node != "Tw" or "declared" in current:
                     loss["reason"] = "declaration_withdrawn"
                 events.append(loss)
             # Tw 的声明缺省只表示归档缺证。已有明确未执行时保留原覆盖事实。

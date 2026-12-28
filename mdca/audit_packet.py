@@ -13,7 +13,8 @@ from .audit_revision import _FIELDS, _catalog, _interval_unit_change, _prepare
 from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
 from .replay import ReplayError
 from .replay_compare import (
-    ARCHIVE_EVIDENCE_CONFLICT, AUDIT_VIEW_EVIDENCE_CONFLICT, DECLARATION_EVIDENCE_MISSING, _canonical,
+    ARCHIVE_EVIDENCE_CONFLICT, AUDIT_VIEW_EVIDENCE_CONFLICT, DECLARATION_EVIDENCE_INVALID,
+    DECLARATION_EVIDENCE_MISSING, _canonical,
 )
 from .thermal_receipt import INVALID_THERMAL_EQUILIBRIUM
 
@@ -35,6 +36,7 @@ _REASONS = {
     "required_checks_executed_without_anomaly", "missing_evidence", "source_evidence_rejected",
 }
 _WINDING_COVERAGE_REASONS = _REASONS | {DECLARATION_EVIDENCE_MISSING}
+_I2_WINDING_COVERAGE_REASONS = _WINDING_COVERAGE_REASONS | {DECLARATION_EVIDENCE_INVALID}
 _ANOMALIES = {
     "I1_feedback_unstable", "I1_kcl_violation", "I2_non_positive_temp_rise",
     "I2_negative_implied_R", "I2_negative_implied_Rrs", "I2_negative_implied_Rws",
@@ -189,8 +191,10 @@ class _Projection:
                 continue
             code = self.choose(event["code"], _EVENTS)
             if code is not None:
-                reasons = (_WINDING_COVERAGE_REASONS if code == "coverage_lost" and parts[-2:] == ["nodes", "Tw"]
-                           else _REASONS)
+                reasons = _REASONS
+                if code == "coverage_lost" and parts[-2:] == ["nodes", "Tw"]:
+                    reasons = (_I2_WINDING_COVERAGE_REASONS if parts[2] == "I2_implied_resistance"
+                               else _WINDING_COVERAGE_REASONS)
                 result.append({"code": code, "check_id": parts[2],
                                "node": parts[4] if len(parts) == 5 else None,
                                "reason": self.choose(event.get("reason"), reasons)})
