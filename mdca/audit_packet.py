@@ -10,7 +10,7 @@ from .audit_loop import (
 from .audit_core import _norm_unit
 from .audit_result import THERMAL_REQUIRED
 from .audit_revision import _FIELDS, _catalog, _interval_unit_change, _prepare
-from .comparison_resistance import I2_RWS_FINDING, I2_RWS_REVIEW_REASONS
+from .comparison_resistance import I2_RWS_FINDING, I2_RWS_REVIEW_REASONS, i2_finding_codes
 from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
 from .replay import ReplayError
 from .replay_compare import (
@@ -160,10 +160,19 @@ class _Projection:
                               "threshold_K_per_W": self.number(measured.get("threshold"))}
             if "status" not in check:
                 raise _mismatch()
+            finding_codes = check.get("finding_codes", [])
+            if check_id == "I2_implied_resistance":
+                i2_codes = i2_finding_codes(finding_codes)
+                # 冷却量级提示为 REVIEW，原本不进入工程异常清单。
+                allowed = set(anomalies) | {"I2_cooling_regime_mismatch"}
+                projected = tuple(code for code in (i2_codes or ()) if code in allowed)
+                if i2_codes is None or len(projected) != len(finding_codes):
+                    self.notices.add("details_omitted")
+                finding_codes = projected
             checks.append({"check_id": check_id, "status": self.choose(check["status"], _STATUS),
                            "required": check.get("required") is True,
                            "reason": self.choose(check.get("reason"), _REASONS),
-                           "anomalies": self.codes(check.get("finding_codes", []), _ANOMALIES),
+                           "anomalies": self.codes(finding_codes, _ANOMALIES),
                            "nodes": nodes, "comparison": self.temperatures(measured, "Tw"),
                            "feedback": feedback, "resistance": resistance})
         coverage = Counter(check["status"] for check in checks if check["required"])

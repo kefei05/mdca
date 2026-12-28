@@ -8,7 +8,9 @@ import json
 from .audit_core import OPTIONAL, REQUIRED_A
 from .design_compare import _CONDITIONS, _COOLING, _STEADY, _case_basis, _text
 from .check_catalog import CHECK_REQUIREMENTS, OPTIONAL_CHECK_REQUIREMENTS
-from .comparison_resistance import I2_RWS_FINDING, i2_rws_missing_check_finding, i2_rws_resolution_reason
+from .comparison_resistance import (
+    I2_RWS_FINDING, i2_finding_codes, i2_rws_missing_check_finding, i2_rws_resolution_reason,
+)
 from .execution_archive import (
     ARCHIVE_STRUCTURE_FIELD, archive_structure_issues, unavailable_archive_structure,
 )
@@ -302,12 +304,28 @@ def _coverage_events(before, after, *, comparable, archive_views=None) -> list:
         elif (comparable and left.get("anomaly") is True and fully_executed
               and not any(conflict == path or conflict.startswith(path + "/nodes/") for conflict in conflicts)):
             event = {"code": "anomaly_resolved", "path": path, "before": left, "after": right}
-            old_codes = left.get("finding_codes")
-            if check == "I2_implied_resistance" and (
-                    isinstance(old_codes, list) and I2_RWS_FINDING in old_codes
-                    or i2_rws_missing_check_finding(left, old_anomalies)):
-                new_codes = right.get("finding_codes")
-                if any(isinstance(codes, list) and I2_RWS_FINDING in codes for codes in (new_codes, new_anomalies)):
+            if check == "I2_implied_resistance":
+                old_raw, new_raw = (row.get("finding_codes", []) for row in (left, right))
+                old_codes, new_codes = (i2_finding_codes(raw) for raw in (old_raw, new_raw))
+                old_damaged, new_damaged = (codes is None or len(codes) != len(raw)
+                                            for raw, codes in ((old_raw, old_codes), (new_raw, new_codes)))
+                old_report_codes = i2_finding_codes(old_anomalies)
+                new_report_codes = i2_finding_codes(new_anomalies)
+                archived_rws = I2_RWS_FINDING in (old_report_codes or ())
+                known_rws = ((I2_RWS_FINDING in (old_codes or ())
+                              and (old_report_codes is None or archived_rws))
+                             or i2_rws_missing_check_finding(left, old_anomalies))
+                if not known_rws and not archived_rws:
+                    # 工程清单仍有 I2 异常，或者行码与清单矛盾时，不报通用消除。
+                    unknown = old_report_codes is not None and (
+                        (old_damaged and not old_codes) or new_damaged
+                        or not set(old_report_codes).intersection(old_codes or ())
+                    )
+                    if not unknown and not new_report_codes and right.get("anomaly") is False:
+                        events.append(event)
+                    return
+                if (I2_RWS_FINDING in (new_codes or ())
+                        or I2_RWS_FINDING in (new_report_codes or ())):
                     return
                 reason = i2_rws_resolution_reason(left, right)
                 if reason is not None:
@@ -315,6 +333,9 @@ def _coverage_events(before, after, *, comparable, archive_views=None) -> list:
                         event["original_code"] = event["code"]
                     events.append({**event, "code": "anomaly_resolution_needs_review",
                                    "reason": reason, "finding_code": I2_RWS_FINDING})
+                    return
+                # 损坏字段无法证明原行命中或新行已无该异常。
+                if not known_rws or new_damaged or new_report_codes or "finding_codes" not in right:
                     return
             if right.get("anomaly") is False:
                 events.append(event)

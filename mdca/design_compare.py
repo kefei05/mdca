@@ -10,7 +10,9 @@ from .audit_core import _norm_unit, finite_number
 from .audit_result import (THERMAL_INPUT_UNITS, THERMAL_REQUIRED, WINDING_LIMIT_BASIS_REASON,
                            declared_winding_limit_conflict, winding_limit_comparison_evidence,
                            report_winding_limit_unavailable)
-from .comparison_resistance import I2_RWS_FINDING, i2_rws_missing_check_finding, i2_rws_resolution_reason
+from .comparison_resistance import (
+    I2_RWS_FINDING, i2_finding_codes, i2_rws_missing_check_finding, i2_rws_resolution_reason,
+)
 from .execution_archive import unavailable_archive_structure
 from .motorcad_mapping import _has_declared_value
 from .palette import MIX_BLOCKING
@@ -547,15 +549,19 @@ def _events(reference, target, comparable):
                     f"/input/params/{field}", field=field)
         if not comparable or not level(before) or not level(after):
             continue
-        old_codes, new_codes = (row.get("finding_codes", ()) for row in (before, after))
+        old_raw, new_raw = (row.get("finding_codes", []) for row in (before, after))
+        old_codes, new_codes = old_raw, new_raw
         if check_id == _I2:
-            if not isinstance(old_codes, (list, tuple)) or not isinstance(new_codes, (list, tuple)):
+            old_codes, new_codes = (i2_finding_codes(raw) for raw in (old_raw, new_raw))
+            if old_codes is None or new_codes is None:
                 continue
-            old_codes, new_codes = (tuple(code for code in codes if isinstance(code, str))
-                                    for codes in (old_codes, new_codes))
-        old = set(old_codes) & set(reference["anomalies"])
-        new = set(new_codes) & set(target["anomalies"])
+        old_anomalies, new_anomalies = (set(case["anomalies"]) for case in (reference, target))
+        old, new = set(old_codes) & old_anomalies, set(new_codes) & new_anomalies
         added, removed = new - old, old - new
+        if check_id == _I2:
+            # 已由工程清单确认的异常不能因行码丢失而变成新增或消除。
+            added -= old_anomalies
+            removed -= new_anomalies
         from_archive = check_id == _I2 and i2_rws_missing_check_finding(before, reference["anomalies"])
         if from_archive:
             added.discard(I2_RWS_FINDING)

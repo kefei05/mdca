@@ -5730,11 +5730,25 @@ function lossTrail(context,issues){
  const html='<div data-point-loss>'+kv(rows)+'</div><p class="hint">这里只列实际取用的原值和缺省项。分母精确值见核对记录，请另核总损耗范围、分项重叠与工况。</p>';
  return {html:fold('I3 · 逐点损耗来源与分母',html),paths};
 }
+// 只展示原 I2 行中可辨认的直属码。无效项保留在原记录，不将对象、嵌套数组转成标签。
+const i2BlockingCodes=new Set(['I2_negative_implied_Rws','I2_negative_implied_R','I2_negative_implied_Rrs','I2_non_positive_temp_rise']);
+const i2CodeWarning='I2 异常码记录不完整。已略过无效项，请核对原始记录。';
+function rowFindingList(row,anomalies){
+ const raw=row.finding_codes;
+ if(row.check!=='I2_implied_resistance'||raw===undefined)return {codes:raw||[],omitted:false};
+ if(!Array.isArray(raw))return {codes:[],omitted:true};
+ const codes=raw.filter(id=>typeof id==='string'&&(
+  id==='I2_cooling_regime_mismatch'||id==='I2_boglietti_cooling_ref'||
+  i2BlockingCodes.has(id)&&(!Array.isArray(anomalies)||anomalies.includes(id))));
+ return {codes,omitted:raw.length!==codes.length};
+}
 function checkRow(x,c){
+ const list=rowFindingList(x,c?.engineering_audit?.anomalies);
  const nodes=rowsOf(x.nodes).filter(([,v])=>v.declared||v.required).map(([k,v])=>'<p>'+code(k)+' '+label(v.status)+' '+reason(v)+' '+esc(v.source_paths?.join('、'))+'</p>').join('');
  const current=electricNote(x,c);
  return '<section class="auditrow"><div><b>'+esc(x.check)+'</b> '+(x.required?' · 必审':'')+'</div><div>'+label(x.status)+' '+reason(x)+current+csvDeclaration(x,c)+nodes+
- (x.finding_codes?.length?pills(x.finding_codes):'')+(x.evidence?fold('核对记录',dump(x.evidence)):'')+'</div></section>';
+ (list.codes.length?pills(list.codes):'')+(list.omitted?'<p class="hint" data-i2-omitted>'+i2CodeWarning+'</p>':'')+
+ (x.evidence?fold('核对记录',dump(x.evidence)):'')+'</div></section>';
 }
 function checkGroups(e,c){
  const list=e.checks,cv=e.coverage;
@@ -12881,7 +12895,9 @@ function rvOpen(run,sequence){
  function facts(){
   const d=state.data;
   return '<h3>原案审计依据</h3>'+rvTxt(d.events.length+' 项异常 · '+d.candidates.length+' 条候选')+d.checks.map(c=>{
-   const status=rvLabel(c.status),problems=(c.finding_codes||[]).map(rvLabel);
+   const list=rowFindingList(c,d.events);
+   const status=rvLabel(c.status),problems=list.codes.map(rvLabel);
+   if(list.omitted)problems.push(i2CodeWarning);
    if(c.reason&&c.status!=='EXECUTED')problems.push(rvLabel(c.reason));
    const nodes=Object.entries(c.nodes||{}).filter(([,n])=>n.required||n.declared);
    const a=c.evidence?.comparison,gain=a?.gain??c.evidence?.gain;
@@ -13338,6 +13354,14 @@ function rpValidate(data,body,run,source,comparison,reports){
   ok(coverage.required_total===2&&coverage.required_executed===done&&coverage.required_partial===part&&coverage.required_unreviewed===2-done-part);
   for(const c of s.checks){
    check(c.check_id);ok(c.required===true);inGroup(c.status,'status');reason(c.reason);c.anomalies.forEach(anomaly);
+   if(c.check_id==='I2_implied_resistance'){
+    const audit=reports[side].engineering_audit,row=audit.checks.find(x=>x.check===c.check_id);
+    ok(row);
+    const list=rowFindingList(row,audit.anomalies);
+    const exported=list.codes.filter(id=>choices.anomalies.includes(id));
+    const omitted=list.omitted||exported.length!==list.codes.length;
+    ok(sameQueryRecord(c.anomalies,[...new Set(exported)].sort())&&(!omitted||q.notices.includes('details_omitted')));
+   }
    const issue=archived.issues.find(x=>x.check_id===c.check_id);
    ok(c.status===(issue?.status||'EXECUTED'));
    if(!['EXECUTED','PARTIAL'].includes(c.status))ok(!c.comparison&&!c.feedback&&!c.resistance);
@@ -13399,12 +13423,12 @@ function rpValidate(data,body,run,source,comparison,reports){
     const raw=row?.evidence?.comparison;
     ok(row&&c&&sameQueryRecord(row.finding_codes,event[side]?.finding_codes)&&
      sameQueryRecord(raw,event[side]?.evidence?.comparison));
-    const codes=row.finding_codes,hasCode=Array.isArray(codes)&&codes.includes(e.finding_code);
+    // 逐码核对。冷却提示可以与原绕组热阻问题并存，不能替代该问题的工程证据。
+    const hasCode=Array.isArray(row.finding_codes)&&row.finding_codes.includes(e.finding_code);
     const reported=Array.isArray(audit.anomalies)&&audit.anomalies.includes(e.finding_code);
-    if(side==='before'){
-     const absent=codes===undefined||Array.isArray(codes)&&!codes.length;
-     ok(hasCode||absent&&row.anomaly===true&&reported&&q.before.anomalies.includes(e.finding_code));
-    }else ok(!hasCode&&!reported);
+    ok(hasCode===c.anomalies.includes(e.finding_code));
+    if(side==='before')ok(row.anomaly===true&&reported&&q.before.anomalies.includes(e.finding_code));
+    else ok(!hasCode&&!reported&&!q.after.anomalies.includes(e.finding_code));
     ok(rwsPacketMatches(raw,c.resistance));
     if(event.reason==='i2_rws_basis_changed'){
      const id=side==='before'?'Rws_given_Rsa':'Rws';

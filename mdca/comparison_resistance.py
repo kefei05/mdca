@@ -1,4 +1,5 @@
 """比较两份原 I2 反推证据，保持单轮结论与热阻计算原样。"""
+from .check_catalog import finding_check
 from .precision import FLOAT_PROJECTION_UNAVAILABLE, finite_float_projection
 from .thermal_interval_coverage import _canonical_fraction
 
@@ -45,6 +46,14 @@ def _rws_outcome(check):
         elif type(projected) not in (int, float) or projected != expected:
             return None
     return quantity, marker
+
+
+def i2_finding_codes(codes):
+    """只读取正式目录归属 I2 的列表项，非列表值视为不可用。"""
+    if not isinstance(codes, list):
+        return None
+    return tuple(code for code in codes
+                 if isinstance(code, str) and finding_check(code) == "I2_implied_resistance")
 
 
 def i2_rws_missing_check_finding(check, anomalies):

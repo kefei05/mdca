@@ -252,6 +252,14 @@ await restore();await open(2);
 const prior=await template();
 check(prior.join('\n')===t10.join('\n'),'prior-binding');
 click('#rvCancelSheet');click('#rvClose');
+// 在这个浏览器中也实际打开撤回组的原回执，再由新浏览器按该回执重开。
+const reopenRef=__WITHDRAWAL_REF__;
+await alTask(()=>alOpen(reopenRef));
+check(al.current.ref.run_id===reopenRef.run_id,'withdrawal-parent');
+await open(2);
+const reopenSheet=await template();
+check(reopenSheet.length===2&&reopenSheet[1].startsWith('reported.Tw'),'withdrawal-source');
+click('#rvCancelSheet');click('#rvClose');
 rpSave=originalBodySave;
 """
 
@@ -693,6 +701,45 @@ for(const modify of [x=>x.reason='i2_rws_after_unavailable',x=>x.finding_code='I
  check(!offline&&!find('#rpHtml')&&!find('.rpSheet'),'rws-no-mismatch');
  click('#rpClose');click('#rpShow');await wait(()=>find('#rpHtml'),'rws-reopen');
 }
+click('#rpClose');
+// 损坏的行码不应阻止查看原值或补件，不能按字符、对象属性或嵌套值解释。
+const rwsID='I2_negative_implied_Rws',i2ID='I2_implied_resistance';
+for(const raw of [7,false,null,rwsID,{[rwsID]:true},[0,[rwsID],'I1_kcl_violation','SYN-INVALID']]){
+ const row={check:i2ID,finding_codes:raw},snapshot=JSON.stringify(row),q=rowFindingList(row,[rwsID]);
+ check(!q.codes.length&&q.omitted&&snapshot===JSON.stringify(row),'i2-list-isolation');
+}
+const codeOrigin=__CODE_REF__;
+for(const [key,kind] of [[3,'type'],[4,'mixed'],[5,'cooling']]){
+ await alTask(()=>alOpen(codeOrigin));await open(key);
+ const row=[...document.querySelectorAll('.rvFacts section')].find(x=>x.textContent.includes(i2CodeWarning));
+ const note=row?.querySelector('.rvProblem')?.textContent||'';
+ check(note.includes(i2CodeWarning)&&!note.includes('[object Object]')&&!note.includes('SYN-INVALID')&&
+  !note.includes('I1')&&note.includes(rvLabel(rwsID))===(kind==='mixed'),'i2-projected-codes');
+ if(kind==='cooling')check(note.includes(rvLabel('I2_cooling_regime_mismatch')),'i2-cooling-retained');
+ change(find('#rvFilter'),'all');field('reported.Ts');edit('35','SYN-CODE-TEST');
+ await preview();await run();
+ check(find('.rvReview [data-rws-review]')?.textContent.includes('改按申报 Ts'),'i2-damaged-response');
+ click('#rvSee');offline='';
+ click('#rpShow');await wait(()=>find('#rpHtml')||find('#rpDialog [role=alert]'),'i2-damaged-packet');
+ check(!!find('#rpHtml')&&find('.rpSheet').innerText.includes('原绕组热阻异常需复核'),'i2-damaged-held');
+ click('#rpHtml');await wait(()=>offline,'i2-damaged-save');
+ check(offline.includes('原绕组热阻异常需复核')&&!offline.includes('异常消除 · I2')&&
+  !offline.includes('SYN-INVALID')&&!offline.includes('[object Object]'),'i2-damaged-paper');
+ for(const changePacket of [p=>p.notices=p.notices.filter(n=>n!=='details_omitted'),
+                           p=>p.before.checks.find(c=>c.check_id===i2ID).anomalies=kind==='type'?[rwsID]:[]]){
+  offline='';
+  window.fetch=async(...args)=>{
+   const resp=await originalFetch(...args);
+   if(JSON.parse(args[1].body).action!=='review_packet')return resp;
+   const data=await resp.json();changePacket(data.packet);return Response.json(data);
+  };
+  click('#rpHtml');await wait(()=>find('#rpDialog [role=alert]')||offline,'i2-damaged-recheck');
+  window.fetch=originalFetch;
+  check(!offline&&!find('#rpHtml')&&!find('.rpSheet'),'i2-damaged-rejected');
+  click('#rpClose');click('#rpShow');await wait(()=>find('#rpHtml'),'i2-damaged-reopen');
+ }
+ click('#rpClose');
+}
 """
 
 
@@ -705,7 +752,8 @@ def _isolation_seed(folder):
     rws["params"]["Peddy"]["value"] = 0
     items = []
     for doc in ({}, dict(valid, case_id="SYN-INCOMPLETE-RECORD"), dict(valid, case_id="SYN-INTACT"),
-                dict(valid, case_id="SYN-DAMAGED-CONFLICT"), dict(valid, case_id="SYN-OLD-COPY"), rws):
+                dict(valid, case_id="SYN-DAMAGED-CONFLICT"), dict(valid, case_id="SYN-OLD-COPY"), rws,
+                dict(rws, case_id="SYN-I2-TYPE"), dict(rws, case_id="SYN-I2-MIXED"), dict(rws, case_id="SYN-I2-COOLING")):
         text = json.dumps(doc, ensure_ascii=False)
         items.append({"text": text, "sha256": sha256(text.encode()).hexdigest()})
     audit = replay.audit
@@ -717,6 +765,16 @@ def _isolation_seed(folder):
                 next(c for c in rows if c["check"] == "I1_thermal_kcl")["nodes"]["Tw"] = None
         if report["case_id"] == "SYN-DAMAGED-CONFLICT":
             report["consistency"]["ran"] = False
+        if report["case_id"] in ("SYN-I2-TYPE", "SYN-I2-MIXED", "SYN-I2-COOLING"):
+            for rows in (report["engineering_audit"]["checks"], report["consistency"]["execution"]):
+                i2 = next(c for c in rows if c["check"] == "I2_implied_resistance")
+                i2["finding_codes"] = {
+                    "SYN-I2-TYPE": 7,
+                    "SYN-I2-MIXED": [{}, ["I2_negative_implied_R"], "I1_kcl_violation",
+                                     "I2_negative_implied_Rws", "SYN-INVALID-ENTRY", None],
+                    "SYN-I2-COOLING": ["I2_boglietti_cooling_ref", "I2_cooling_regime_mismatch",
+                                        ["I2_negative_implied_Rws"], None],
+                }[report["case_id"]]
         if report["case_id"] == "SYN-OLD-COPY":
             report["engineering_audit"]["checks"] = deepcopy(report["engineering_audit"]["checks"])
             rows = report["consistency"]["execution"]
@@ -724,8 +782,11 @@ def _isolation_seed(folder):
         return report
 
     request = dict(action="run", confirmed=True, design_id="SYN", version="v1", point_id="P1", cases=items)
+    # 两组都保留首项预检失败和正常案。异常码组另用短批次，反复核对复核包时不读取无关档案。
     with patch.object(replay, "audit", side_effect=altered):
-        ref = audit_loop(folder, json.dumps(request).encode())["run"]["ref"]
+        ref = audit_loop(folder, json.dumps(dict(request, cases=items[:6])).encode())["run"]["ref"]
+        code_items = [items[0], items[2], *items[6:]]
+        code_ref = audit_loop(folder, json.dumps(dict(request, cases=code_items)).encode())["run"]["ref"]
 
     # 只在合成副本归档前注入空标志，保留两处执行记录及原始申报。
     def empty_flag(*args, **kwargs):
@@ -739,19 +800,28 @@ def _isolation_seed(folder):
     with patch.object(replay, "audit", side_effect=empty_flag):
         draft = audit_loop(folder, json.dumps(dict(data, action="preview_revision")).encode())
         saved = dict(data, action="run_revision", confirmed=True, preview_token=draft["preview_token"])
-        return ref, audit_loop(folder, json.dumps(saved).encode())["run"]["ref"]
+        return ref, code_ref, audit_loop(folder, json.dumps(saved).encode())["run"]["ref"]
 
 
-def _isolation_flow(folder, browser, server, original):
+def _intact(before, after):
+    # 允许另起新轮。每个已有轮次内，文件集合和内容都应完全一致。
+    roots = {p.parts[0] for p in before}
+    return before == {p: digest for p, digest in after.items() if p.parts[0] in roots}
+
+
+def _isolation_flow(folder, browser, server, original, prior):
     runs = folder / "runs"
-    ref, invalid = _isolation_seed(runs)
+    ref, code_ref, invalid = _isolation_seed(runs)
     before = _snapshot(runs)
+    if not _intact(prior, before):
+        raise RuntimeError("混合批次造档时改动了已有归档")
     count = len(list(runs.glob("[0-9a-f]" * 32)))
     flow = _ISOLATION.replace("__REF__", json.dumps(ref)).replace("__INVALID_REF__", json.dumps(invalid))
+    flow = flow.replace("__CODE_REF__", json.dumps(code_ref))
     server.page = _instrument(original, flow.replace("__PLACEHOLDERS__", json.dumps(sorted(_EVIDENCE_PLACEHOLDERS))))
     _run(browser, server.url, folder / "isolation", "受损案回查、正常案补件与复核包绑定")
     after = _snapshot(runs)
-    if len(list(runs.glob("[0-9a-f]" * 32))) != count + 2 or any(after.get(k) != v for k, v in before.items()):
+    if len(list(runs.glob("[0-9a-f]" * 32))) != count + 5 or not _intact(before, after):
         raise RuntimeError("补件归档轮数不符或旧档发生变化")
 
 
@@ -782,8 +852,12 @@ def _seed(folder):
         text = json.dumps(case, ensure_ascii=False)
         items.append({"text": text, "sha256": sha256(text.encode()).hexdigest()})
     request = dict(action="run", confirmed=True, design_id="SYN", version="v1", point_id="P1", cases=items)
-    response = audit_loop(folder, json.dumps(request).encode())
-    return response["run"]["ref"]
+    # 回填只使用前六案，撤回只使用前两案，验证声明组使用全部十二案。
+    # 各组都走正式写档入口。同一组内的操作始终沿用同一份原案。
+    def seed(length):
+        payload = dict(request, cases=items[:length])
+        return audit_loop(folder, json.dumps(payload).encode())["run"]["ref"]
+    return seed(6), seed(2), seed(12)
 
 
 def _snapshot(folder):
@@ -800,29 +874,32 @@ def main(argv=None):
         with TemporaryDirectory(prefix="mdca-revision-") as td:
             folder = Path(td)
             runs = folder / "runs"
-            ref = _seed(runs)
-            archive = runs / ref["run_id"]
-            old = _snapshot(archive)
+            correction, withdrawal, verification = _seed(runs)
+            old = _snapshot(runs)
             with create_server(audit_root=runs) as server:
                 original = server.page.decode("utf8")
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    for flow, profile, label, expected in (
-                            (_CORRECTIONS, "corrections", "补件回填、错配拒收与两次重跑", 3),
-                            (_WITHDRAWAL, "withdrawal", "重开原案、撤回、离线复核与迟到响应", 4),
-                            (_VERIFICATION, "verification", "补件验证声明、失效与独立证据", 5)):
+                    for flow, ref, profile, label, expected in (
+                            (_CORRECTIONS, correction, "corrections", "补件回填、错配拒收与两次重跑", 5),
+                            (_WITHDRAWAL, withdrawal, "withdrawal", "重开原案、撤回、离线复核与迟到响应", 6),
+                            (_VERIFICATION, verification, "verification", "补件验证声明、失效与独立证据", 7)):
                         flow = flow.replace("__REF__", json.dumps(ref))
+                        flow = flow.replace("__WITHDRAWAL_REF__", json.dumps(withdrawal))
                         flow = flow.replace("__PLACEHOLDERS__", json.dumps(sorted(_EVIDENCE_PLACEHOLDERS)))
                         server.page = _instrument(original, flow)
                         _run(browser, server.url, folder / profile, label)
-                        if len(list(runs.glob("[0-9a-f]" * 32))) != expected or _snapshot(archive) != old:
+                        saved = _snapshot(runs)
+                        if (len(list(runs.glob("[0-9a-f]" * 32))) != expected
+                                or not _intact(old, saved)):
                             raise RuntimeError("原案不一致或新轮次数不符")
-                    _isolation_flow(folder, browser, server, original)
+                        old = saved
+                    _isolation_flow(folder, browser, server, original, old)
                 finally:
                     server.shutdown()
                     thread.join()
-            print("原归档未变，四次常规重跑和两次混合批次补件各生成一轮")
+            print("原归档未变，四次常规重跑和五次混合批次补件各生成一轮")
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1
