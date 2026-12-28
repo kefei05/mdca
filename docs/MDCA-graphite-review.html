@@ -4784,6 +4784,320 @@ function checkThermalFractions(e,report,ok){
 }
 // 同一个输入可有多份快照。仅按已核对的聚合条目关联，不能按案例名或哈希共用警告。
 const disputedReports=new WeakMap();
+// 离线打开原档时没有后端派生标记。只交叉核对已经声明的执行事实，不从缺省字段推断未执行。
+const alCopyChecks=new Set(['C1a_flux_linkage','C1b_kt_flux','C1c_back_emf','C1d_bus_voltage_margin',
+ 'C2a_copper_loss_ohm','C2b_turn_scaling_R','C2c_slot_fill_factor','C3a_mech_power','C3b_efficiency_closure',
+ 'I1_thermal_kcl','I2_implied_resistance','I3_multipoint_consistency','I4_topology_reduction']);
+const receiptCode='execution_receipt_conflict',receiptField='execution_archive_conflicts';
+const executionReceipts=new WeakMap();
+const receiptFieldPath=/^\/(?:checks_run|execution_archive_conflicts|consistency\/(?:ran|checks_run|coverage\/(?:audited|skipped|audited_count|skipped_count|total))|engineering_audit\/(?:required_checks|coverage\/(?:executed|unreviewed|not_applicable|required_(?:total|executed|fully_executed|unreviewed|nodes(?:_executed|_unreviewed)?))))$/;
+const receiptRowPath=/^\/(?:consistency\/execution|engineering_audit\/checks)(?:\/\d+\/(?:check|status|executed|applicable|required|nodes\/(?:Tw|Ts|Tr)\/(?:status|executed|applicable|required|declared)))?$/;
+function validReceipt(x,paired=false){
+ return isRecord(x)&&Object.keys(x).length===(paired?4:3)&&x.code===receiptCode&&
+  typeof x.path==='string'&&x.path.length<120&&(receiptFieldPath.test(x.path)||receiptRowPath.test(x.path))&&
+  (x.check===null||alCopyChecks.has(x.check));
+}
+const receiptKey=x=>x.path+'|'+(x.check??'');
+function readReceipts(row){
+ if(!isRecord(row)||!Object.hasOwn(row,receiptField))return [];
+ const items=row[receiptField];
+ if(!Array.isArray(items)||!items.length||!items.every(x=>validReceipt(x))||
+    new Set(items.map(receiptKey)).size!==items.length)
+  throw new ReportFormatError('执行凭据冲突标记无效。请核对原报告，暂缓送审。');
+ return items;
+}
+function equalReceipts(a,b){
+ return sameIds(a.map(receiptKey),b.map(receiptKey));
+}
+function executionIssues(r,compact=false,singleCheck=null){
+ const e=r.engineering_audit??{},cv=e.coverage??{},b=compact?r:r.consistency??{};
+ const issues=new Map(),runPath=compact?'/checks_run':'/consistency/checks_run',base='/engineering_audit/coverage/';
+ function mark(path,id){
+  const x={code:receiptCode,path,check:alCopyChecks.has(id)?id:null};
+  issues.set(receiptKey(x),x);
+ }
+ function ids(obj,key,path=base+key){
+  if(!Object.hasOwn(obj,key))return null;
+  const values=obj[key],seen=new Set();
+  if(!strings(values)||values.includes('')){mark(path);return null}
+  for(const id of values){
+   if(seen.has(id))mark(path,id);
+   seen.add(id);
+  }
+  return seen;
+ }
+ const run=ids(b,'checks_run',runPath),executed=ids(cv,'executed'),off=ids(cv,'not_applicable');
+ const skipped=ids(cv,'unreviewed'),missing=ids(cv,'required_unreviewed'),full=ids(cv,'required_fully_executed');
+ const required=ids(e,'required_checks','/engineering_audit/required_checks');
+ function count(obj,key,path,...sizes){
+  if(!Object.hasOwn(obj,key))return;
+  if(!Number.isSafeInteger(obj[key])||obj[key]<0||sizes.some(n=>n!=null&&n!==obj[key]))mark(path+key);
+ }
+ // 旧分母只含固定判据。I3/I4 可以单独启动，缺省旧清单不能补成空清单。
+ const fixed=id=>alCopyChecks.has(id)&&!id.startsWith('I3_')&&!id.startsWith('I4_');
+ const old=(!compact&&isRecord(b.coverage))?b.coverage:{},prefix='/consistency/coverage/';
+ const audited=ids(old,'audited',prefix+'audited');
+ const oldSkipped=ids(Array.isArray(old.skipped)?{skipped:old.skipped.map(x=>x?.check)}:old,'skipped',prefix+'skipped');
+ for(const inventory of [run,executed]){
+  if(!inventory)continue;
+  for(const id of alCopyChecks)if(fixed(id)){
+   if(audited&&audited.has(id)!==inventory.has(id))mark(prefix+'audited',id);
+   if(oldSkipped?.has(id)&&inventory.has(id))mark(prefix+'skipped',id);
+  }
+ }
+ for(const id of audited??[])if(oldSkipped?.has(id))mark(prefix+'skipped',id);
+ count(old,'total',prefix,audited&&oldSkipped?new Set([...audited,...oldSkipped]).size:null);
+ count(old,'audited_count',prefix,audited?.size,...[run,executed].filter(Boolean).map(a=>[...a].filter(fixed).length));
+ count(old,'skipped_count',prefix,oldSkipped?.size);
+ const natural=n=>Number.isSafeInteger(n)&&n>=0;
+ const done=Object.hasOwn(old,'audited_count')?old.audited_count:audited?.size;
+ const undone=Object.hasOwn(old,'skipped_count')?old.skipped_count:oldSkipped?.size;
+ if(natural(old.total))for(const [key,n] of [['audited_count',done],['skipped_count',undone],
+   ['audited',audited?.size],['skipped',oldSkipped?.size]]){
+  if(Object.hasOwn(old,key)&&natural(n)&&n>old.total){mark(prefix+key);mark(prefix+'total')}
+ }
+ if([old.total,done,undone].every(natural)&&done+undone!==old.total){
+  for(const key of ['audited_count','skipped_count','total'])if(Object.hasOwn(old,key))mark(prefix+key);
+ }
+ const positive=new Set([...(run??[]),...(executed??[]),...(audited??[])]);
+ const activeClaims=new Set(),inactiveClaims=new Set();
+ const flags={EXECUTED:[true,true],PARTIAL:[true,true],SKIPPED:[false,true],NOT_APPLICABLE:[false,false]};
+ function rows(obj,key,path){
+  if(!Object.hasOwn(obj,key))return null;
+  const records=obj[key],out=new Map();
+  if(!Array.isArray(records)){mark(path);return null}
+  records.forEach((x,i)=>{
+   const p=path+'/'+i+'/',id=x?.check;
+   if(typeof id!=='string'||!id||out.has(id)){mark(p+'check',id);return}
+   const expected=typeof x.status==='string'&&Object.hasOwn(flags,x.status)?flags[x.status]:null;
+   if(Object.hasOwn(x,'status')&&!expected)mark(p+'status',id);
+   const [active,applicable]=['executed','applicable'].map((field,n)=>{
+    if(!Object.hasOwn(x,field))return expected?.[n];
+    if(typeof x[field]!=='boolean'||expected&&x[field]!==expected[n])mark(p+field,id);
+    return typeof x[field]==='boolean'?x[field]:expected?.[n];
+   });
+   if(active&&applicable===false)mark(p+'applicable',id);
+   if(active)positive.add(id);
+   if(active||expected?.[0])activeClaims.add(id);
+   if(active===false||expected?.[0]===false)inactiveClaims.add(id);
+   if(active!=null){
+    if(fixed(id)&&audited&&audited.has(id)!==active)mark(prefix+'audited',id);
+    if(fixed(id)&&oldSkipped&&oldSkipped.has(id)===active)mark(prefix+'skipped',id);
+    if(run&&run.has(id)!==active)mark(runPath,id);
+    if(executed&&executed.has(id)!==active)mark(base+'executed',id);
+   }
+   if(active===false&&applicable!=null&&skipped&&skipped.has(id)!==applicable)mark(base+'unreviewed',id);
+   if(applicable!=null&&off?.has(id)===applicable)mark(base+'not_applicable',id);
+   if(full?.has(id)&&(active===false||x.status==='PARTIAL'))mark(base+'required_fully_executed',id);
+   if(Object.hasOwn(x,'required')&&(typeof x.required!=='boolean'||required&&required.has(id)!==x.required)){
+    mark(p+'required',id);
+    if(required&&typeof x.required==='boolean')mark('/engineering_audit/required_checks',id);
+   }
+   if(required?.has(id)||x.required===true){
+    if(full&&expected&&full.has(id)!==(x.status==='EXECUTED'))mark(base+'required_fully_executed',id);
+    if(missing&&active!=null&&missing.has(id)===active)mark(base+'required_unreviewed',id);
+   }
+   out.set(id,{path:p,status:expected?x.status:null,executed:active,applicable,required:x.required,record:x});
+  });
+  return out;
+ }
+ const legacy=compact?null:rows(b,'execution','/consistency/execution');
+ const modern=rows(e,'checks','/engineering_audit/checks');
+ // 非必审项误入必审清单时，保留逐项冲突，不把它计入必审数量。
+ function inScope(id){
+  if(required)return required.has(id);
+  const roles=[legacy?.get(id)?.required,modern?.get(id)?.required];
+  return roles.includes(true)||!roles.includes(false);
+ }
+ const subset=items=>items&&new Set([...items].filter(inScope));
+ const relevantFull=subset(full),relevantMissing=subset(missing);
+ const started=new Set([...positive,...activeClaims,...(relevantFull??[])]);
+ const negative=new Set([...inactiveClaims,...(skipped??[]),...(off??[]),...(oldSkipped??[]),...(relevantMissing??[])]);
+ // 有争议的判据只计入总数下界，避免同时算作已审和未审，误伤其他判据的独立证据。
+ const known=new Set([...started,...negative].filter(fixed));
+ const doneMin=[...known].filter(id=>!negative.has(id)).length;
+ const undoneMin=[...known].filter(id=>!started.has(id)).length;
+ if(natural(old.audited_count)&&old.audited_count<doneMin)mark(prefix+'audited_count');
+ if(natural(old.skipped_count)&&old.skipped_count<undoneMin)mark(prefix+'skipped_count');
+ const doneLower=natural(done)?Math.max(doneMin,done):doneMin;
+ const undoneLower=natural(undone)?Math.max(undoneMin,undone):undoneMin;
+ if(natural(old.total)&&Math.max(known.size,doneLower+undoneLower)>old.total){
+  mark(prefix+'total');
+  if(doneLower>doneMin&&Object.hasOwn(old,'audited_count'))mark(prefix+'audited_count');
+  if(undoneLower>undoneMin&&Object.hasOwn(old,'skipped_count'))mark(prefix+'skipped_count');
+ }
+ for(const id of full??[])positive.add(id);
+ for(const id of positive){
+  if(run&&executed&&run.has(id)!==executed.has(id)){mark(runPath,id);mark(base+'executed',id)}
+  if(legacy&&!legacy.has(id))mark('/consistency/execution',id);
+  if(modern&&!modern.has(id))mark('/engineering_audit/checks',id);
+  if(skipped?.has(id))mark(base+'unreviewed',id);
+  if(off?.has(id))mark(base+'not_applicable',id);
+  if(missing?.has(id))mark(base+'required_unreviewed',id);
+ }
+ for(const id of skipped??[])if(off?.has(id))mark(base+'not_applicable',id);
+ for(const [id,current] of modern??[]){
+  const previous=legacy?.get(id);
+  if(!previous)continue;
+  function differ(key){mark(previous.path+key,id);mark(current.path+key,id)}
+  for(const key of ['status','executed','applicable','required']){
+   if(previous[key]!=null&&current[key]!=null&&!sameQueryRecord(previous[key],current[key]))differ(key);
+  }
+  for(const name of ['Tw','Ts','Tr']){
+   const a=previous.record.nodes?.[name],z=current.record.nodes?.[name];
+   if(!isRecord(a)||!isRecord(z))continue;
+   for(const key of ['status','executed','applicable','required','declared']){
+    if(Object.hasOwn(a,key)&&Object.hasOwn(z,key)&&!sameQueryRecord(a[key],z[key]))differ('nodes/'+name+'/'+key);
+   }
+  }
+ }
+ if(!compact&&Object.hasOwn(b,'ran')){
+  if(typeof b.ran!=='boolean'||b.ran&&(run?.size===0||executed?.size===0))mark('/consistency/ran');
+  else if(!b.ran){
+   for(const id of positive)mark('/consistency/ran',id);
+   if(!positive.size&&[done,cv.required_executed].some(n=>natural(n)&&n>0))mark('/consistency/ran');
+  }
+ }
+ const declared=modern?[...modern.values()].map(x=>x.required):[];
+ count(cv,'required_total',base,required?.size??(declared.length&&declared.every(v=>typeof v==='boolean')?
+  declared.filter(Boolean).length:null));
+ for(const [key,inventory,scoped] of [['required_fully_executed',full,relevantFull],['required_unreviewed',missing,relevantMissing]]){
+  for(const id of inventory??[])if(!scoped.has(id))mark(base+key,id);
+  if(natural(cv.required_total)&&scoped&&scoped.size>cv.required_total){mark(base+key);mark(base+'required_total')}
+ }
+ function inconsistentCount(n,total){
+  if(!natural(n)||natural(total)&&n>total)return true;
+  const yes=new Set([...activeClaims,...(relevantFull??[]),...(run??[]),...(executed??[])]);
+  const no=new Set([...inactiveClaims,...(relevantMissing??[])]);
+  if(required){
+   for(const id of required){
+    if(run&&!run.has(id)||executed&&!executed.has(id))no.add(id);
+    if(relevantMissing&&!relevantMissing.has(id))yes.add(id);
+   }
+   const low=[...required].filter(id=>yes.has(id)&&!no.has(id)).length;
+   const high=required.size-[...required].filter(id=>no.has(id)&&!yes.has(id)).length;
+   return n<low||n>high;
+  }
+  const done=[...(relevantFull??[])].filter(id=>!no.has(id)).length;
+  const pending=[...(relevantMissing??[])].filter(id=>!yes.has(id)).length;
+  return n<done||natural(total)&&(n+pending>total||pending===relevantMissing?.size&&n+pending!==total);
+ }
+ if(Object.hasOwn(cv,'required_executed')&&inconsistentCount(cv.required_executed,cv.required_total))
+  mark(base+'required_executed');
+ // 节点清单来自 I1。I2 的同名节点只保留为独立证据。
+ const nodeId='I1_thermal_kcl';
+ // 单独 explain 只带当前判据。复用节点核对时，不把它当作整份 checks 数组。
+ const currentNode=singleCheck?.check===nodeId?{path:'/check/',record:singleCheck}:modern?.get(nodeId);
+ const all=ids(cv,'required_nodes'),completed=ids(cv,'required_nodes_executed'),open=ids(cv,'required_nodes_unreviewed');
+ const declaredNodes=new Set([...(all??[]),...(completed??[]),...(open??[])]);
+ for(const name of declaredNodes){
+  if(completed?.has(name)&&open?.has(name)){
+   mark(base+'required_nodes_executed',nodeId);mark(base+'required_nodes_unreviewed',nodeId);
+  }
+  if(all&&!all.has(name)){
+   if(completed?.has(name))mark(base+'required_nodes_executed',nodeId);
+   if(open?.has(name))mark(base+'required_nodes_unreviewed',nodeId);
+  }
+  if(all?.has(name)&&completed&&open&&!completed.has(name)&&!open.has(name))mark(base+'required_nodes',nodeId);
+ }
+ const nodeStates=new Set(['EXECUTED','SKIPPED','NOT_APPLICABLE']);
+ for(const record of [legacy?.get(nodeId),currentNode]){
+  if(!record)continue;
+  for(const name of ['Tw','Ts','Tr']){
+   const node=record.record.nodes?.[name];
+   if(!isRecord(node)||node.required!==true&&!declaredNodes.has(name))continue;
+   const p=record.path+'nodes/'+name+'/';
+   if(Object.hasOwn(node,'status')&&!nodeStates.has(node.status))mark(p+'status',nodeId);
+   if((node.status==='EXECUTED'||completed?.has(name))&&node.declared===false)mark(p+'declared',nodeId);
+   for(const flag of ['required','declared']){
+    if(Object.hasOwn(node,flag)&&typeof node[flag]!=='boolean')mark(p+flag,nodeId);
+   }
+  }
+  const nodes=record.record.nodes;
+  if(!isRecord(nodes))continue;
+  for(const [key,recorded] of [['required_nodes',all],['required_nodes_executed',completed],['required_nodes_unreviewed',open]]){
+   if(!recorded)continue;
+   if(record===currentNode&&[...recorded].some(name=>!Object.hasOwn(nodes,name)))mark(base+key,nodeId);
+   for(const [name,node] of rowsOf(nodes)){
+    const required=typeof node?.required==='boolean'?node.required:declaredNodes.has(name)?true:null;
+    if(typeof required!=='boolean')continue;
+    if(key!=='required_nodes'&&required&&!nodeStates.has(node?.status))continue;
+    const include=required&&(key==='required_nodes'||(key==='required_nodes_executed')===(node.status==='EXECUTED'));
+    if(recorded.has(name)!==include)mark(base+key,nodeId);
+   }
+  }
+ }
+ return [...issues.values()];
+}
+// 单次 explain 只含一条判据，不能把相邻判据当成丢失。查询中保留的清单仍须相互吻合。
+function queryReceipts(q){
+ const found=new Map(readReceipts(q).map(x=>[receiptKey(x),x]));
+ const cv=isRecord(q.coverage)?q.coverage:{};
+ if(isRecord(q.coverage)||q.mode==='explain'){
+  const add=(path,id)=>{
+   const row={code:receiptCode,path,check:alCopyChecks.has(id)?id:null};
+   found.set(receiptKey(row),row);
+  };
+  // 单独查询没有整份 required_checks。只有用途和配置版本吻合时才采用该版本的必审范围。
+  const scope=typeof q.purpose==='string'&&Object.hasOwn(reportScopes,q.purpose)?reportScopes[q.purpose]:null;
+  const e={coverage:cv};
+  if(scope&&scope[0]===q.required_configuration)e.required_checks=scope[1];
+  for(const x of executionIssues({engineering_audit:e},false,q.mode==='explain'?q.check:null)){
+   add(x.path.replace('/engineering_audit/','/'),x.check);
+  }
+  if(Array.isArray(cv.executed)){
+   const ran=new Set(cv.executed);
+   if(Array.isArray(cv.required_fully_executed))for(const id of cv.required_fully_executed){
+    if(!ran.has(id))add('/coverage/executed',id);
+   }
+   if(Number.isSafeInteger(cv.required_executed)&&cv.required_executed>ran.size)add('/coverage/required_executed');
+   // locate 把 PARTIAL 也列入尚待核对。只有同一必审项被声明完整执行才直接矛盾。
+   if(Array.isArray(q.unreviewed_checks)&&Array.isArray(cv.required_fully_executed)){
+    const full=new Set(cv.required_fully_executed);
+    for(const id of q.unreviewed_checks)if(full.has(id))add('/unreviewed_checks',id);
+   }
+  }
+  const row=q.mode==='explain'?q.check:null;
+  if(isRecord(row)&&typeof row.check==='string'){
+   const id=row.check,active=['EXECUTED','PARTIAL'].includes(row.status);
+   const defined=active||['NOT_APPLICABLE','SKIPPED'].includes(row.status);
+   if(e.required_checks&&typeof row.required==='boolean'&&row.required!==e.required_checks.includes(id))add('/check/required',id);
+   if(Object.hasOwn(row,'status')&&!defined&&(q.status!=null||row.status!=null))add('/check/status',id);
+   for(const key of ['executed','applicable','required']){
+    if(Object.hasOwn(row,key)&&typeof row[key]!=='boolean'&&(q.status!=null||row[key]!=null))add('/check/'+key,id);
+   }
+   if(defined&&typeof row.executed==='boolean'&&row.executed!==active)add('/check/executed',id);
+   if(defined&&typeof row.applicable==='boolean'&&row.applicable===(row.status==='NOT_APPLICABLE'))add('/check/applicable',id);
+   const known=defined?active:row.executed;
+   if(typeof known==='boolean'&&Array.isArray(cv.executed)&&cv.executed.includes(id)!==known)add('/coverage/executed',id);
+   if(defined&&row.required===true&&Array.isArray(cv.required_fully_executed)&&
+      cv.required_fully_executed.includes(id)!==(row.status==='EXECUTED'))add('/coverage/required_fully_executed',id);
+  }
+ }
+ return [...found.values()];
+}
+function receiptRows(obj){return executionReceipts.get(obj?.engineering_audit??obj)?.rows??[]}
+function bindReceipts(key,rows,raw=null){
+ if(rows.length)executionReceipts.set(key,{rows,raw});
+}
+function receiptFailure(rows,e){
+ const original=['PASS','INCOMPLETE','BLOCK'].includes(e?.status)?'原记录 '+e.status+'。':'';
+ return new ReportFormatError(original+'执行凭据冲突，暂缓送审。请核对 '+rows[0].path+' 和原报告，当前记录未加载。');
+}
+function executionAlert(obj){
+ const info=executionReceipts.get(obj),rows=info?.rows;
+ if(!rows?.length)return '';
+ const raw=info.raw;
+ const line=({path,check})=>{
+  const val=raw&&path.slice(1).split('/').reduce((o,k)=>isRecord(o)||Array.isArray(o)?o[k]:undefined,raw);
+  const text=typeof val==='boolean'||Number.isSafeInteger(val)?' = '+val:
+   Array.isArray(val)?val.length?' · '+val.length+' 项':' = []':'';
+  return '<div>'+code(path)+text+'　'+(check?code(check):'整案')+'</div>';
+ };
+ return '<aside class="caution" data-execution-warning role="alert"><b>执行凭据冲突 · 暂缓送审</b>'+
+  '<div>以下结论和数量按原记录展示。请核对同一轮的执行清单、覆盖记录与判据明细。</div>'+
+  rows.slice(0,2).map(line).join('')+(rows.length>2?fold('其余 '+(rows.length-2)+' 处冲突',rows.slice(2).map(line).join('')):'')+'</aside>';
+}
 const thermalArchiveCode='invalid_thermal_equilibrium';
 function queryDispute(q){
  if(!isRecord(q)||!Object.hasOwn(q,'archive_warning'))return false;
@@ -5136,11 +5450,14 @@ function normalize(r){
    throw new ReportFormatError(path+' 不支持对象或数组，请核对原报告的口径格式。');
   }
  }
- const e=r.engineering_audit,records=reportIssues(r);
+ const e=r.engineering_audit,records=reportIssues(r),receipts=executionIssues(r);
  if(e!=null){
-  checkEngineeringRecord(e,r.case_id,r.audit.overall_status,v.blocked||v.block_count>0||records.some(x=>x?.severity==='BLOCK'),r);
-  if(e.status==='PASS'&&Object.hasOwn(r.consistency,'execution')&&!sameQueryRecord(e.checks,r.consistency.execution))
-   throw new ReportFormatError('工程 PASS 的两份判据执行记录不一致。');
+  try{
+   checkEngineeringRecord(e,r.case_id,r.audit.overall_status,v.blocked||v.block_count>0||records.some(x=>x?.severity==='BLOCK'),r);
+   if(e.status==='PASS'&&Object.hasOwn(r.consistency,'execution')&&!sameQueryRecord(e.checks,r.consistency.execution))
+    throw new ReportFormatError('工程 PASS 的两份判据执行记录不一致。');
+  }catch(error){if(receipts.length)throw receiptFailure(receipts,e);throw error}
+  bindReceipts(e,receipts,r);
   checkGroups(e);engineeringSummary({...r,issues:records});rawInputs(e.original_input,e.case_hash,e.declarations);
  }
  const parts=new Map();
@@ -5167,7 +5484,9 @@ function normalize(r){
   }
   return {...x,parts:tags};
  });
- return {...r,coverage:cv,v,issues,map:{parts:Object.fromEntries(parts)}};
+ const normalized={...r,coverage:cv,v,issues,map:{parts:Object.fromEntries(parts)}};
+ if(!e)bindReceipts(normalized,receipts,r);
+ return normalized;
 }
 /* P2 只读视图。状态、优先级和比较量全部来自报告。 */
 const captions={PARTIAL:'部分执行',thermal_nodes_unreviewed:'仍有热节点未审',no_steady_state:'无稳定解，未执行温差比较',independent_evidence_unrecorded:'尚无可区分候选的独立证据',derived_from_audit_input:'与本案输入同源，暂不计权',independent_verified_origin_unrecorded:'缺少核实声明、观察或可追溯来源',outside_documented_range:'超出已记录的适用范围',EXECUTED:'已执行',SKIPPED:'未审',NOT_APPLICABLE:'不适用',missing_fields:'缺少字段',dependency_rejected:'依赖字段被拒收',invalid_unit:'单位不符',not_applicable:'不适用',node_not_declared:'未申报节点',thermal:'热审',PASS:'必审项通过',BLOCK:'发现异常',INCOMPLETE:'仍需复核'};
@@ -5176,7 +5495,8 @@ const dump=x=>'<pre>'+esc(JSON.stringify(x,null,2)??'未记录')+'</pre>';
 const fold=(title,body,open=false)=>'<details class="trace" '+(open?'open':'')+'><summary>'+esc(title)+'</summary>'+body+'</details>';
 const rowsOf=x=>Object.entries(isRecord(x)?x:{});
 // 执行数包含部分执行。只读报告的覆盖记录，不用覆盖率推断工程结论。
-function verdict(e,id,legacy=e.legacy_status,held=disputedReports.has(e)){
+function verdict(e,id,legacy=e.legacy_status,thermal=disputedReports.has(e)){
+ const disputed=executionReceipts.has(e),held=thermal||disputed;
  const cv=e.coverage??{},s=e.status;
  const total=cv.required_total,ran=cv.required_executed;
  const full=cv.required_fully_executed?.length,missing=cv.required_unreviewed?.length;
@@ -5195,8 +5515,8 @@ function verdict(e,id,legacy=e.legacy_status,held=disputedReports.has(e)){
  const note=s==null?'未记录工程三态。旧版结论仅供查阅。':
   s!=='PASS'&&['AUDIT_PASS','POINT_PASS','BOX_PASS'].includes(legacy)?'旧版 '+esc(legacy)+' 仅供兼容。工程结论以 '+esc(s)+' 为准，不能据此放行。':'';
  const title=held?'原记录 '+esc(s??'旧版'):esc(s??'旧版')+'　'+label(s);
- return (held?archiveAlert():'')+'<section class="verdict" data-state="'+esc(s)+'"'+(held?' data-archive-hold':'')+'><div><small>'+esc(id)+' · '+(unspecified?'用途未指定':label(e.purpose))+'</small><strong>'+title+'</strong></div>'+
- metric('必审完整执行',coverage)+metric('必审部分执行',partial,partial?'attention':'')+
+ return executionAlert(e)+(thermal?archiveAlert():'')+'<section class="verdict" data-state="'+esc(s)+'"'+(held?' data-archive-hold':'')+'><div><small>'+esc(id)+' · '+(unspecified?'用途未指定':label(e.purpose))+'</small><strong>'+title+'</strong></div>'+
+ metric(disputed?'原记完整执行':'必审完整执行',coverage)+metric('必审部分执行',partial,partial?'attention':'')+
  metric('必审未执行',scoped?missing:null,missing?'attention':'')+
  metric('不适用判据',cv.not_applicable?.length)+'</section>'+
  '<div class="scopeLine">全部判据 · 已执行（含部分） '+esc(cv.executed?.length??'—')+'　未执行 '+esc(cv.unreviewed?.length??'—')+
@@ -5258,6 +5578,7 @@ function electricParam(c,field,unit){
  return p;
 }
 function electricReceipt(c,id,fields,detail){
+ if(receiptRows(c).some(x=>x.check===null||x.check===id))return false;
  const same=d=>isRecord(d)&&isRecord(detail)&&(id===copperId?
   sameQueryRecord(d.current_input,detail.current_input):sameQueryRecord(d,detail));
  const cov=c.engineering_audit?.coverage;
@@ -6014,6 +6335,7 @@ function checkCoolingQuery(q,report){
 }
 function queryView(q){
  const held=queryDispute(q);
+ if(!executionReceipts.has(q))bindReceipts(q,queryReceipts(q),q);
  checkCoolingQuery(q);
  const card=(title,html)=>'<article class="panel auditlist"><h2>'+esc(title)+'</h2>'+html+'</article>';
  const candidate=x=>'<section class="lead"><h3>'+(x.priority==null?'反证':('核对优先级 '+esc(x.priority)))+' · '+clueTitle(x.id)+'</h3>'+code(x.id)+'<p>'+esc(x.requests?.join('、'))+'</p>'+
@@ -6031,11 +6353,12 @@ function queryView(q){
   limit?'请回查本案报告中的绕组限值口径。':'工程审计仍未完成，请用 explain 核对判据覆盖及证据。';
  const context={case_id:q.case_id,queryMode:q.mode,issues:q.findings,params:q.effective_params,unreviewed_checks:q.unreviewed_checks,
   params_overwritten:q.params_overwritten,engineering_audit:{original_input:q.original_inputs_available?q.inputs:null,declarations:q.declarations,checks:[q.check],coverage:q.coverage}};
+ bindReceipts(context.engineering_audit,receiptRows(q));
  const body=q.mode==='locate'?q.findings.map(f=>card(f.code,finding(f)+
   (f.code==='C2_copper_loss_mismatch'?currentNote(f.detail,context):
     efficiencyFindings.includes(f.code)?efficiencyNote(f.detail,context):'')+'<div class="pair">'+f.candidates.map(candidate).join('')+'</div>'+
   (f.candidates_recorded&&!f.candidates.length?'<p>未命中已有候选，保留原异常。</p>':'')+comparisonPanel(f))).join('')||
-   card('查询结果',q.next_action==='explain'?prompt:held?'没有匹配的判据异常。归档警告仍需核对。':'报告未列出匹配的异常。'):
+   card('查询结果',q.next_action==='explain'?prompt:held||executionReceipts.has(q)?'没有匹配的判据异常。归档警告仍需核对。':'报告未列出匹配的异常。'):
  card('执行依据',checkRow(q.check,context)+about+q.findings.map(finding).join('')+comparisonPanel(q));
  return toolbar()+verdict(q,q.case_id,q.legacy_status,held)+limit+
   (cooling?coolingNote(cooling.detail,q.original_inputs_available===true?q.inputs:null,q.declarations,q.check?.nodes?.Ts):'')+
@@ -6643,6 +6966,42 @@ function reviewArchiveNotice(c){
  };
  return '<aside class="caution" data-review-archive="'+state+'">'+message[state]+' 两轮对照暂缓送审，请核对原报告。</aside>';
 }
+function reviewExecutionIndex(doc,gaps){
+ const s=doc.comparison,byId=new Map(),seen=new Set(),ambiguous=new Set();
+ if(!Object.hasOwn(s,receiptField))return c=>receiptRows(c).length?'unbound':null;
+ const list=s[receiptField];
+ if(!Array.isArray(list)||!list.length||!isRecord(doc.versions)||!Object.keys(doc.versions).length||
+    !sameQueryRecord(s.current_version,doc.versions))return ()=>'unbound';
+ for(const r of doc.rows){if(seen.has(r.case_id))ambiguous.add(r.case_id);seen.add(r.case_id)}
+ for(const row of list){
+  if(!reviewId(row?.case_id)||!seen.has(row.case_id))return ()=>'unbound';
+  if(byId.has(row.case_id))ambiguous.add(row.case_id);
+  byId.set(row.case_id,row);
+ }
+ return (c,uncertain)=>{
+  const id=c.case_id,pair=byId.get(id);
+  if(!pair)return receiptRows(c).length?'unbound':null;
+  if(uncertain||ambiguous.has(id)||gaps?.invalid.has(c.input_sequence)||
+     [s.absent,s.added,s.ambiguous,s.failed_ids].some(group=>Array.isArray(group)&&
+       group.some(x=>(x?.case_id??x)===id)))return 'unbound';
+  const changes=Array.isArray(s.changes)?s.changes.filter(d=>d?.case_id===id):[];
+  if(changes.length>1||changes.some(d=>d.after!==c.status||d.engineering?.comparison!=='unknown'||
+     d.findings_removed?.length||d.checks_added?.length||d.checks_lost?.length))return 'unbound';
+  const {before,after}=pair;
+  if(![before,after].every(a=>Array.isArray(a)&&a.every(x=>validReceipt(x))&&
+     new Set(a.map(receiptKey)).size===a.length)||!before.length&&!after.length||
+     !equalReceipts(after,receiptRows(c)))return 'unbound';
+  return before.length?(after.length?'both':'before'):'after';
+ };
+}
+function reviewExecutionNotice(c){
+ const side=reviewPairing.get(c)?.execution;
+ if(!side)return '';
+ const msg={before:'基准轮执行凭据冲突。本轮未记录冲突，无法据此确认问题已消除。',
+  after:'本轮执行凭据冲突。',both:'两轮执行凭据均有冲突。',unbound:'两轮执行凭据警告无法与本案可靠配对。'};
+ return '<aside class="caution" role="alert" data-review-execution="'+side+'">'+msg[side]+
+  '暂停比较和送审，请核对两轮原报告。</aside>';
+}
 function bindReviewPairing(doc,rows,gaps){
  const summary=doc.comparison;
  if(!isRecord(summary))return;
@@ -6661,15 +7020,17 @@ function bindReviewPairing(doc,rows,gaps){
   message='失败记录的编号情况待核实。请核对两轮报告的 failures 列表，必要时用原表重跑。';
  }
  const deltaFor=fieldChangeIndex(doc),signalsFor=reviewSignalIndex(doc,gaps),archiveFor=reviewArchiveIndex(doc,gaps);
+ const executionFor=reviewExecutionIndex(doc,gaps);
  const ambiguous=new Set(Array.isArray(summary.ambiguous)?summary.ambiguous.filter(reviewId):[]);
  const failed=new Set(Array.isArray(summary.failed_ids)?summary.failed_ids.filter(reviewId):[]);
  for(const c of rows){
   const note=ambiguous.has(c.case_id)?'两轮对照中有重复编号，无法按此编号配对。请回查两轮原表。':
    failed.has(c.case_id)?'其中一轮读取或审计失败，无法按此编号配对。请核对两轮失败记录。':'';
-  const delta=deltaFor(c,!!(message||note));
-  const signals=signalsFor(c,!!(message||note));
+  const execution=executionFor(c,!!(message||note));
+  const delta=execution?null:deltaFor(c,!!(message||note));
+  const signals=execution?null:signalsFor(c,!!(message||note));
   const archive=archiveFor(c,!!(message||note));
-  if(message||note||delta||signals||archive)reviewPairing.set(c,{message,note,delta,signals,archive});
+  if(message||note||delta||signals||archive||execution)reviewPairing.set(c,{message,note,delta,signals,archive,execution});
  }
 }
 function reviewPairingNotice(c){
@@ -6712,6 +7073,8 @@ function reviewRowView(c){
 }
 function readReviewRow(r,trace,i){
  const e=r.engineering_audit;
+ const recorded=Array.isArray(r[receiptField])&&!r[receiptField].length?[]:readReceipts(r);
+ const receipts=new Map([...recorded,...executionIssues(r,true)].map(x=>[receiptKey(x),x]));
  if(typeof r.case_id!=='string'||!r.case_id.trim()||
     !legacyResults.has(r.status)||
     (r.legacy_display!=null&&r.legacy_display.status!==r.status)||
@@ -6720,7 +7083,8 @@ function readReviewRow(r,trace,i){
  if(e!=null){
   if(e.original_input?.case_id!=null&&e.original_input.case_id!==r.case_id)
    throw new ReportFormatError('预审行的案例标识与原始输入不一致。');
-  checkEngineeringRecord(e,r.case_id,r.status,r.block_codes?.length>0,null,r.plugins);
+  try{checkEngineeringRecord(e,r.case_id,r.status,r.block_codes?.length>0,null,r.plugins)}
+  catch(error){if(receipts.size)throw receiptFailure([...receipts.values()],e);throw error}
  }
  if(trace!==undefined){
   const t=trace[i];
@@ -6732,6 +7096,7 @@ function readReviewRow(r,trace,i){
  const c={case_id:r.case_id,input_sequence:r.input_sequence,status:r.status,engineering_audit:e,
   block_codes:r.block_codes,review_codes:r.review_codes,finding_fields:r.finding_fields,limited:true};
  if(queryDispute(r))disputedReports.set(e??c,null);
+ bindReceipts(e??c,[...receipts.values()],r);
  if(e&&Object.hasOwn(r,'finding_parameter_paths'))parameterRows.set(c,readParameterLocations(r));
  else if(e&&parameterOrigin(r,true))legacyParameterRows.add(c);
  if(e&&c.block_codes?.includes('V1_unit')&&Object.hasOwn(r,'finding_unit_sources'))
@@ -6805,7 +7170,12 @@ function readBundle(doc){
      !isRecord(item.explain)||item.case_id!==r.case_id||item.input_sequence!==(r.input_sequence??null)||
      item.case_hash!==(r.provenance?.case_hash??null))throw Error();
   const held=queryDispute(item.locate);
+  const local=executionIssues(r),declared=readReceipts(item);
+  const invalid=()=>new ReportFormatError('查询包中的执行凭据冲突标记与原报告不符。请用同一报告重新导出，暂缓送审。');
+  if(declared.length&&!equalReceipts(declared,local))throw invalid();
   function verify(q,mode){
+   if(!equalReceipts(readReceipts(q),declared))throw invalid();
+   bindReceipts(q,local,r);
    if(queryDispute(q)!==held)
     throw new ReportFormatError('快速定位与判据解释的归档警告不一致，请从同一份报告重新导出。');
    if(q?.mode!==mode||q.case_id!==item.case_id||q.case_hash!==item.case_hash||
@@ -6844,6 +7214,7 @@ function readBundle(doc){
   const c=limited?{...r,limited:true}:readFullReport(r);
   if(limited)reportRecord('报告原文',r);
   if(held&&!r.engineering_audit)disputedReports.set(c,r);
+  if(limited)bindReceipts(c,local,r);
   return c;
  });
 }
@@ -7006,7 +7377,8 @@ function batchNav(){
  const items=matchingCases(),at=items.findIndex(x=>x.i===caseIndex);
  const filters=[['all',batchGaps?.hidden.length||batchFailures?'可展示':'全部'],['BLOCK','拦截'],['INCOMPLETE','未完成'],['PASS','通过'],['legacy','旧版']].map(([k,t])=>{
   const total=k==='all'?D.cases.length:D.cases.filter(x=>reportState(x)===k).length;
-  const count=k==='all'?0:D.cases.filter(c=>reportState(c)===k&&disputedReports.has(c.engineering_audit??c)).length;
+  const count=k==='all'?0:D.cases.filter(c=>reportState(c)===k&&
+   (disputedReports.has(c.engineering_audit??c)||receiptRows(c).length)).length;
   const title=count?(k==='PASS'?'原记录 PASS':t)+' '+total+'（待核 '+count+'）':t+' '+total;
   return total?btn('filter',k,statusFilter===k,title):'';
  });
@@ -7020,6 +7392,7 @@ function optionLabel(c,i){
  const place=csvOrigins.get(c);
  return reportPosition(seq,batchGaps?.positions[i]??i+1,!!batchGaps)+' · '+c.case_id+' · '+(c.engineering_audit?.status??'旧版')+
   (disputedReports.has(c.engineering_audit??c)?' · 热凭据待核':'')+
+  (receiptRows(c).length?' · 执行凭据待核':'')+
   (place?.sheet?' · 表 '+place.sheet+' · 第 '+place.line+' 行':'');
 }
 function inputLinks(c,fields){
@@ -9088,7 +9461,20 @@ const checkNames={
  I2_negative_implied_Rws:'反推的绕组热阻非正'
 };
 const fieldNames={Rws:'绕组到定子的热阻',Rsa:'定子到环境的热阻',Rrs:'转子到定子的热阻',Pcu:'铜损',Pfe:'铁损',Peddy:'磁钢涡流损耗',Ta:'环境温度'};
-const hasNoChecks=c=>c.audit.overall_status==='AUDIT_PASS'&&c.coverage.audited_count===0;
+// 旧档的分母只计固定判据。I3/I4 是独立可选项，缺少整案执行声明时不推断未启动。
+function legacyExecution(c){
+ const b=c.consistency??{},launched=new Set(Array.isArray(b.checks_run)?b.checks_run:[]);
+ for(const x of Array.isArray(b.execution)?b.execution:[]){
+  if(x?.executed===true||x?.status==='PARTIAL'||x?.status==='EXECUTED')launched.add(x.check);
+ }
+ const optional=[['I3_multipoint_consistency','I3'],['I4_topology_reduction','I4']]
+  .filter(([id])=>launched.has(id)).map(([,name])=>name);
+ if(optional.length)return '固定判据 0 项，另有 '+optional.join('、')+' 启动';
+ if(b.ran===true||launched.size)return '固定判据 0 项，另有启动记录';
+ if(b.ran===false||Array.isArray(b.checks_run)&&!b.checks_run.length)return '未启动自洽性检查';
+ return '固定判据 0 项，其他执行情况未记录';
+}
+const hasNoChecks=c=>c.audit.overall_status==='AUDIT_PASS'&&!receiptRows(c).length&&c.coverage.audited_count===0;
 function summary(c){
  const {coverage:cv,audit,v}=c;
  const blocks=c.issues.filter(it=>it.severity==='BLOCK');
@@ -9098,12 +9484,12 @@ function summary(c){
  const breakdown=heat+inputs===blockCount&&blockCount>0&&blocks.length===blockCount?
   '<span class="breakdown">'+(heat?'<span>'+heat+' 项热模型矛盾</span>':'')+
   (inputs?'<span>'+inputs+' 项输入未经验证，取值偏乐观</span>':'')+'</span>':'';
- const verdict=hasNoChecks(c)?'口径通过，未做自洽性检查':
+ const verdict=receiptRows(c).length?'原记录待核对':hasNoChecks(c)?legacyExecution(c):
   ({AUDIT_BLOCKED:'数据未通过审计',AUDIT_REVIEW:'需要人工复核',AUDIT_PASS:'已检查的项目通过'}[audit.overall_status]??audit.overall_status);
  return '<div class="panel metrics">'+
   '<div class="metric"><small>审计结论 '+code(audit.overall_status)+'</small><span class="value verdict'+(blockCount?' danger':'')+'">'+esc(verdict)+'</span></div>'+
   '<div class="metric"><small>原校验记录拦截数</small><span class="count"><span class="value'+(blockCount?' danger':'')+'">'+blockCount+'</span>'+breakdown+'</span></div>'+
-  '<div class="metric"><small>自洽性检查</small><span class="value">'+cv.audited_count+'<span class="total"> / '+cv.total+' 项</span></span></div></div>';
+  '<div class="metric"><small>'+(receiptRows(c).length?'原记自洽性检查':'自洽性检查')+'</small><span class="value">'+cv.audited_count+'<span class="total"> / '+cv.total+' 项</span></span></div></div>';
 }
 // Keep the audit's own reference, residual and precision. No thermal calculation here.
 function quantity(value,unit){
@@ -9166,7 +9552,8 @@ function overviewContent(){
   '<p class="next"><strong>下一步</strong>补充同一工况下的绕组温度（Tw），就能核对稳态热平衡，并反推绕组热阻。</p>':'';
  const group=data.every(([x])=>x.code==='V2_optimistic')?'偏乐观的输入':data.every(([x])=>x.code==='V2_conservative')?'按保守值申报的输入':'输入记录';
  const opened=!!c.engineering_audit||data.some(([,i])=>i===issueSel);
- const empty=!part&&c.engineering_audit?(c.engineering_audit.status==='INCOMPLETE'?'<p>仍需复核，请查看尚需核对的字段和判据。</p>':c.engineering_audit.status==='PASS'?'<p>必审项均已完成。其他未审项见判据清单。</p>':''):part?'<p class="muted">'+esc(names[part])+'暂无对应的检查结果。</p>':'';
+ const empty=!part&&c.engineering_audit?(receiptRows(c).length?'<p>执行记录待核对，请查阅冲突路径与判据明细。</p>':
+  c.engineering_audit.status==='INCOMPLETE'?'<p>仍需复核，请查看尚需核对的字段和判据。</p>':c.engineering_audit.status==='PASS'?'<p>必审项均已完成。其他未审项见判据清单。</p>':''):part?'<p class="muted">'+esc(names[part])+'暂无对应的检查结果。</p>':'';
  $('#report').innerHTML=next+(drawn.length?'<div class="evidence">'+drawn.map(issueRow).join('')+'</div>':empty)+
   (data.length?'<details '+(opened?'open':'')+'><summary>'+group+' · '+data.length+' 项</summary><div class="evidence">'+data.map(issueRow).join('')+'</div></details>':'')+
   (c.engineering_audit?'':'<details><summary>未检查的判据 · '+cv.skipped_count+' 项</summary><ul class="compact">'+cv.skipped.map(x=>'<li>'+esc(x.desc)+'<small>'+code(x.check)+' · '+esc(x.reason??'')+(x.missing.length?' 缺少 '+esc(x.missing.join('、')):'')+'</small></li>').join('')+'</ul></details>');
@@ -9174,8 +9561,8 @@ function overviewContent(){
 function overview(){
  if(query)return queryView(query);
  const c=D.cases[caseIndex];
- if(reviewRows.has(c))return toolbar()+reviewPairingNotice(c)+reviewArchiveNotice(c)+reviewRowView(c);
- if(c.limited)return toolbar()+(disputedReports.has(c)?archiveAlert():'')+'<section class="panel auditlist"><h2>'+esc(c.case_id)+' · 旧版报告</h2><p>未记录工程三态。历史结论 '+code(c.audit.overall_status??'未记录')+'</p>'+reportRecord('报告原文',bundle[caseIndex].report)+'</section>';
+ if(reviewRows.has(c))return toolbar()+executionAlert(c)+reviewPairingNotice(c)+reviewArchiveNotice(c)+reviewExecutionNotice(c)+reviewRowView(c);
+ if(c.limited)return toolbar()+executionAlert(c)+(disputedReports.has(c)?archiveAlert():'')+'<section class="panel auditlist"><h2>'+esc(c.case_id)+' · 旧版报告</h2><p>未记录工程三态。历史结论 '+code(c.audit.overall_status??'未记录')+'</p>'+reportRecord('报告原文',bundle[caseIndex].report)+'</section>';
  const hasThermal=c.issues.some(x=>x.code==='I1_kcl_violation');
  const note=hasThermal?'<p class="mapnote">'+
   (c.map.parts.winding==='red'?'绕组温度超差。':'')+
@@ -9183,7 +9570,7 @@ function overview(){
   (c.map.parts.rotor==='orange'?'转子支路仅提示核对涡流损耗去向。':'')+
   '颜色表示核对范围，不能据此认定故障部位。</p>':'';
  const source=alSources.get(c);
- return toolbar()+(alSummary(source?.run,source?.sequence)?.archive_warnings?alManifestAlert():'')+
+ return toolbar()+executionAlert(c)+(alSummary(source?.run,source?.sequence)?.archive_warnings?alManifestAlert():'')+
  (c.engineering_audit?engineeringSummary(c):disputedReports.has(c)?archiveAlert()+archiveSource(c):'<p class="hint">旧版报告 · 工程三态未记录，以下为历史结论。</p>'+summary(c)+pluginNotice(c))+warnings(c)+
  '<div class="grid"><section class="panel"><header class="head"><h2>电机横剖面</h2><span class="diagram-tag">示意图</span></header><div class="graphic"><svg id="svg" viewBox="25 55 677 434" role="img" aria-label="电机横剖面"></svg></div><div class="legend"><span><i class="sw pr"></i>拦截关联</span><span><i class="sw sc"></i>待核线索</span><span><i class="sw"></i>未标注</span></div><div class="part-keys" id="partKeys"></div>'+note+thermalEvidence(c)+'</section>'+
  '<section class="panel"><header class="head"><h2>审计明细</h2></header><div class="detail" id="report"></div></section></div>'+
@@ -9601,6 +9988,10 @@ function alLoadConflict(c){
 // 自动审计中，单案响应只会给出原报告热凭据、清单状态两种冲突。比较视图另有判据路径。
 const alCopyConflict='audit_view_evidence_conflict';
 function alValidSummary(c){
+ if(Object.hasOwn(c,receiptField)){
+  if(c.archive_status!=='archived')return false;
+  try{bindReceipts(c,readReceipts(c))}catch{return false}
+ }
  const single=Object.hasOwn(c,'archive_warning'),multiple=Object.hasOwn(c,'archive_warnings');
  if(!single&&!multiple)return true;
  if(c.archive_status!=='archived'||single&&c.archive_warning!==thermalArchiveCode)return false;
@@ -9609,7 +10000,8 @@ function alValidSummary(c){
   w.code===alCopyConflict&&w.path==='/report';
 }
 function alConflict(c){
- return [c?.archive_warning===thermalArchiveCode?'热凭据冲突':'',c?.archive_warnings?'归档摘要冲突':''].filter(Boolean).join(' · ');
+ return [c?.archive_warning===thermalArchiveCode?'热凭据冲突':'',c?.archive_warnings?'归档摘要冲突':'',
+  c?.[receiptField]?'执行凭据冲突':''].filter(Boolean).join(' · ');
 }
 function alCaseBadge(c,brief=false){
  const s=c.engineering_status||'未知',flag=alConflict(c);
@@ -9637,8 +10029,8 @@ function alCase(c,index){
  (ok?alCaseBadge(c):alTag('归档失败','alwarn'))+
  '</h4>'+(ok?'<div class="alrow"><button data-al-report="'+c.sequence+'">查看报告</button>'+(alDigest(c.case_hash)?rvButton(c.sequence):alTag('仅回查'))+'</div>':'')+'</div>'+
  (al.files.length?'<div class="alRelation" data-al-archived="'+(c.sequence-1)+'"></div>':'')+
- (c.archive_warning?archiveAlert():'')+(c.archive_warnings?alManifestAlert():'')+
- (ok?'<div class="almeta"><b>必审完成 '+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
+ executionAlert(c)+(c.archive_warning?archiveAlert():'')+(c.archive_warnings?alManifestAlert():'')+
+ (ok?'<div class="almeta"><b>'+(c[receiptField]?'原记执行 ':'必审完成 ')+c.required_executed+' / '+c.required_total+'</b> · 全部判据　完整 '+cv.complete+'　部分 '+cv.partial+'　未执行 '+cv.not_executed+'　不适用 '+cv.not_applicable+'</div>'+
  (c.status_reasons.length?'<p>'+esc(c.status_reasons.map(alLabel).join(' · '))+'</p>':''):
  '<p>'+esc(c.failure?.stage)+' · '+esc(alLabel(c.failure?.code))+'</p>')+
  (conflict.length?'<div class="alAttribution"><b>工况声明冲突 · 需复核</b>请核对以下字段是否属于同一负载工况。单轮结论未改变。'+
@@ -9656,7 +10048,7 @@ function alResults(r){
  '<div class="almeta">'+esc(alName(r))+' · '+esc(new Date(r.created_at).toLocaleString('zh-CN',{hour12:false}))+' 本地时间'+'</div>'+
  (r.replayed_from?'<p>重跑自 '+esc(r.replayed_from.run_id.slice(0,8))+'</p>':'')+
  (al.files.length?'<div class="alMatch" id="alArchiveMatch"><strong></strong><span></span></div>':'')+
- '<div class="alstat">'+[[held?'原记录 PASS（待核 '+held+'）':'PASS',alCount(r,'PASS'),held?'alwarn':'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],['必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
+  '<div class="alstat">'+[[held?'原记录 PASS（待核 '+held+'）':'PASS',alCount(r,'PASS'),held?'alwarn':'alok'],['BLOCK',alCount(r,'BLOCK'),'albad'],['INCOMPLETE',alCount(r,'INCOMPLETE'),'alwarn'],[r.cases.some(c=>c[receiptField])?'原记必审执行':'必审完成',r.required_executed+' / '+r.required_total,'']].map(([k,n,t])=>
  '<div>'+k+'<b class="'+t+'">'+n+'</b></div>').join('')+'</div>'+
  alIndex(r,al.diff)+rvLineage(r)+basisBatch(r)+(counts.failed?'<p><strong class="alwarn">'+counts.failed+' 案未归档成功，未计入工程结论。</strong></p>':'')+
  '<div class="alrow">'+(counts.archived?alButton('alReplay','重跑归档并对比','mcopen')+alButton('alBase',al.base?.ref.run_id===r.ref.run_id?'当前基准':'设为基准'):'')+
@@ -9721,7 +10113,8 @@ async function alReadReport(run,sequence){
  const c=alOrigin(run,sequence);
  if(!c)alFail('没有可核对的归档，请重新打开回执。');
  const expected=run.report_view_sha256[sequence-1];
- const {report_json:text,binding:b}=await alPost({action:'report',ref:run.ref,sequence,report_format:'json_text'});
+ const response=await alPost({action:'report',ref:run.ref,sequence,report_format:'json_text'});
+ const {report_json:text,binding:b}=response;
  const reject=()=>alFail('报告与所选轮次、案例或摘要不符，未打开。请核对本机服务版本和原回执。');
  // 仅证据或说明改变时，工程摘要可以相同。直接核对服务发来的脱敏正文，避免二次序列化更改数字。
  if(!b||!alSameRef(b.ref,run.ref)||b.sequence!==sequence||b.case_id!==c.case_id||
@@ -9734,6 +10127,9 @@ async function alReadReport(run,sequence){
   const held=queryDispute(c);
   if(held&&isRecord(e))disputedReports.set(e,report);
   const item=readFullReport(report);
+  if(!equalReceipts(readReceipts(c),readReceipts(response))||
+     !equalReceipts(readReceipts(c),receiptRows(item)))
+   throw new ReportFormatError('归档清单、读档响应与原报告的执行凭据不一致，暂缓送审。');
   if(held&&!e)disputedReports.set(item,report);
   return {item,run,sequence,readOnly:!alDigest(c.case_hash)};
  }catch(e){
@@ -10127,9 +10523,6 @@ function alThermalSources(entry){
  return out.length?'<div class="almeta">'+out.join('')+'</div>':'';
 }
 // 比较副本的冲突只在两轮中出现。能归属到明确一侧、判据和节点时才给出位置。
-const alCopyChecks=new Set(['C1a_flux_linkage','C1b_kt_flux','C1c_back_emf','C1d_bus_voltage_margin',
- 'C2a_copper_loss_ohm','C2b_turn_scaling_R','C2c_slot_fill_factor','C3a_mech_power','C3b_efficiency_closure',
- 'I1_thermal_kcl','I2_implied_resistance','I3_multipoint_consistency','I4_topology_reduction']);
 function alCopyPath(p){
  if(p==='/report'||p==='/checks')return true;
  const m=typeof p==='string'&&/^\/checks\/(\w+)(?:\/nodes\/(?:Tw|Ts|Tr))?$/.exec(p);
@@ -10139,10 +10532,21 @@ function alArchivePair(diff,entry,targets){
  const declared=Object.hasOwn(entry,'archive_warnings'),restricted=entry.engineering_comparability==='archive_evidence_conflict';
  const paired=targets&&!['unpaired','duplicate_identity','missing_pairing_identity'].includes(entry.comparison);
  const expected=new Set(),seen=new Set();
+ let execution=false;
+ const invalid={bad:true,html:'<aside role="alert" class="caution" data-al-archive="unbound">归档警告与两轮记录不符。请重开回执，核对前暂停解释这组变化。</aside>'};
+ // 先核对每侧记录。即使上层声称没有警告，也不能把孤立的冲突当成消除。
+ if(targets)for(const [side,s] of Object.entries(targets)){
+  const trace=Array.isArray(entry[side])?entry[side][0]:entry[side];
+  try{if(!equalReceipts(readReceipts(trace),readReceipts(alSummary(s.run,s.sequence))))return invalid}
+  catch{return invalid}
+ }
  if(paired)for(const [key,s] of Object.entries(targets)){
   const c=alSummary(s.run,s.sequence);
   if(c?.archive_warning)expected.add(key+'|'+thermalArchiveCode+'|/report');
   if(c?.archive_warnings)expected.add(key+'|'+alCopyConflict+'|/report');
+  for(const x of c?.[receiptField]??[]){
+   execution=true;expected.add(key+'|'+receiptCode+'|'+receiptKey(x));
+  }
  }
  if(!declared&&!restricted&&!expected.size){
   // 未配对条目没有两侧警告数组。只标明各自可回查的记录，不从另一轮推断。
@@ -10155,13 +10559,24 @@ function alArchivePair(diff,entry,targets){
   return notes.length?{bad:false,html:'<aside role="alert" class="caution" data-al-archive="single">'+
    notes.join('')+'请单独核对该轮原报告。</aside>'}:null;
  }
- const invalid={bad:true,html:'<aside role="alert" class="caution" data-al-archive="unbound">归档警告与两轮记录不符。请重开回执，核对前暂停解释这组变化。</aside>'};
  const warnings=entry.archive_warnings;
- if(!paired||!Array.isArray(warnings)||!warnings.length||warnings.length>2*(3+4*alCopyChecks.size)||
+ if(!paired||!Array.isArray(warnings)||!warnings.length||warnings.length>expected.size+2*(3+4*alCopyChecks.size)||
     diff.data.comparable!==false||entry.engineering_comparability==='comparable'||
     !entry.engineering_comparability&&!['unavailable','execution_unavailable'].includes(entry.comparison))return invalid;
+ if(execution){
+  // 汇总、对应轮的快照和比较记录须指向同一组冲突，不能混入消除或评分结果。
+  const contextHeld=['operating_context_changed','design_changed'].includes(entry.engineering_comparability);
+  if(!['needs_review','unavailable','execution_unavailable'].includes(entry.comparison)||
+     entry.comparison==='needs_review'&&!restricted&&!contextHeld||entry.changes?.length||entry.coverage_events?.length||entry.basis_changes!=null)
+   return invalid;
+ }
  const rows=[];
  for(const w of warnings){
+  if(validReceipt(w,true)){
+   if(!['before','after'].includes(w.side)||!expected.delete(w.side+'|'+receiptCode+'|'+receiptKey(w)))return invalid;
+   rows.push('<div>'+targets[w.side].title+' · 执行凭据冲突　'+code(w.path)+' '+code(w.check??'整案')+'</div>');
+   continue;
+  }
   if(!isRecord(w)||Object.keys(w).length!==3||!['before','after'].includes(w.side)||
      !targets[w.side].run||![alCopyConflict,thermalArchiveCode].includes(w.code)||!alCopyPath(w.path))return invalid;
   const key=w.side+'|'+w.code+'|'+w.path,thermal=w.code===thermalArchiveCode;
@@ -10171,7 +10586,8 @@ function alArchivePair(diff,entry,targets){
  }
  if(expected.size)return invalid;
  return {bad:false,html:'<aside role="alert" class="caution" data-al-archive="bound">'+rows.join('')+
-  '仅回查冲突部分。其余独立判据的执行、异常与覆盖变化分别列出。</aside>'};
+  (execution?'暂缓送审。请分别核对两轮原报告，暂不判断异常是否消除。':
+   '仅回查冲突部分。其余独立判据的执行、异常与覆盖变化分别列出。')+'</aside>'};
 }
 function alReviewIndex(diff){
  const links=diff.data.entries.map((entry,i)=>{
@@ -11183,6 +11599,7 @@ const pcRules=['margin_K','abs_residual_K'];
 const pcState={runs:[],receipts:[],items:[],find:'',status:'',point:'',result:null,request:0,waiting:false,notice:'',error:false,
  showContext:false,showScore:false,mobile:1,fields:{},checked:{}};
 const pcReasonMap={
+ execution_receipt_conflict:'执行凭据冲突，暂缓送审',
  missing_declaration:'未申报',invalid_declaration:'申报无效',rejected_declaration:'申报被拒收',peer_context_conflict:'方案间口径冲突',context_missing:'待核实共同工况',context_invalid:'工况声明有误',archive_unavailable:'归档不可用',
  point_id_conflict:'工况标识不同',speed_conflict:'转速不符',torque_conflict:'负载不符',cooling_conflict:'冷却条件不符',
  steady_conflict:'稳态条件不符',ambient_conflict:'环境温度不同',current_conflict:'电流声明不符',node_conflict:'温度口径不同',
@@ -11325,8 +11742,10 @@ function pcMetric(c,k,i,span){
 }
 function pcEngineering(c){
  const state=c.engineering_status;
- if(!c.risks?.some(r=>r?.code===thermalArchiveCode))return pcBadge(state);
- return alTag('原记录 '+(state||'未知'),state==='BLOCK'?'albad':'alwarn')+'<span class="pcWarn">热凭据冲突 · 暂停评分</span>';
+ const issues=[c.risks?.some(r=>r?.code===thermalArchiveCode)?'热凭据冲突':'',c[receiptField]?'执行凭据冲突':''].filter(Boolean);
+ if(!issues.length)return pcBadge(state);
+ return alTag('原记录 '+(state||'未知'),state==='BLOCK'?'albad':'alwarn')+
+  '<span class="pcWarn">'+issues.join(' · ')+' · 暂停评分</span>';
 }
 function pcMatrix(data){
  const p=pcState,rows=data.cases;
@@ -11393,7 +11812,7 @@ function pcTrace(i,key){
   const m=key?c.metrics[key]:null;
   return '<section><h4>'+esc((key&&n===0?'参考 · ':'')+c.case_id+' / '+c.design_version)+'</h4>'+
    '<p>'+esc(c.design_id+' · '+c.point_id+' · #'+c.sequence)+'</p>'+
-   (c.risks?.some(r=>r?.code===thermalArchiveCode)?pcEngineering(c):'')+
+   (c[receiptField]||c.risks?.some(r=>r?.code===thermalArchiveCode)?pcEngineering(c):'')+
    (m?'<div class="pcFigure">'+esc(m.value??'—')+' '+esc(m.unit)+'</div>'+
     (key==='margin_K'?'<p>上限 '+esc(c.metrics.limit_C.value)+' °C − 复算 '+esc(c.metrics.model_C.value)+' °C</p>':'')+
     (n===1?'<p>相对参考案 '+esc(c.deltas[key])+' '+esc(m.unit)+'</p>':'')+
@@ -11720,7 +12139,7 @@ function pcSameFields(a,b){
 function pcSameSummary(a,b){
  return isRecord(a)&&isRecord(b)&&['sequence','entry','case_id','archive_status','engineering_status',
   'input_sha256','case_hash','execution_status','required_executed','required_total'].every(k=>a[k]===b[k])&&
-  a.failure?.code===b.failure?.code&&pcSameFields(a.coverage,b.coverage);
+  a.failure?.code===b.failure?.code&&pcSameFields(a.coverage,b.coverage)&&equalReceipts(readReceipts(a),readReceipts(b));
 }
 function pcContextMatches(ctx,sent){
  if(!isRecord(ctx)||!Array.isArray(ctx.reasons))return false;
@@ -11770,6 +12189,9 @@ function pcRowMatches(row,item,i,data){
     !Array.isArray(row.checks)||!Array.isArray(row.events)||!Array.isArray(row.anomalies)||
     !isRecord(row.metrics)||!isRecord(row.deltas))return false;
  const {status,reasons}=row.comparability;
+ const declared=[...readReceipts(data.cases[0]),...readReceipts(row)],conflicts=reasons.filter(r=>r?.code===receiptCode);
+ if(!sameIds([...new Set(declared.map(x=>x.path))],[...new Set(conflicts.map(x=>x.path))]))return false;
+ if(declared.length&&(row.events.length||row.score?.status==='scored'))return false;
  const comparable=data.context.status==='confirmed'&&!data.cases[0].comparability.reasons.length&&!reasons.length;
  if(status!==(i===0?'reference':comparable?'comparable':'incomparable'))return false;
  // 不可比时只能列覆盖变化和依据减弱。参考案本身不产生变化或差值。
@@ -12660,7 +13082,7 @@ function rpCheckIntervals(report,records,source,edge){
 }
 // v1 离线表不能携带本机归档警告。只看所选原案、本案和对应比较边。
 function rpCheckArchive(...rows){
- if(rows.some(r=>isRecord(r)&&(Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
+ if(rows.some(r=>isRecord(r)&&(Object.hasOwn(r,receiptField)||Object.hasOwn(r,'archive_warning')||Object.hasOwn(r,'archive_warnings')||
     r.engineering_comparability==='archive_evidence_conflict')))alFail(alMessages.audit_packet_archive_conflict);
 }
 function rpValidate(data,body,run,source,comparison,reports){
@@ -12672,7 +13094,8 @@ function rpValidate(data,body,run,source,comparison,reports){
  const original=source.cases[body.sequence-1],fresh=run.cases[0];
  ok(ref(source.ref,body.source_ref)&&original.sequence===body.sequence&&original.case_id===fresh.case_id&&
   original.input_sha256===run.revision.source.sha256&&run.cases.length===1&&run.revision.source.case_id===fresh.case_id);
- rpCheckArchive(original,fresh,comparison?.entries?.[0]);
+ const edgeRecord=comparison?.entries?.[0];
+ rpCheckArchive(original,fresh,edgeRecord,edgeRecord?.before,edgeRecord?.after);
  ok(q.version===1&&q.scope==='thermal'&&q.case_alias==='CASE-01'&&q.before.state===original.engineering_status&&q.after.state===fresh.engineering_status);
  const known=(v,map)=>ok(typeof v==='string'&&Object.hasOwn(map,v));
  const choices={

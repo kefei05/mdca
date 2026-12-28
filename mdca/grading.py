@@ -156,6 +156,9 @@ def _match(when: Dict[str, Any], feat: Dict[str, Any], cfg: Dict[str, Any], *, e
 
 
 def grade(report: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from .execution_archive import (EXECUTION_ARCHIVE_FIELD, EXECUTION_HOLD, EXECUTION_RECEIPT_CONFLICT,
+                                    execution_archive_conflicts)
+
     cfg = cfg or load_config()
     feat, exact_margin = _extract_features(report, cfg)
 
@@ -184,7 +187,7 @@ def grade(report: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None) -> Dict[
         hit = {"tier": "manual", "rule": "C2_forced",
                "reason": "原状态为 REVIEW/UNKNOWN，按 C2 强制降为人工复核"}
 
-    return {
+    grading = {
         "tier": hit["tier"],
         "tier_label": TIER_LABEL[hit["tier"]],
         "rule": hit["rule"],
@@ -192,6 +195,14 @@ def grade(report: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None) -> Dict[
         "grading_version": cfg.get("version"),
         "features": feat,
     }
+    conflicts = execution_archive_conflicts(report)
+    if conflicts:
+        grading[EXECUTION_ARCHIVE_FIELD] = conflicts
+        grading["legacy_grade"] = {key: grading[key] for key in ("tier", "tier_label", "rule", "reason")}
+        if grading["tier"] == "external":
+            grading.update(tier="manual", tier_label=TIER_LABEL["manual"], rule=EXECUTION_RECEIPT_CONFLICT,
+                           reason=EXECUTION_HOLD)
+    return grading
 
 
 # --------------------------------------------------------------------------
@@ -324,6 +335,7 @@ def _validate_grading_report(report):
 
 
 def _grading_lines(reports, cfg):
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_HOLD
     from .thermal_receipt import thermal_receipt_warning
 
     yield "=" * 78
@@ -333,30 +345,36 @@ def _grading_lines(reports, cfg):
     states, tiers = Counter(), Counter()
     for rep in reports:
         graded = grade(rep, cfg)
+        conflicts = graded.get(EXECUTION_ARCHIVE_FIELD, ())
+        legacy_grade = graded.get("legacy_grade", graded)
         legacy = graded["features"]["overall_status"]
         result = rep.get("engineering_audit")
         state, reasons = engineering_state(
             result, legacy, case_id=rep.get("case_id"), consistency=rep.get("consistency"),
             blocked=graded["features"]["blocked"] or bool(graded["features"]["block_codes"]))
         states[state] += 1
-        tiers[graded["tier"]] += 1
+        tiers[legacy_grade["tier"]] += 1
         warning = thermal_receipt_warning(rep)
         state_text = f"工程状态 {state}"
         review = external_review(state, graded["tier"])
-        if warning:
+        if warning or conflicts:
             saved_status = result.get("status") if isinstance(result, dict) else None
             if saved_status in ("PASS", "BLOCK", "INCOMPLETE"):
                 state_text = f"原记录工程状态 {saved_status}"
                 if saved_status != state:
                     state_text = f"读档工程状态 {state} · {state_text}"
-            if state == "PASS":
+            if warning and state == "PASS":
                 review = "暂缓送审，核对存档热证据"
+        if conflicts:
+            review = EXECUTION_HOLD
         yield (f"{str(rep.get('case_id'))[:32]} · {state_text} · {review}"
-               f" · 旧版状态 {legacy} · 旧版分级 {graded['tier_label']} · 旧版规则 {graded['rule']}")
+               f" · 旧版状态 {legacy} · 旧版分级 {legacy_grade['tier_label']} · 旧版规则 {legacy_grade['rule']}")
         if reasons:
             yield "  工程原因 " + "、".join(reasons)
         if warning:
             yield f"  存档热证据存在矛盾或缺损（{warning}），请核对原报告"
+        for conflict in conflicts:
+            yield f"  执行凭据冲突 · {conflict['path']} · {conflict['check'] or '整案'}"
         features = graded["features"]
         note = winding_limit_note(result)
         if note:

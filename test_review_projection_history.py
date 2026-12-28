@@ -126,7 +126,17 @@ class ReviewProjectionHistoryTest(unittest.TestCase):
                 other["block_codes"] = ["V1_unit"]
                 other["fingerprints"].append("V1_unit[known]")
                 result = compare_reports(_packet(old), _packet(other))
+                if problem in ("executed", "duplicate", "checks-type"):
+                    conflict, = result["execution_archive_conflicts"]
+                    self.assertTrue(conflict["before"])
+                    self.assertEqual(conflict["after"], [])
+                    self.assertEqual(result["unchanged_count"], 0)
                 change, = result["changes"]
+                if problem in ("executed", "duplicate", "checks-type"):
+                    state = change["engineering"]
+                    self.assertEqual(state["comparison"], "unknown")
+                    self.assertEqual(state["before"], {"status": old["engineering_audit"]["status"]})
+                    self.assertEqual(state["after"], {"status": other["engineering_audit"]["status"]})
                 self.assertEqual(change["findings_removed"], [])
                 self.assertEqual(change["findings_added"], ["BLOCK:V1_unit"])
                 self.assertEqual(change["fields"]["fingerprints"], [[], ["V1_unit[known]"]])

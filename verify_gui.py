@@ -88,6 +88,7 @@ def _electrical_reports():
         return {"schema": "1.0", "generated_by": "review.py", "rows": [row]}
     return {"precise": report(output=300.12345, losses=30.0625),
             "currentLocate": build_query_bundle(report(current=0))["cases"][0]["locate"],
+            "currentExplain": bundle["explain"]["C2a_copper_loss_ohm"],
             "dual": report(), "zero": report(current=0), "rejected": report(rms="mA"),
             "unused_bad": report(peak="mA"), "tagged": report(tagged=True),
             "wrong": report(eta=80), "closed": report(eta=1000 / 11),
@@ -153,7 +154,7 @@ def _temperature_limit_reports():
             "bundle": bundle}
 
 
-def _compact_thermal_reviews():
+def _compact_thermal_reviews(bundle=None):
     """同一申报的预审摘要。冲突来自显式注入的报告副本，比较仍走正式接口。"""
     from unittest.mock import patch
     from mdca import parse_case_doc, review
@@ -167,9 +168,32 @@ def _compact_thermal_reviews():
                 "trace": [row["trace"]], "rows": [review._review_json_row(row, None)],
                 "failures": [], "duplicate_ids": []}
 
-    normal, held = [project(item["report"]) for item in _disputed_bundle()["cases"]]
+    normal, held = [project(item["report"]) for item in (bundle or _disputed_bundle())["cases"]]
     return [{**held, "comparison": compare_reports(normal, held)},
             {**normal, "comparison": compare_reports(held, normal)}]
+
+
+def _execution_examples():
+    """同一合成输入。第二份仅改变执行声明，保留审计记录和原始工程状态。"""
+    from copy import deepcopy
+    from mdca import audit, parse_case_doc
+
+    first = _interval_reports()[1]
+    second = deepcopy(first)
+    first["input_sequence"], second["input_sequence"] = 1, 2
+    second["consistency"]["ran"] = False
+    bundle = build_query_bundle({"schema": "1.0", "reports": [first, second]})
+    doc = next(row["input"] for row in cases() if row["id"] == "T11")
+    partial = audit(parse_case_doc(doc, "synthetic"), plugins=(), purpose="thermal")
+    old = deepcopy(next(row["input"] for row in cases() if row["id"] == "T10"))
+    old["operating_points"] = [{"P_kW": 1, "Tw_calc": 30, "Tw_exp": 30},
+                               {"P_kW": 2, "Tw_calc": 31, "Tw_exp": 31}]
+    old["topology_spec"] = {"Req_w": 1, "Req_sr": 2, "Rfc": 0.2}
+    optional = audit(parse_case_doc(old, "synthetic"), plugins=(), purpose="thermal")
+    optional.pop("engineering_audit")
+    return {"bundle": bundle, "reviews": _compact_thermal_reviews(bundle),
+            "optional": optional,
+            "partialCase": build_query_bundle(partial)["cases"][0]["locate"]}
 
 
 def _disputed_bundle():
@@ -651,6 +675,38 @@ const entry=pair.data.entries[idx];
   record.archive_warnings[1].path='/checks/untrusted';
   probe.innerHTML=alChange(record,idx);
   check(probe.querySelector('[data-al-archive="unbound"]')&&!probe.innerHTML.includes('untrusted'),'archive-path');
+  // 执行警告与热警告可同时出现。设计或工况改变只限制比较，不撤掉两侧回查。
+  const receipt={code:'execution_receipt_conflict',path:'/consistency/ran',check:'I1_thermal_kcl'};
+  const field='execution_archive_conflicts';
+  const orphan=structuredClone(pair.data.entries[idx]);
+  orphan.after[field]=[receipt];
+  orphan.coverage_events=[{code:'anomaly_resolved',path:'/checks/I1_thermal_kcl'}];
+  al.diff=pair;
+  probe.innerHTML=alChange(orphan,idx);
+  check(probe.querySelector('[data-al-archive="unbound"]')&&!probe.textContent.includes('异常消除'),'receipt-trace-only');
+  al.diff=shadow;
+  summary[field]=[receipt];
+  record.after[field]=[structuredClone(receipt)];
+  record.archive_warnings[1]={side:'after',...receipt};
+  Object.assign(record,{changes:[],coverage_events:[],basis_changes:null,comparison:'needs_review'});
+  alCheckRun(shadow.after);
+  probe.innerHTML=alCase(summary,seq-1);
+  check(probe.querySelector('[data-execution-warning]')?.textContent.includes('/consistency/ran')&&
+    probe.querySelector('[data-archive-warning]'),'execution-and-thermal');
+  for(const mode of ['archive_evidence_conflict','operating_context_changed','design_changed']){
+   record.engineering_comparability=mode;
+   probe.innerHTML=alChange(record,idx);
+   check(probe.querySelector('[data-al-archive="bound"]')?.textContent.includes('暂缓送审')&&
+     probe.querySelectorAll('[data-al-side]').length===2,'receipt-context-'+mode);
+  }
+  record.coverage_events=[{code:'anomaly_resolved',path:'/checks/I1_thermal_kcl'}];
+  probe.innerHTML=alChange(record,idx);
+  check(probe.querySelector('[data-al-archive="unbound"]')&&!probe.textContent.includes('已消除'),'receipt-forged-event');
+  record.coverage_events=[];
+  record.after[field][0].path='/consistency/checks_run';
+  probe.innerHTML=alChange(record,idx);
+  check(probe.querySelector('[data-al-archive="unbound"]'),'receipt-wrong-trace');
+  delete summary[field];
   delete summary.archive_warning;
   summary.archive_warnings=[{code:projection,path:'/report'}];
   probe.innerHTML=alCase(summary,seq-1);
@@ -1124,6 +1180,170 @@ click('#tabs [data-v="0"]');
   dt.items.add(new File([JSON.stringify(payload)],'audit.json'));
   el.files=dt.files;await el.onchange();
  };
+ // 执行凭据冲突只影响送审资格，保留同一条记录原来的状态和证据。
+ {
+  const {bundle:source,reviews,partialCase,optional}=__EXECUTION_EXAMPLES__;
+  const [clean,held]=source.cases,key='execution_archive_conflicts',i1='I1_thermal_kcl';
+  const alert=()=>find('#pane [data-execution-warning][role=alert]'),verdict=()=>find('#pane .verdict');
+  const stopped=(path,state='PASS')=>alert()?.textContent.includes('暂缓送审')&&
+   alert().textContent.includes(path)&&verdict()?.dataset.state===state&&
+   verdict().textContent.includes('原记录 '+state)&&!verdict().textContent.includes('通过');
+  await open(held.report);
+  check(stopped('/consistency/ran')&&alert().textContent.includes(i1)&&
+   alert().textContent.includes('false')&&find('#pane [data-thermal-scope]'),'receipt-run');
+  const tone=getComputedStyle(verdict()).getPropertyValue('--tone');
+  for(const [side,removed,total] of [['audited','skipped',1],['skipped','audited',1]]){
+   const cv={[side+'_count']:2,total};
+   const raw={consistency:{coverage:cv}};
+   const paths=executionIssues(raw).map(x=>x.path);
+   check(paths.includes('/consistency/coverage/total')&&paths.includes('/consistency/coverage/'+side+'_count'),
+    'receipt-bounds-'+removed);
+   cv.total=11;
+   check(!executionIssues(raw).length,'receipt-sparse-'+side);
+  }
+  check(executionIssues({consistency:{ran:false,coverage:{audited_count:2}}})
+    .some(x=>x.path==='/consistency/ran'&&x.check===null),'receipt-only-count');
+  const duplicateRequired=structuredClone(clean.report);
+  duplicateRequired.engineering_audit.required_checks.push(i1);
+  check(executionIssues(duplicateRequired).some(x=>x.path==='/engineering_audit/required_checks'&&x.check===i1),
+   'receipt-required-id');
+  for(const id of [i1,'I2_implied_resistance']){
+   const raw=structuredClone(clean.report),e=raw.engineering_audit;
+   e.checks.find(x=>x.check===id).executed=false;
+   const local=executionIssues(raw);
+   check(local.length&&local.every(x=>x.check===id),'receipt-local-count');
+   e.coverage.required_executed=0;
+   check(executionIssues(raw).some(x=>x.path==='/engineering_audit/coverage/required_executed'&&x.check===null),
+    'receipt-also-global');
+  }
+  for(const [coverage,field] of [[{total:1},'total'],[{audited_count:1},'audited_count'],
+   [{skipped_count:8},'skipped_count'],[{total:11,skipped_count:10},'total'],[{total:11},null],[{},null]]){
+   const raw=structuredClone(clean.report);
+   raw.consistency.coverage=coverage;
+   const issues=executionIssues(raw);
+   check(field?issues.some(x=>x.path==='/consistency/coverage/'+field):!issues.length,'receipt-sparse-details');
+  }
+  for(const [field,value] of [['declared',false],['declared',0],['declared','false'],['required',1],['status','FAIL']]){
+   const raw=structuredClone(clean.report);
+   for(const rows of [raw.consistency.execution,raw.engineering_audit.checks]){
+    rows.find(x=>x.check===i1).nodes.Tw[field]=value;
+   }
+   const paths=executionIssues(raw).filter(x=>x.check===i1&&x.path.endsWith('/nodes/Tw/'+field)).map(x=>x.path);
+   check(paths.some(x=>x.startsWith('/consistency/execution/'))&&paths.some(x=>x.startsWith('/engineering_audit/checks/')),
+    'receipt-node-'+field);
+  }
+  for(const [k,change] of Object.entries({
+   empty:r=>r.checks_run=[],duplicate:r=>r.checks_run.push(i1),missing:r=>r.checks_run.pop(),
+   extra:r=>r.checks_run.push('C3b_efficiency_closure'),invalid:r=>r.checks_run=true
+  })){
+   const raw=structuredClone(clean.report);
+   change(raw.consistency);await open(raw);
+   check(stopped('/consistency/checks_run'),'receipt-'+k);
+  }
+  for(const keep of [true,false]){
+   const raw=structuredClone(clean.report),r=raw.consistency;
+   if(keep)r.checks_run.reverse();
+   else {delete r.checks_run;delete r.ran;delete r.execution}
+   await open(raw);
+   check(!alert()&&verdict()?.innerText.includes('通过')&&tone!==getComputedStyle(verdict()).getPropertyValue('--tone'),
+    'receipt-compatible');
+  }
+  for(const q of [held.locate,held.explain[i1]]){
+   await open(q);
+   check(stopped('/consistency/ran')&&query?.mode===q.mode,'receipt-single-'+q.mode);
+  }
+  for(const q of [clean.locate,clean.explain[i1]]){
+   const older=structuredClone(q);
+   older.coverage.executed=[];
+   await open(older);
+   check(stopped('/coverage/executed')&&query?.mode===q.mode,'receipt-standalone-'+q.mode);
+   await open(q);
+   check(!alert()&&verdict()?.textContent.includes('通过'),'receipt-standalone-clean');
+  }
+  const countClash=structuredClone(clean.locate);
+  countClash.coverage.required_total=9;
+  await open(countClash);
+  check(stopped('/coverage/required_total'),'receipt-query-count');
+  const badFlag=structuredClone(clean.explain[i1]);
+  badFlag.check.executed='false';
+  await open(badFlag);
+  check(stopped('/check/executed'),'receipt-query-flag');
+  for(const [field,value] of [['declared',false],['required',1],['status','FAIL']]){
+   const copy=structuredClone(clean.explain[i1]);
+   delete copy.coverage.required_nodes;
+   copy.check.nodes.Tw[field]=value;
+   await open(copy);
+   check(stopped('/check/nodes/Tw/'+field),'receipt-query-node-'+field);
+  }
+  {
+   const copy=structuredClone(clean.explain[i1]);
+   delete copy.check.nodes.Tw.required;
+   await open(copy);
+   check(!alert()&&verdict()?.textContent.includes('通过'),'receipt-node-absent');
+   copy.check.nodes.Tw.status='SKIPPED';
+   await open(copy);
+   check(stopped('/coverage/required_nodes_executed'),'receipt-query-inventory');
+   delete copy.check.nodes.Tw.status;
+   copy.check.nodes.Tw.declared=false;
+   await open(copy);
+   check(stopped('/check/nodes/Tw/declared'),'receipt-query-completed-undeclared');
+  }
+  await open(partialCase);
+  check(!alert()&&query?.coverage.executed.includes(i1)&&query.unreviewed_checks.includes(i1),'receipt-partial');
+  const falseFull=structuredClone(partialCase);
+  falseFull.coverage.required_fully_executed.push(i1);
+  await open(falseFull);
+  check(stopped('/unreviewed_checks','BLOCK'),'receipt-false-full');
+  const legacy=structuredClone(held.report);
+  delete legacy.engineering_audit;
+  legacy.audit.overall_status='AUDIT_PASS';
+  await open(legacy);
+  check(alert()&&find('#pane .metrics').textContent.includes('AUDIT_PASS')&&
+   !find('#pane .metrics').textContent.includes('通过'),'receipt-legacy');
+  await open(optional);
+  check(!alert()&&find('#pane .metrics').textContent.includes('I3、I4 启动'),'receipt-legacy-optional');
+  const missing=structuredClone(optional);
+  for(const key of ['ran','checks_run','execution'])delete missing.consistency[key];
+  await open(missing);
+  check(!alert()&&find('#pane .metrics').textContent.includes('其他执行情况未记录'),'receipt-legacy-missing');
+  const mismatch=structuredClone(clean.report);
+  mismatch.engineering_audit.coverage.required_executed=0;
+  await open(mismatch);
+  check(find('#importNotice').textContent.includes('执行凭据冲突')&&
+   find('#importNotice').textContent.includes('暂缓送审'),'receipt-strict-pass');
+  await open(source);
+  check(bundle?.length===2&&!alert()&&find('[data-action="filter"][data-v="PASS"]').textContent.includes('待核 1'),
+   'receipt-batch');
+  change(find('#choose'),'1');
+  for(const tab of ['locate','explain','audit']){
+   click('[data-action=section][data-v="'+tab+'"]');
+   check(stopped('/consistency/ran')&&section===tab&&!find('#pane [data-archive-warning]'),'receipt-view-'+tab);
+  }
+  const prior=bundle;
+  for(const kind of ['missing','path','check']){
+   const bad=structuredClone(source),q=bad.cases[1].explain[i1];
+   if(kind==='missing')delete q[key];
+   else q[key][0][kind]='SYN-INJECT';
+   await open(bad);
+   check(bundle===prior&&stopped('/consistency/ran')&&!find('#importNotice').textContent.includes('SYN-INJECT'),'receipt-bind');
+  }
+  const both=structuredClone(block);
+  both.consistency.ran=false;
+  await open(both);
+  check(stopped('/consistency/ran','BLOCK')&&find('#pane #checks'),'receipt-block');
+  for(const [idx,doc] of reviews.entries()){
+   await open(doc);
+   const side=idx?'before':'after';
+   check(find('#pane [data-review-execution="'+side+'"]')&&!!alert()===!idx,'receipt-review-'+side);
+  }
+  const slim=structuredClone(reviews[1]);
+  delete slim.comparison;slim.rows[0].checks_run=[];
+  await open(slim);
+  check(stopped('/checks_run'),'receipt-review-compact');
+  delete slim.rows[0].checks_run;
+  await open(slim);
+  check(!alert()&&verdict()?.dataset.state==='PASS','receipt-review-legacy');
+ }
  // 同一案例名、输入哈希和原状态，归档冲突必须只出现在第二条。
  {
   const archived=__DISPUTED__,[a,b]=archived.cases;
@@ -1427,12 +1647,29 @@ click('#tabs [data-v="0"]');
    // 执行与不适用、必审未执行清单或适用性冲突时，只撤下对应取值旁注。
    for(const [id,bad,good] of [['C2a_copper_loss_ohm','[data-copper-source]','[data-efficiency-basis]'],
       ['C3b_efficiency_closure','[data-efficiency-basis]','[data-copper-source]']]){
-    for(const field of ['applicable','required_unreviewed','not_applicable']){
+    for(const field of ['applicable','required_unreviewed','not_applicable','required_fully_executed']){
      const copy=structuredClone(set.dual),e=copy.engineering_audit;
      if(field==='applicable')e.checks.find(x=>x.check===id).applicable=false;
      else e.coverage[field].push(id);
+     const issues=executionIssues(copy);
+     check(issues.length&&issues.every(x=>x.check===id),'receipt-local-only');
      await open(copy);
      check(find('#importNotice').textContent.includes('读取失败')||!at(bad)&&at(good),'coverage-clash');
+     if(field.startsWith('required_')){
+      for(const source of id.startsWith('C2a')?[set.explain,set.locate]:[set.currentExplain]){
+       const q=structuredClone(source);
+       q.coverage[field].push(id);
+       q.execution_archive_conflicts=issues;
+       const warnings=queryReceipts(q);
+       check(warnings.length&&warnings.every(x=>x.check===id),'receipt-query-local-only');
+       await open(q);
+       check(!find('#importNotice').textContent.includes('读取失败')&&at(good)&&
+        at('[data-execution-warning]')?.textContent.includes(id),'receipt-query-evidence');
+       q.coverage.required_executed=0;
+       check(queryReceipts(q).some(x=>x.check===null&&x.path==='/coverage/required_executed'),
+        'receipt-query-real-count');
+      }
+     }
     }
    }
    const projection=structuredClone(set.zero);
@@ -2442,6 +2679,7 @@ click('#tabs [data-v="0"]');
             "__LOSS_REPORTS__", json.dumps(_loss_reports())).replace(
     "__LIMIT_REPORTS__", json.dumps(_temperature_limit_reports())).replace(
     "__THERMAL_REVIEWS__", json.dumps(_compact_thermal_reviews())).replace(
+    "__EXECUTION_EXAMPLES__", json.dumps(_execution_examples())).replace(
     "__DISPUTED__", json.dumps(_disputed_bundle())).replace(
     "__INTERVAL_REPORTS__", json.dumps(_interval_reports())).replace("__SCOPES__", json.dumps(PURPOSES)).replace("__LEGACY__", json.dumps(build_query_bundle({
     "schema": "1.0", "case_id": "LEG-A", "audit": {"overall_status": "AUDIT_PASS"},

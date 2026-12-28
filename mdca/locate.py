@@ -59,6 +59,8 @@ def select_case(entries, case_id=None, sequence=None):
 
 
 def _context(entry):
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, execution_archive_conflicts
+
     report, engineering = entry["report"], entry["engineering_audit"] or {}
     original = engineering.get("original_input")
     provenance = report.get("provenance") or {}
@@ -82,6 +84,9 @@ def _context(entry):
     warning = thermal_receipt_warning(report)
     if warning:
         result["archive_warning"] = warning
+    conflicts = execution_archive_conflicts(report)
+    if conflicts:
+        result[EXECUTION_ARCHIVE_FIELD] = conflicts
     return result
 
 

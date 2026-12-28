@@ -91,6 +91,25 @@ class AuditPacketArchiveTests(unittest.TestCase):
         self.assertEqual((failure.exception.status, failure.exception.code), (HTTPStatus.CONFLICT, code))
         self.assertEqual(hashes(), saved)
 
+    def test_packet_refuses_missing_required_execution_state_without_rewriting_archive(self):
+        before = self.archive(document())
+        for node in (None, "Tw"):
+            with self.subTest(node=node):
+                def omit_status(report):
+                    for rows in (report["consistency"]["execution"], report["engineering_audit"]["checks"]):
+                        row = next(item for item in rows if item["check"] == _I1)
+                        record = row["nodes"][node] if node else row
+                        record.pop("status", None)
+
+                if node is None:
+                    with self.assertRaises(AuditLoopError) as failure:
+                        self.revise(before, report_change=omit_status)
+                    self.assertEqual((failure.exception.status, failure.exception.code),
+                                     (HTTPStatus.CONFLICT, "audit_archive_mismatch"))
+                else:
+                    after = self.revise(before, report_change=omit_status)
+                    self.assert_refused(before, after, code="audit_archive_mismatch")
+
     def test_both_pass_still_cannot_export_if_either_thermal_receipt_conflicts(self):
         for side in ("before", "after"):
             with self.subTest(side=side):

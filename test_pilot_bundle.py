@@ -42,8 +42,8 @@ class PilotBundleTest(unittest.TestCase):
                     "README.md"}
         expected.update("mdca/" + name + ".py" for name in pilot_bundle.MODULES)
         self.assertEqual(files, expected)
-        self.assertEqual(len(pilot_bundle.MODULES), 29)
-        essential = {"audit_core", "audit_result", "check_catalog", "engineering_display", "precision",
+        self.assertEqual(len(pilot_bundle.MODULES), 30)
+        essential = {"audit_core", "audit_result", "check_catalog", "engineering_display", "execution_archive", "precision",
                      "thermal_interval_coverage", "thermal_receipt"}
         self.assertTrue(essential <= set(pilot_bundle.MODULES))
         for line in (self.path / "SHA256SUMS").read_text(encoding="utf-8").splitlines():

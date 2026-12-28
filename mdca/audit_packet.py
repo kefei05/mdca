@@ -9,6 +9,7 @@ from .audit_loop import (
 from .audit_core import _norm_unit
 from .audit_result import THERMAL_REQUIRED
 from .audit_revision import _FIELDS, _catalog, _interval_unit_change, _prepare
+from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
 from .replay import ReplayError
 from .replay_compare import ARCHIVE_EVIDENCE_CONFLICT, AUDIT_VIEW_EVIDENCE_CONFLICT, _canonical
 from .thermal_receipt import INVALID_THERMAL_EQUILIBRIUM
@@ -44,7 +45,7 @@ _EVENTS = {"coverage_lost", "coverage_gained", "anomaly_resolved",
 _COMPARABILITY = {"comparable", "measurement_basis_changed", "operating_context_changed",
                   "configuration_changed", "version_changed", "context_unavailable",
                   "pairing_not_verified", "design_changed"}
-_ARCHIVE_CONFLICT_CODES = (INVALID_THERMAL_EQUILIBRIUM, AUDIT_VIEW_EVIDENCE_CONFLICT)
+_ARCHIVE_CONFLICT_CODES = (INVALID_THERMAL_EQUILIBRIUM, AUDIT_VIEW_EVIDENCE_CONFLICT, EXECUTION_RECEIPT_CONFLICT)
 _FIELD_BY_NAME = {field.split(".")[1]: field for field in _FIELDS_AND_UNITS}
 _FIELD_BY_NAME.update(Tw_uncertainty="reported.Tw_unc", Tr_uncertainty="reported.Tr_unc")
 
@@ -129,6 +130,8 @@ class _Projection:
             for node, item in sorted(check.get("nodes", {}).items()):
                 if self.choose(node, _NODES) is None:
                     continue
+                if "status" not in item:
+                    raise _mismatch()
                 nodes.append({"node": node, "status": self.choose(item["status"], _STATUS),
                               "required": item.get("required") is True,
                               "reason": self.choose(item.get("reason"), _REASONS),
@@ -148,6 +151,8 @@ class _Projection:
             if check_id == "I2_implied_resistance" and rws is not None:
                 resistance = {"value_K_per_W": self.number(rws),
                               "threshold_K_per_W": self.number(measured.get("threshold"))}
+            if "status" not in check:
+                raise _mismatch()
             checks.append({"check_id": check_id, "status": self.choose(check["status"], _STATUS),
                            "required": check.get("required") is True,
                            "reason": self.choose(check.get("reason"), _REASONS),
@@ -344,7 +349,7 @@ def revision_interval_reviews(root, run, catalog):
 
 
 def _has_archive_conflict(record):
-    return (record.get("archive_warning") in _ARCHIVE_CONFLICT_CODES
+    return (bool(record.get(EXECUTION_ARCHIVE_FIELD)) or record.get("archive_warning") in _ARCHIVE_CONFLICT_CODES
             or record.get("engineering_comparability") == ARCHIVE_EVIDENCE_CONFLICT
             or any(warning.get("code") in _ARCHIVE_CONFLICT_CODES for warning in record.get("archive_warnings", ())))
 

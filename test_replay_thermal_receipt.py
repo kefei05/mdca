@@ -18,6 +18,7 @@ from test_thermal_receipt import _rotor_document
 _THERMAL = "invalid_thermal_equilibrium"
 _VIEW = "audit_view_evidence_conflict"
 _RESTRICTED = "archive_evidence_conflict"
+_EXECUTION = "execution_receipt_conflict"
 _I1 = "I1_thermal_kcl"
 _I1_PATH = "/checks/" + _I1
 _I2 = "I2_implied_resistance"
@@ -207,6 +208,7 @@ class ReplayReceiptEvidenceTests(unittest.TestCase):
 
     def test_old_report_without_check_proof_cannot_establish_resolution(self):
         doc = document(bad_i1=True)
+        expected_warnings = []
 
         def no_scope(variant):
             def change(report):
@@ -218,9 +220,16 @@ class ReplayReceiptEvidenceTests(unittest.TestCase):
                     del engineering["coverage"]
                 elif variant == "empty":
                     engineering["checks"] = []
+                    expected_warnings.extend(
+                        {"side": "after", "code": _EXECUTION, "path": "/engineering_audit/checks", "check": check}
+                        for check in (_I1, _I2))
                 else:
                     checks = engineering["checks"]
-                    checks.append(deepcopy(checks[-1]))
+                    position = len(checks)
+                    checks.append(deepcopy(next(check for check in checks if check["check"] == _I1)))
+                    expected_warnings.extend(
+                        {"side": "after", "code": _EXECUTION, "path": f"{path}/{position}/check", "check": _I1}
+                        for path in ("/consistency/execution", "/engineering_audit/checks"))
             return change
 
         def projected(view):
@@ -233,13 +242,19 @@ class ReplayReceiptEvidenceTests(unittest.TestCase):
         before = self.archive(doc)
         for variant in ("missing", "empty", "duplicate"):
             with self.subTest(variant=variant):
+                expected_warnings.clear()
                 after = self.archive(doc, change_report=no_scope(variant), change_view=projected)
                 result = self.compare(before, after)
                 entry, = result["comparison"]["entries"]
                 self.assertFalse(result["comparison"]["comparable"])
-                self.assertEqual(entry["engineering_comparability"], "context_unavailable")
+                expected = "context_unavailable" if variant == "missing" else _RESTRICTED
+                self.assertEqual(entry["engineering_comparability"], expected)
                 self.assertEqual(entry["after"]["engineering_status"], "UNKNOWN" if variant == "missing" else "BLOCK")
-                self.assertNotIn("archive_warnings", entry)
+                if variant == "missing":
+                    self.assertNotIn("archive_warnings", entry)
+                else:
+                    self.assertEqual(entry["archive_warnings"], expected_warnings)
+                    self.assertEqual(entry["comparison"], "needs_review")
                 self.assertEqual(entry["coverage_events"], [])
                 self.assertFalse(any(change["path"].startswith(_I1_PATH) for change in entry["changes"]))
                 self.assertNotIn("999", json.dumps(entry["changes"]))

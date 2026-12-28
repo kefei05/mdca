@@ -408,6 +408,7 @@ def _verified_winding_limit_evidence(report, engineering, document):
 
 
 def _snapshot(run, sequence, context):
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
     from .thermal_receipt import thermal_receipt_warning
 
     summary = run["summary"]
@@ -427,6 +428,8 @@ def _snapshot(run, sequence, context):
         facts["method_conflict:Tref:effective"]["/input/params/Tref"] = tref
     if not engineering or case["execution_status"] != "COMPLETED":
         reasons.append(_reason("archive_unavailable"))
+    if case.get(EXECUTION_ARCHIVE_FIELD):
+        reasons.extend(_reason(EXECUTION_RECEIPT_CONFLICT, item["path"]) for item in case[EXECUTION_ARCHIVE_FIELD])
     if _record(case["failure"]).get("code") == "duplicate_case_id":
         reasons.append(_reason("duplicate_case_identity"))
     temperature_known = bool(facts["node_conflict"]) and not any(
@@ -498,6 +501,10 @@ def _unique_reasons(reasons):
 
 def _events(reference, target, comparable):
     """分别记录判据和节点覆盖，依据变弱时不确认异常消除。"""
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
+    if any(case.get(EXECUTION_ARCHIVE_FIELD) for case in (reference, target)):
+        return []
     events = []
 
     def add(code, check_id, before, after, path, **extra):

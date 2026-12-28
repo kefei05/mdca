@@ -296,6 +296,10 @@ def enrich_comparison(old, new, comparison):
     entry = next((entry for entry in entries if isinstance(entry.get("before"), dict)), None)
     if entry is None:
         return comparison
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
+    if any(entry[side].get(EXECUTION_ARCHIVE_FIELD) for side in ("before", "after")):
+        return comparison
     before_sequence = entry["before"]["case_sequence"]
     if direct and before_sequence != source["sequence"]:
         return comparison

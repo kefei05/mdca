@@ -688,10 +688,13 @@ def _query_electrical_findings(check, row, consistency, finding):
 def _query_electrical_record(result, entry, check, finding):
     """仅采纳工程判据与电磁执行凭据一致的现代存档。"""
     from .audit_result import _same_input
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
 
     engineering = _query_record(entry["engineering_audit"])
     original = _query_record(engineering.get("original_input"))
-    if (result.get("archive_warning") or not result.get("original_inputs_available")
+    if (result.get("archive_warning") or any(conflict["check"] in (None, check)
+                                              for conflict in result.get(EXECUTION_ARCHIVE_FIELD, ()))
+            or not result.get("original_inputs_available")
             or not result.get("case_id") or original.get("case_id") != result["case_id"]):
         return {}, {}
     row = _query_check_row(engineering.get("checks"), check)
@@ -850,6 +853,7 @@ def _query_finding_text(finding):
 def _query_text(result, entry):
     """用原报告保留的值展示定位和证据。"""
     from .check_catalog import finding_check
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_HOLD
     from .locate import UNRECORDED
 
     def show(value):
@@ -857,11 +861,16 @@ def _query_text(result, entry):
             value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False))
 
     warning = result.get("archive_warning")
-    status_label = "原记录工程状态" if warning else "工程状态"
+    conflicts = result.get(EXECUTION_ARCHIVE_FIELD, ())
+    status_label = "原记录工程状态" if warning or conflicts else "工程状态"
     yield (f"{show(result['case_id'])} · {status_label} {show(result['status'])} · "
            f"用途 {show(result['purpose'])} · 输入序号 {show(result['input_sequence'])}")
     if warning:
         yield "读档警告 · 热凭据冲突 · 暂缓送审，热裕量待核对"
+    if conflicts:
+        yield f"读档警告 · 执行凭据冲突 · {EXECUTION_HOLD}"
+        for conflict in conflicts:
+            yield f"  {conflict['path']} · {conflict['check'] or '整案'}"
     yield f"旧版兼容状态 {show(result['legacy_status'])}"
     coverage = result["coverage"]
     if coverage:

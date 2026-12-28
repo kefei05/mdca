@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .audit_result import read_audit_cases, read_report_json
 from .case_io import _check_json_values
+from .execution_archive import EXECUTION_ARCHIVE_FIELD
 from .locate import THERMAL_LEGACY, _archive_queries, select_case
 
 
@@ -105,6 +106,7 @@ def build_query_bundle(document, *, case_id=None, sequence=None):
             "input_sequence": location["input_sequence"],
             "case_hash": location["case_hash"],
             "report": entry["report"],
+            **({EXECUTION_ARCHIVE_FIELD: location[EXECUTION_ARCHIVE_FIELD]} if EXECUTION_ARCHIVE_FIELD in location else {}),
             "locate": location,
             "explain": explanations,
         })

@@ -114,6 +114,16 @@ class ReviewCoverageLossTests(unittest.TestCase):
             status="SKIPPED", executed=False)
         both["checks_run"].remove(_C3B)
         summary = _compare(hit, both)
+        warning, = summary["execution_archive_conflicts"]
+        self.assertIn({"code": "execution_receipt_conflict",
+                       "path": "/engineering_audit/coverage/executed", "check": _C3B}, warning["after"])
+        self.assertEqual(summary["changes"], [])
+
+        coverage = both["engineering_audit"]["coverage"]
+        coverage["executed"].remove(_C3B)
+        coverage["unreviewed"].append(_C3B)
+        summary = _compare(hit, both)
+        self.assertNotIn("execution_archive_conflicts", summary)
         self.assertFalse(summary.get("finding_projection"))
         self.assertEqual(summary["changes"][0]["findings_removed"], [])
 

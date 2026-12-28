@@ -246,18 +246,51 @@ class ReplayTest(unittest.TestCase):
         cfg = AuditConfig(purpose="thermal")
         first = archive_run([AuditInput("case", path, cfg)], self.out, build=BuildIdentity("1" * 40, False))
 
-        def changed(case, *args, **kwargs):
+        check_id = "I1_thermal_kcl"
+
+        def changed(case, *args, coherent=False, **kwargs):
             report = kernel_audit(case, *args, **kwargs)
             engine = report["engineering_audit"]
             engine["status"] = "INCOMPLETE"
             for row in engine["checks"]:
-                if row["check"] == "I1_thermal_kcl":
-                    row.update(status="NOT_EXECUTED", executed=False, anomaly=False, reason="synthetic_gate", evidence=None)
+                if row["check"] == check_id:
+                    row.update(status="SKIPPED", executed=False, anomaly=False, reason="synthetic_gate", evidence=None)
                 if row["check"] == "I2_implied_resistance":
                     row["evidence"]["synthetic_residual"] = 0.12345678901234567
+            if coherent:
+                consistency = report["consistency"]
+                consistency["checks_run"].remove(check_id)
+                legacy_coverage = consistency["coverage"]
+                legacy_coverage["audited"].remove(check_id)
+                legacy_coverage["skipped"].append({"check": check_id})
+                legacy_coverage["audited_count"] -= 1
+                legacy_coverage["skipped_count"] += 1
+                coverage = engine["coverage"]
+                coverage["executed"].remove(check_id)
+                coverage["unreviewed"].append(check_id)
+                coverage["required_executed"] -= 1
+                coverage["required_unreviewed"].append(check_id)
+                coverage["required_fully_executed"].remove(check_id)
+                node_rows = next(row["nodes"] for row in engine["checks"] if row["check"] == check_id)
+                for node, outcome in node_rows.items():
+                    if outcome["status"] == "EXECUTED":
+                        outcome.update(status="SKIPPED", executed=False)
+                        if node in coverage["required_nodes_executed"]:
+                            coverage["required_nodes_executed"].remove(node)
+                            coverage["required_nodes_unreviewed"].append(node)
             return report
 
         with patch("mdca.replay.audit", side_effect=changed):
+            contradictory = replay_run(first, self.out, bindings={1: ReplayBinding(path=path)},
+                                       build=BuildIdentity("2" * 40, False))
+        held = compare_runs(first, contradictory)["entries"][0]
+        self.assertEqual(held["comparison"], "needs_review")
+        self.assertEqual(held["after"]["engineering_status"], "INCOMPLETE")
+        self.assertEqual(held["coverage_events"], [])
+        self.assertIn({"side": "after", "code": "execution_receipt_conflict",
+                       "path": "/consistency/checks_run", "check": check_id}, held["archive_warnings"])
+
+        with patch("mdca.replay.audit", side_effect=lambda *args, **kwargs: changed(*args, coherent=True, **kwargs)):
             second = replay_run(first, self.out, bindings={1: ReplayBinding(path=path)},
                                 build=BuildIdentity("2" * 40, False))
         entry = compare_runs(first, second)["entries"][0]

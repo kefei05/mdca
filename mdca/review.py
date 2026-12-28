@@ -349,22 +349,30 @@ def _display_state_counts(rows):
 
 
 def review_lines(row):
+    from .execution_archive import EXECUTION_HOLD, review_execution_conflicts
+
     warning = review_archive_warning(row)
+    conflicts = review_execution_conflicts(row)
+    legacy_grade = row.get("legacy_grade") if conflicts and isinstance(row.get("legacy_grade"), dict) else row
     result = row.get("engineering_audit")
     state, reasons = _display_state(row)
     purpose = result.get("purpose") if isinstance(result, dict) else None
     state_text = f"工程状态 {state}"
     review = external_review(state, row.get("tier"))
-    if warning:
+    if warning or conflicts:
         saved_status = result.get("status") if isinstance(result, dict) else None
         if saved_status in ("PASS", "BLOCK", "INCOMPLETE"):
             state_text = f"原记录工程状态 {saved_status}"
             if saved_status != state:
                 state_text = f"读档工程状态 {state} · {state_text}"
-        if state == "PASS":
+        if warning and state == "PASS":
             review = "暂缓送审，核对存档热证据"
+    if conflicts:
+        review = EXECUTION_HOLD
     yield (f"{row['case_id']} · {state_text} · {review}"
            f" · 用途 {purpose or '未指定'} · {coverage_text(result)} · {row['source']}")
+    for conflict in conflicts:
+        yield f"执行凭据冲突 · {conflict['path']} · {conflict['check'] or '整案'}"
     if warning:
         yield (f"存档热证据存在矛盾或缺损（{warning}）。"
                "热插件温度和裕量暂不可用，请核对原报告。")
@@ -376,7 +384,7 @@ def review_lines(row):
     if limit_note:
         yield limit_note
     yield (f"旧版兼容 {row['case_id']} · {row['status']} · {DISPLAY_CLASS[row['class']]}"
-           f" · 旧版分级 {row.get('tier_label', '未记录')}（兼容记录）")
+           f" · 旧版分级 {legacy_grade.get('tier_label', '未记录')}（兼容记录）")
     yield "启用插件 " + ("、".join(row["plugins"]) or "无（A 路）")
     if not warning:
         yield from row.get("thermal_notes", [])
@@ -483,17 +491,21 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
             fingerprints.append(f"{code}[{', '.join(got)}]")
 
     g = grade(o, cfg)
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
     legacy_issues = (o.get("validation") or {}).get("issues") or []
     cls = classify(_issue_codes(legacy_issues, "BLOCK"), _issue_codes(legacy_issues, "REVIEW"), status)
     active = list((o.get("plugins") or {}).get("active") or [])
+    consistency = o.get("consistency") or {}
+    raw_checks = consistency.get("checks_run")
+    checks_run = (list(raw_checks) if isinstance(raw_checks, list)
+                  and all(isinstance(check, str) and check for check in raw_checks) else None)
 
     # 盲区提示：A 路看不见的东西，必须在报告里说出来，
     # 否则「全干净」会被读成「没问题」，而实际只是「没审」。
     warns: List[str] = []
     if getattr(case, "scaling", None) and "scaling" not in active:
         warns.append("有 scaling 段但缩放插件未启用：几何外推未审，结论可能偏乐观")
-    if getattr(case, "operating_points", None) and "I3" not in " ".join(
-            (o.get("consistency") or {}).get("checks_run") or []):
+    if getattr(case, "operating_points", None) and checks_run is not None and "I3" not in " ".join(checks_run):
         warns.append("有 operating_points 但多工况判据未运行")
     cov = (o.get("consistency") or {}).get("coverage") or {}
     if cls == "clean" and cov.get("audited_count", 0) == 0:
@@ -540,6 +552,8 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         "tier": g["tier"],
         "tier_label": g["tier_label"],
         "rule": g["rule"],
+        **({EXECUTION_ARCHIVE_FIELD: g[EXECUTION_ARCHIVE_FIELD], "legacy_grade": g["legacy_grade"]}
+           if EXECUTION_ARCHIVE_FIELD in g else {}),
         "class": cls,
         "class_label": CLASS_LABEL[cls],
         "block_codes": blocks,
@@ -547,7 +561,7 @@ def review_one(label: str, case: Any, cfg: Dict[str, Any],
         "fingerprints": fingerprints,
         "why": why,
         "plugins": active,
-        "checks_run": list((o.get("consistency") or {}).get("checks_run") or []),
+        **({"checks_run": checks_run} if checks_run is not None else {}),
         "warnings": warns,
         "guidance": guidance,
         "tasks": tasks,
@@ -594,7 +608,7 @@ def aggregate(rows: List[Dict[str, Any]], failures: List[Dict[str, str]]) -> Dic
     # 判据触发次数（A 路自洽性）
     check_cnt: Counter = Counter()
     for r in rows:
-        for c in r["checks_run"]:
+        for c in r.get("checks_run", ()):
             check_cnt[c] += 1
 
     # 盲区提示（同一句话可能命中多条候选，只报「哪句话 + 命中几条」）

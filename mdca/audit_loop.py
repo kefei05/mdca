@@ -21,6 +21,7 @@ from .replay_compare import (
 )
 from .schema import CASE_ID_RE, SCHEMA_VERSION
 from .thermal_receipt import thermal_receipt_warning
+from .execution_archive import EXECUTION_ARCHIVE_FIELD, execution_archive_conflicts
 
 
 MAX_REQUEST = 8 * 1024 * 1024
@@ -474,6 +475,9 @@ def _summary(ref, metadata, manifest, reports, load_conflicts):
         })
         if warning:
             case_summaries[-1]["archive_warning"] = warning
+        execution_conflicts = execution_archive_conflicts(report)
+        if execution_conflicts:
+            case_summaries[-1][EXECUTION_ARCHIVE_FIELD] = execution_conflicts
         if archive_manifest_state_conflict(entry, states):
             case_summaries[-1]["archive_warnings"] = [{"code": AUDIT_VIEW_EVIDENCE_CONFLICT, "path": "/report"}]
         if load_conflicts.get(index):
@@ -506,7 +510,7 @@ def _comparison(left, right):
             trace = entry["before"]
             if isinstance(trace, list):
                 trace = trace[0] if len(trace) == 1 else None
-            if trace is not None:
+            if trace is not None and not trace.get(EXECUTION_ARCHIVE_FIELD):
                 checks = left["reports"].get(trace["sequence"], {}).get("engineering_audit", {}).get("checks", [])
                 executed = {}
                 for check in checks:
@@ -707,9 +711,11 @@ def audit_loop(root, data):
             binding = {key: case[key] for key in ("sequence", "case_id", "input_sha256", "case_hash")}
             binding.update(ref=summary["ref"], report_view_sha256=summary["report_view_sha256"][sequence - 1])
             view = _safe_value(report)
+            warnings = ({EXECUTION_ARCHIVE_FIELD: case[EXECUTION_ARCHIVE_FIELD]}
+                        if EXECUTION_ARCHIVE_FIELD in case else {})
             if text_report:
-                return {"report_json": _encode(view).decode("utf-8"), "binding": binding}
-            return {"report": view, "binding": binding}
+                return {"report_json": _encode(view).decode("utf-8"), "binding": binding, **warnings}
+            return {"report": view, "binding": binding, **warnings}
         metadata = {key: prior["metadata"][key] for key in ("identity", "cases", "evidence")}
         metadata["replayed_from"] = request["ref"]
         if "revision" in prior["metadata"]:

@@ -174,6 +174,8 @@ def read_reference(path):
             if not isinstance(row.get(key), str) or not row[key].strip():
                 raise ValueError(f"参照报告 rows[{index}].{key} 缺失或无效")
         for key in ("block_codes", "review_codes", "checks_run", "plugins", "fingerprints"):
+            if key == "checks_run" and key not in row:
+                continue
             if not _text_list(row.get(key)):
                 raise ValueError(f"参照报告 rows[{index}].{key} 应为文本列表")
         _validate_reference_engineering(row.get("engineering_audit"))
@@ -249,7 +251,7 @@ def _migration_codes(result):
 
 def _executed_check(row, name, check, *, allow_partial):
     """只认可整行执行和比较证据；部分执行仅用于证明已有命中。"""
-    return (isinstance(check, dict) and name in row["checks_run"]
+    return (isinstance(check, dict) and name in row.get("checks_run", ())
             and check.get("executed") is True and check.get("applicable") is True
             and type(check.get("anomaly")) is bool
             and (check.get("status") == "EXECUTED" or allow_partial and check.get("status") == "PARTIAL")
@@ -1071,6 +1073,8 @@ def _cooling_review(prior, current):
 
 def compare_reports(before, after):
     """按两轮均唯一的 ID 比较，保留缺席、重复、批次失败和版本信息。"""
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, review_execution_conflicts
+
     old = _group(before["rows"])
     new = _group(after["rows"])
     old_failed, new_failed = failure_ids(before), failure_ids(after)
@@ -1082,6 +1086,7 @@ def compare_reports(before, after):
     input_changed, input_unknown, evidence_changed = [], [], []
     changes, engineering_unknown, scope_changed, finding_fields_unknown = [], [], [], []
     projection_notes, archive_warnings = [], []
+    execution_conflicts = []
     finding_point_evidence_unknown, finding_unit_sources_unknown, finding_parameter_paths_unknown = [], [], []
     same_version = bool(before.get("versions")) and before["versions"] == after["versions"]
     for key in sorted(shared):
@@ -1099,9 +1104,38 @@ def compare_reports(before, after):
         after_warning = current.get("archive_warning")
         if before_warning or after_warning:
             archive_warnings.append({"case_id": key, "before": before_warning, "after": after_warning})
+        before_execution, after_execution = (review_execution_conflicts(row) for row in (prior, current))
+        if before_execution or after_execution:
+            execution_conflicts.append({"case_id": key, "before": before_execution, "after": after_execution})
+            # 直接校验的新增异常可以随原状态展示。凭据冲突期间不作撤销或覆盖变化。
+            added = {item for item in _findings(current) - _findings(prior)
+                     if item.partition(":")[2].startswith(("V1_", "V2_", "V3_", "V5_", "V6_", "P0_", "P1_", "P2_"))}
+            if added:
+                _, _, _, _, unknown, fingerprint_gaps = _finding_projection(prior, current, previous, latest)
+                fingerprints, fingerprints_unknown = _comparable_fingerprints(prior, current, fingerprint_gaps)
+                added_codes = {item.partition(":")[2] for item in added}
+                added_fingerprints = ([entry for entry in fingerprints[1] if entry.partition("[")[0] in added_codes]
+                                      if fingerprints is not None else [])
+                fields = {"fingerprints": [[], added_fingerprints]} if added_fingerprints else {}
+                statuses = [result.get("status") if isinstance(result, dict) else None
+                            for result in (prior.get("engineering_audit"), current.get("engineering_audit"))]
+                before_state, after_state = ({"status": status} if isinstance(status, str) and status else None
+                                             for status in statuses)
+                changes.append({"case_id": key, "before": prior["status"], "after": current["status"],
+                                "fields": fields, "engineering": {"comparison": "unknown", "before": before_state,
+                                                                  "after": after_state, "fields": {}},
+                                "findings_removed": [], "findings_added": sorted(added),
+                                "checks_added": [], "checks_lost": []})
+                if unknown or fingerprints_unknown:
+                    projection_notes.append({"case_id": key, "before_recovered": [], "after_recovered": [],
+                                             "findings_unknown": sorted(unknown),
+                                             "fingerprints_unknown": sorted(fingerprints_unknown)})
+            continue
         prior_codes, current_codes, recovered_before, recovered_after, unknown, fingerprint_gaps = _finding_projection(
             prior, current, previous, latest)
-        prior_checks, current_checks = set(prior["checks_run"]), set(current["checks_run"])
+        checks_known = "checks_run" in prior and "checks_run" in current
+        prior_checks = set(prior["checks_run"]) if checks_known else set()
+        current_checks = set(current["checks_run"]) if checks_known else set()
         delta = {
             "findings_removed": sorted(item for item in prior_codes - current_codes if item.partition(":")[2] not in unknown),
             "findings_added": sorted(item for item in current_codes - prior_codes if item.partition(":")[2] not in unknown),
@@ -1178,11 +1212,12 @@ def compare_reports(before, after):
         "engineering_scope_changed": scope_changed,
         **({"finding_projection": projection_notes} if projection_notes else {}),
         **({"archive_warnings": archive_warnings} if archive_warnings else {}),
+        **({EXECUTION_ARCHIVE_FIELD: execution_conflicts} if execution_conflicts else {}),
         **({"finding_fields_unknown": finding_fields_unknown} if finding_fields_unknown else {}),
         **({"finding_point_evidence_unknown": finding_point_evidence_unknown} if finding_point_evidence_unknown else {}),
         **({"finding_unit_sources_unknown": finding_unit_sources_unknown} if finding_unit_sources_unknown else {}),
         **({"finding_parameter_paths_unknown": finding_parameter_paths_unknown} if finding_parameter_paths_unknown else {}),
-        "unchanged_count": len(shared) - len(changes),
+        "unchanged_count": len(shared - {item["case_id"] for item in (*changes, *execution_conflicts)}),
         "changes": changes,
         "partial": bool(before.get("failures") or after.get("failures")),
         "unidentified_failures": {
@@ -1220,6 +1255,10 @@ def comparison_lines(summary):
                    " · 暂缓送审，核对原报告")
     if summary.get("engineering_unknown"):
         yield "工程状态未知 · " + "、".join(summary["engineering_unknown"])
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_HOLD
+
+    for conflict in summary.get(EXECUTION_ARCHIVE_FIELD, ()):
+        yield f"{conflict['case_id']} · 执行凭据冲突 · {EXECUTION_HOLD}"
     if unknown_fields:
         yield "同一原因的字段归属无法核对 · " + "、".join(unknown_fields)
     if summary.get("finding_point_evidence_unknown"):

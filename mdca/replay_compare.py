@@ -167,6 +167,8 @@ def _check_projection_conflicts(saved, reference, path, *, with_nodes=False):
 
 def bind_archive_audit_view(view, report, archive_warning, *, manifest=None):
     """比较工作视图取自校验过的原报告，稳定视图仅用来定位明确冲突。"""
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, execution_archive_conflicts
+
     bound = audit_view(report)
     engineering = _record(report.get("engineering_audit"))
     bound["_declared_input"] = engineering.get("original_input")
@@ -175,6 +177,9 @@ def bind_archive_audit_view(view, report, archive_warning, *, manifest=None):
     bound["_archive_states"] = states
     if archive_warning:
         bound["_archive_warning"] = archive_warning
+    execution_conflicts = execution_archive_conflicts(report)
+    if execution_conflicts:
+        bound[EXECUTION_ARCHIVE_FIELD] = execution_conflicts
     common = (view.keys() & bound.keys()) - {"checks", "precision"}
     # 旧报告的空覆盖和 UNKNOWN 来自视图默认值，不能当作原有声明。
     for key, present in (("status", "engineering_status" in states), ("execution_status", "execution_status" in states),
@@ -205,10 +210,13 @@ def bind_archive_audit_view(view, report, archive_warning, *, manifest=None):
 
 
 def _archive_pair_warnings(left, right):
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
     warnings = []
     for side, view in (("before", _record(left)), ("after", _record(right))):
         if view.get("_archive_warning"):
             warnings.append({"side": side, "code": view["_archive_warning"], "path": "/report"})
+        warnings.extend({"side": side, **conflict} for conflict in view.get(EXECUTION_ARCHIVE_FIELD, ()))
         paths = set()
         for path in view.get("_view_conflicts", ()):
             _, group, *parts = path.split("/")
@@ -230,6 +238,9 @@ def _archive_pair_warnings(left, right):
 def _trace(manifest, row, problem=None, *, view=None):
     if row is None:
         return None
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
+    execution_conflicts = _record(view).get(EXECUTION_ARCHIVE_FIELD)
     states = _record(view).get("_archive_states") if row["kind"] == "audit" else None
     status, execution = row.get("engineering_status"), row.get("execution_status")
     if isinstance(states, dict):
@@ -245,7 +256,8 @@ def _trace(manifest, row, problem=None, *, view=None):
             "input": row.get("input") if problem is None else None,
             "confirmations": row.get("confirmations") if problem is None else None,
             "report": row.get("report") if problem is None else None,
-            "view": row.get("view") if problem is None else None, "failure": problem or row.get("failure")}
+            "view": row.get("view") if problem is None else None, "failure": problem or row.get("failure"),
+            **({EXECUTION_ARCHIVE_FIELD: execution_conflicts} if execution_conflicts else {})}
 
 
 def _path(root: str, key: str) -> str:
@@ -672,6 +684,8 @@ def _qualify_thermal_resolution(events, basis_changes, left, right):
 
 
 def _compare_pair(left_manifest, right_manifest, before, after, left_view, right_view):
+    from .execution_archive import EXECUTION_RECEIPT_CONFLICT
+
     left, left_problem = left_view
     right, right_problem = right_view
     result = {"before": _trace(left_manifest, before, left_problem, view=left),
@@ -708,6 +722,8 @@ def _compare_pair(left_manifest, right_manifest, before, after, left_view, right
     result["confirmation_order_changed"] = bool(order_change)
     result["precision"] = {"before": left.get("precision", "original_strings"),
                            "after": right.get("precision", "original_strings")}
+    if any(warning["code"] == EXECUTION_RECEIPT_CONFLICT for warning in warnings):
+        return {**result, "comparison": "needs_review", "engineering_comparability": ARCHIVE_EVIDENCE_CONFLICT}
     omit_thermal = not mapping and any(view.get("_archive_warning") or view.get("_thermal_copy_conflict")
                                        for view in (left, right))
     omit_checks = not mapping and any(view.get("_archive_checks_unknown") for view in (left, right))
