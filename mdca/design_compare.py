@@ -6,11 +6,18 @@ from math import fsum, isfinite
 import re
 from unicodedata import normalize
 
-from .audit_core import REPORTED_UNITS, _norm_unit, finite_number
-from .audit_result import THERMAL_INPUT_UNITS, THERMAL_REQUIRED
+from .audit_core import _norm_unit, finite_number
+from .audit_result import (THERMAL_INPUT_UNITS, THERMAL_REQUIRED, WINDING_LIMIT_BASIS_REASON,
+                           declared_winding_limit_conflict, winding_limit_comparison_evidence,
+                           report_winding_limit_unavailable)
+from .comparison_resistance import (
+    I2_RWS_FINDING, i2_finding_codes, i2_rws_missing_check_finding, i2_rws_resolution_reason,
+)
+from .execution_archive import unavailable_archive_structure
 from .motorcad_mapping import _has_declared_value
 from .palette import MIX_BLOCKING
-from .schema import PALETTE_ENUMS, TEMP_TYPES
+from .schema import COMPARISON_CONDITIONS as _CONDITIONS
+from .schema import COMPARISON_NUMBER_FIELDS, PALETTE_ENUMS, REPORTED_UNITS, TEMP_TYPES
 
 
 _I1, _I2 = THERMAL_REQUIRED
@@ -33,13 +40,6 @@ _PRIVATE_REFERENCE = re.compile(r"(?:[a-z][a-z0-9+.-]*://|[a-z]:[\\/]|\\\\|(?:^|
 _POSIX_REFERENCE = re.compile(r"""(?:^|[\s'"(\[<{（【：:=])/{1,2}[^\s/]""")
 _UNCONFIRMED_TEXT = {"pending", "not sure", "to be confirmed"}
 _POINT_IDS = ("id", "point_id", "operating_point_id")
-_CONDITIONS = (
-    (("n_rpm", "speed_rpm"), "speed_rpm", "speed_conflict", "rpm"),
-    (("T_out", "torque_Nm"), "torque_Nm", "torque_conflict", "N.m"),
-    (("Ta", "ambient_C"), None, "ambient_conflict", "C"),
-    (("I_rms",), None, "current_conflict:I_rms", "A"),
-    (("I_peak",), None, "current_conflict:I_peak", "A"),
-)
 _COOLING = ("cooling", "cooling_boundary", "cooling_type")
 _STEADY = ("steady", "steady_state")
 
@@ -163,7 +163,7 @@ def _declared_metric(name, document, sections, key, *, rejected=False):
                    reason="invalid_declaration" if found else "missing_declaration", raw=raw)
 
 
-def _metrics(document, checks, basis, temperature_known):
+def _metrics(document, checks, basis, temperature_known, *, limit_unavailable=False):
     check, check_path = checks.get(_I1, ({}, "/report/engineering_audit/checks"))
     calculation_path = check_path + "/evidence/comparison"
     node = _record(_record(check.get("nodes")).get("Tw"))
@@ -181,10 +181,12 @@ def _metrics(document, checks, basis, temperature_known):
         metrics[name] = _metric(name, comparison.get(report_key) if winding_executed else None,
                                 f"{calculation_path}/{report_key}", source="I1_comparison", defaults=defaults)
     limit, model, residual = (metrics[key]["value"] for key in ("limit_C", "model_C", "residual_K"))
-    metrics["margin_K"] = _metric("margin_K", limit - model if temperature_known and None not in (limit, model)
-                                  else None, metrics["limit_C"]["path"], source="limit_minus_I1_model",
-                                  paths=(metrics["limit_C"]["path"], metrics["model_C"]["path"]), defaults=defaults,
-                                  reason="node_basis_unavailable" if not temperature_known else None)
+    margin = limit - model if temperature_known and not limit_unavailable and None not in (limit, model) else None
+    reason = (WINDING_LIMIT_BASIS_REASON if limit_unavailable else
+              "node_basis_unavailable" if not temperature_known else None)
+    metrics["margin_K"] = _metric("margin_K", margin, metrics["limit_C"]["path"], source="limit_minus_I1_model",
+                                  paths=(metrics["limit_C"]["path"], metrics["model_C"]["path"]),
+                                  defaults=defaults, reason=reason)
     metrics["abs_residual_K"] = _metric("abs_residual_K", abs(residual) if residual is not None else None,
                                         metrics["residual_K"]["path"], source="absolute_I1_residual", defaults=defaults)
     return metrics
@@ -274,8 +276,7 @@ def _case_basis(document, point_id, context):
             issues.append(_reason("point_id_conflict", identity_path))
 
     points = _point_records(document, point_id, issues)
-    conditions = {key for aliases, _, _, _ in _CONDITIONS for key in aliases}
-    supported = conditions | set(_POINT_IDS + _COOLING + _STEADY + (
+    supported = COMPARISON_NUMBER_FIELDS | set(_POINT_IDS + _COOLING + _STEADY + (
         "load_case", "temperature_type", "Tw", "Ts", "Tr", "Pcu", "Pfe", "Peddy", "Ptot", "P_kW", "R", "x",
         "Tw_calc", "Tw_exp", "domain",
     ))
@@ -390,7 +391,30 @@ def _case_basis(document, point_id, context):
     return facts, issues, fields, _unique_reasons(risks)
 
 
+def _verified_winding_limit_evidence(report, engineering, document):
+    """只有报告与独立归档输入一致时，才把停用裕量的申报路径带到比较结果。"""
+    evidence = winding_limit_comparison_evidence(engineering)
+    active = _record(report.get("plugins")).get("active")
+    if evidence is None or not isinstance(active, list) or "thermal" not in active:
+        return None
+    if (_number(_record(report.get("temperature")).get("winding_corrected_C")) is None
+            or evidence != declared_winding_limit_conflict(document)):
+        return None
+    source = evidence["winding"][0]["path"].split(".", 1)[0]
+    actual = _record(_record(document.get(source)).get("Tw"))
+    archived = _record(_record(engineering["original_input"].get(source)).get("Tw"))
+    value = actual.get("value")
+    valid_value = _number(value) is not None if source == "params" else finite_number(value)
+    if (not valid_value or _norm_unit(actual.get("unit")) != "C" or actual != archived
+            or type(value) is not type(archived.get("value"))):
+        return None
+    return evidence
+
+
 def _snapshot(run, sequence, context):
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_RECEIPT_CONFLICT
+    from .thermal_receipt import thermal_receipt_warning
+
     summary = run["summary"]
     case = summary["cases"][sequence - 1]
     index = case["entry"]
@@ -408,13 +432,19 @@ def _snapshot(run, sequence, context):
         facts["method_conflict:Tref:effective"]["/input/params/Tref"] = tref
     if not engineering or case["execution_status"] != "COMPLETED":
         reasons.append(_reason("archive_unavailable"))
+    if case.get(EXECUTION_ARCHIVE_FIELD):
+        reasons.extend(_reason(EXECUTION_RECEIPT_CONFLICT, item["path"]) for item in case[EXECUTION_ARCHIVE_FIELD])
+    reasons.extend(_reason(item["code"], item["path"]) for item in unavailable_archive_structure(case))
     if _record(case["failure"]).get("code") == "duplicate_case_id":
         reasons.append(_reason("duplicate_case_identity"))
     temperature_known = bool(facts["node_conflict"]) and not any(
         reason["code"] == "node_conflict" for reason in reasons)
-    metrics = _metrics(document, checks, basis, temperature_known)
+    limit_unavailable = report_winding_limit_unavailable(report)
+    metrics = _metrics(document, checks, basis, temperature_known, limit_unavailable=limit_unavailable)
     if metrics["margin_K"]["value"] is not None and metrics["margin_K"]["value"] < 0:
         risks.append(_reason("negative_margin", "/metrics/margin_K"))
+    if warning := thermal_receipt_warning(report):
+        risks.append(_reason(warning, "/report"))
     reported_methods = set(facts.get("method_conflict:Tw:method", {}).values())
     result = {**case, "ref": summary["ref"], "design_id": summary["design_id"], "design_version": summary["version"],
               "point_id": summary["point_id"], "checks": [row for row, _ in checks.values()], "metrics": metrics,
@@ -422,6 +452,9 @@ def _snapshot(run, sequence, context):
               "input_basis": basis, "anomalies": engineering.get("anomalies", []), "risks": risks,
               "temperature_type": _record(document.get("limits")).get("temperature_type"),
               "reported_method": next(iter(reported_methods)) if len(reported_methods) == 1 else None}
+    limit_evidence = _verified_winding_limit_evidence(report, engineering, document)
+    if limit_evidence is not None:
+        result["thermal_limit_comparison"] = limit_evidence
     return result, {"checks": checks, "reasons": reasons, "facts": facts, "fields": fields,
                     "configuration": entry.get("configuration"),
                     "build": run["manifest"]["build"], "version": engineering.get("version"),
@@ -473,6 +506,11 @@ def _unique_reasons(reasons):
 
 def _events(reference, target, comparable):
     """分别记录判据和节点覆盖，依据变弱时不确认异常消除。"""
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
+    if any(case.get(EXECUTION_ARCHIVE_FIELD) or unavailable_archive_structure(case)
+           for case in (reference, target)):
+        return []
     events = []
 
     def add(code, check_id, before, after, path, **extra):
@@ -511,16 +549,44 @@ def _events(reference, target, comparable):
                     f"/input/params/{field}", field=field)
         if not comparable or not level(before) or not level(after):
             continue
-        old = set(before.get("finding_codes", ())) & set(reference["anomalies"])
-        new = set(after.get("finding_codes", ())) & set(target["anomalies"])
-        for code in sorted(new - old):
+        old_raw, new_raw = (row.get("finding_codes", []) for row in (before, after))
+        old_codes, new_codes = old_raw, new_raw
+        if check_id == _I2:
+            old_codes, new_codes = (i2_finding_codes(raw) for raw in (old_raw, new_raw))
+            if old_codes is None or new_codes is None:
+                continue
+        old_anomalies, new_anomalies = (set(case["anomalies"]) for case in (reference, target))
+        old, new = set(old_codes) & old_anomalies, set(new_codes) & new_anomalies
+        added, removed = new - old, old - new
+        if check_id == _I2:
+            # 已由工程清单确认的异常不能因行码丢失而变成新增或消除。
+            added -= old_anomalies
+            removed -= new_anomalies
+        from_archive = check_id == _I2 and i2_rws_missing_check_finding(before, reference["anomalies"])
+        if from_archive:
+            added.discard(I2_RWS_FINDING)
+            if I2_RWS_FINDING not in target["anomalies"] and I2_RWS_FINDING not in new_codes:
+                removed.add(I2_RWS_FINDING)
+        for code in sorted(added):
             add("anomaly_added", check_id, False, True, path, finding_code=code)
-        for code in sorted(old - new):
-            for risk in unconfirmed:
-                add("basis_weakened", check_id, None, risk["code"], risk["path"], finding_code=code)
+        for code in sorted(removed):
+            if code in old:
+                for risk in unconfirmed:
+                    add("basis_weakened", check_id, None, risk["code"], risk["path"], finding_code=code)
             if (level(after) < 2 or lost or weakened
                     or unconfirmed or any((check_id, field) not in bases[1] for field in THERMAL_INPUT_UNITS)):
                 continue
+            if check_id == _I2 and code == I2_RWS_FINDING:
+                if code in new_codes or code in target["anomalies"]:
+                    continue
+                reason = i2_rws_resolution_reason(before, after)
+                if reason is not None:
+                    origin = {"original_code": "anomaly_resolved"} if code in old else {}
+                    add("anomaly_resolution_needs_review", check_id, True, False, path, finding_code=code,
+                        reason=reason, **origin)
+                    continue
+                if code not in old:
+                    continue
             add("anomaly_resolved", check_id, True, False, path, finding_code=code)
     return events
 

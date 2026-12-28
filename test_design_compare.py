@@ -1,6 +1,7 @@
 """P4.1 方案比较的归档入口与工程口径回归。"""
 
 from copy import deepcopy
+from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -78,7 +79,9 @@ class DesignCompareTests(unittest.TestCase):
         self.assertEqual([row["score"]["status"] for row in rows], ["scored", "scored", "paused", "paused"])
         self.assertEqual(rows[0]["metrics"]["margin_K"]["value"], 105)
         self.assertEqual(rows[0]["metrics"]["limit_C"]["path"], "/input/limits/Tw_max")
-        self.assertEqual(rows[0]["metrics"]["residual_K"]["value"], 50.2 - 50)
+        # A 的模型温度为 50 °C，申报十进制 50.2 °C 对应精确残差 1/5 K。
+        residual = Fraction("50.2") - 50
+        self.assertEqual(rows[0]["metrics"]["residual_K"]["value"], float(residual))
         self.assertAlmostEqual(rows[0]["score"]["total"], 72)
         for contribution, expected in zip(rows[0]["score"]["contributions"], (48, 24)):
             self.assertAlmostEqual(contribution["contribution"], expected)

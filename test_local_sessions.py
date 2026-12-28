@@ -39,10 +39,16 @@ class SessionHttpTest(unittest.TestCase):
             request_headers["X-MDCA-Session"] = token
         if revision is not None:
             request_headers["If-Match"] = revision
-        request_headers.update(headers or {})
+        request_headers.update(headers if isinstance(headers, dict) else {})
+        request_headers = [*request_headers.items(), *(headers if isinstance(headers, list) else [])]
         client = HTTPConnection("127.0.0.1", self.server.server_port, timeout=8)
         try:
-            client.request("POST", route, body, request_headers)
+            client.putrequest("POST", route, skip_host=any(k.lower() == "host" for k, _ in request_headers))
+            if not any(k.lower() == "content-length" for k, _ in request_headers):
+                client.putheader("Content-Length", str(len(body)))
+            for name, value in request_headers:
+                client.putheader(name, value)
+            client.endheaders(body)
             response = client.getresponse()
             return response.status, dict(response.getheaders()), json.loads(response.read())
         finally:
@@ -59,9 +65,9 @@ class SessionHttpTest(unittest.TestCase):
         self.assertEqual(headers["ETag"], '"1"')
         return headers["X-MDCA-Session"], headers["ETag"], preview
 
-    def action(self, token, revision=None, action="state", **fields):
+    def action(self, token, revision=None, action="state", *, headers=None, **fields):
         return self.request(local_server.SESSION_ROUTE, json.dumps({"action": action, **fields}).encode(),
-                            token=token, revision=revision)
+                            token=token, revision=revision, headers=headers)
 
     def claim(self, preview, **updates):
         base = {"file_sha256": preview["file_sha256"], "mapping_version": preview["mapping_version"],
@@ -150,6 +156,55 @@ class SessionHttpTest(unittest.TestCase):
         self.assertEqual(len(state["confirmations"]), 2)
         self.assertEqual((status, self.target(state["preview"])["status"]), (200, "pending"))
         self.assertIn("invalid_disambiguates", self.target(state["preview"])["reason_codes"])
+
+    def test_duplicate_receipt_echoes_only_the_current_attempt(self):
+        token, revision, preview = self.start_model()
+        claim = self.claim(preview, evidence_refs=[])
+        request_header = "X-MDCA-Confirm-Attempt"
+        receipt_header = "X-MDCA-Duplicate-Attempt"
+        status, headers, first = self.action(token, revision, "confirm", confirmation=claim,
+                                             headers={request_header: "1" * 32})
+        self.assertEqual(status, 200)
+        self.assertNotIn(receipt_header, headers)
+        self.assertEqual(self.target(first["preview"])["status"], "pending")
+        current = headers["ETag"]
+        status, headers, corrected = self.action(token, current, "confirm", confirmation=self.claim(preview),
+                                                 headers={request_header: "2" * 32})
+        self.assertEqual((status, corrected["revision"]), (200, first["revision"] + 1))
+        self.assertEqual(self.target(corrected["preview"])["status"], "confirmed")
+        self.assertNotIn(receipt_header, headers)
+        current = headers["ETag"]
+        for attempt in ("3" * 32, "4" * 32):
+            status, headers, duplicate = self.action(token, current, "confirm", confirmation=claim,
+                                                     headers={request_header: attempt})
+            self.assertEqual((status, headers["ETag"], duplicate), (200, current, corrected))
+            self.assertEqual(headers.get(receipt_header), attempt)
+        self.assertNotIn(receipt_header, self.action(token, current, "confirm", confirmation=claim)[1])
+        self.assertNotIn(receipt_header, self.action(token)[1])
+        for tag, submitted, expected in ((revision, claim, 412),
+                                         (current, {**claim, "mapping_version": 0}, 409)):
+            status, headers, _ = self.action(token, tag, "confirm", confirmation=submitted,
+                                             headers={request_header: "5" * 32})
+            self.assertEqual(status, expected)
+            self.assertNotIn(receipt_header, headers)
+
+    def test_attempt_header_validation_preserves_session(self):
+        token, revision, preview = self.start_model()
+        baseline = self.action(token)[2]
+        claim = self.claim(preview)
+        name = "X-MDCA-Confirm-Attempt"
+        attempt = "a" * 32
+        invalid = [{name: value} for value in ("", "A" * 32, "a" * 31, "a" * 33, attempt + ", " + attempt)]
+        invalid.append([(name, attempt), (name.lower(), attempt)])
+        requests = [("confirm", headers, {"confirmation": claim}) for headers in invalid]
+        requests.extend((action, {name: attempt}, fields) for action, fields in
+                        (("state", {}), ("revalidate", {}), ("close", {}), ("revoke", {"confirmation_id": 1})))
+        for action, headers, fields in requests:
+            with self.subTest(action=action, headers=headers):
+                status, response, payload = self.action(token, revision, action, headers=headers, **fields)
+                self.assertEqual((status, payload), (400, {"error": "invalid_confirmation_attempt"}))
+                self.assertNotIn("X-MDCA-Duplicate-Attempt", response)
+        self.assertEqual(self.action(token)[2], baseline)
 
     def test_separate_sessions_and_model_replacement_with_stale_hash(self):
         a, revision, preview = self.start_model()

@@ -8,10 +8,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 MODULES = (
-    "__init__", "__main__", "anatomy", "audit_core", "audit_result", "case_io", "checks", "cli", "csv_input",
-    "grading", "inverter", "palette", "plugin_scaling", "plugin_thermal", "plugins",
-    "provenance", "review", "review_compare", "review_tasks", "run_diagnostics",
-    "scaling", "schema", "spec_audit", "thermal",
+    "__init__", "__main__", "anatomy", "audit_core", "audit_result", "case_io", "check_catalog", "checks", "cli",
+    "csv_input", "engineering_display", "execution_archive", "grading", "inverter", "palette",
+    "plugin_scaling", "plugin_thermal", "plugins",
+    "precision", "provenance", "review", "review_compare", "review_tasks", "run_diagnostics",
+    "scaling", "schema", "spec_audit", "thermal", "thermal_interval_coverage", "thermal_receipt",
 )
 FILES = (
     "LICENSE", "grading.json", "mdca_schema.json", "pilot_check.py",

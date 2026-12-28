@@ -42,8 +42,10 @@ class PilotBundleTest(unittest.TestCase):
                     "README.md"}
         expected.update("mdca/" + name + ".py" for name in pilot_bundle.MODULES)
         self.assertEqual(files, expected)
-        self.assertEqual(len(pilot_bundle.MODULES), 24)
-        self.assertTrue({"audit_core", "audit_result"} <= set(pilot_bundle.MODULES))
+        self.assertEqual(len(pilot_bundle.MODULES), 30)
+        essential = {"audit_core", "audit_result", "check_catalog", "engineering_display", "execution_archive", "precision",
+                     "thermal_interval_coverage", "thermal_receipt"}
+        self.assertTrue(essential <= set(pilot_bundle.MODULES))
         for line in (self.path / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
             digest, name = line.split("  ", 1)
             self.assertIn(name, files)
@@ -79,3 +81,44 @@ class PilotBundleTest(unittest.TestCase):
         self.assertIn("D1_out_of_domain", audit["audit"]["reasons"])
         self.assertEqual(len((self.path / "out/trace/ledger.jsonl").read_bytes().splitlines()), 1)
         self.assertIn("校验通过", self.command("pilot_check.py"))
+
+    def test_archive_runs_thermal_receipt_and_grading_without_site_packages(self):
+        program = '''
+import json
+import sys
+from contextlib import redirect_stdout
+from io import StringIO
+
+output = StringIO()
+reconfigurations = []
+output.reconfigure = lambda **args: reconfigurations.append(args)
+with redirect_stdout(output):
+    from mdca.thermal_receipt import thermal_receipt_warning
+    for report in ({}, {"plugins": {"active": []}, "temperature": None},
+                   {"limits": {"Tw_max": "100"}, "temperature": {"winding_corrected_C": "42"}}):
+        assert thermal_receipt_warning(report) is None
+        assert thermal_receipt_warning(report) is None
+assert not reconfigurations and not output.getvalue()
+assert all("mdca." + module not in sys.modules for module in
+           ("grading", "audit_core", "audit_result", "inverter", "schema", "palette", "thermal"))
+
+from mdca.audit_core import audit, parse_case_doc
+from mdca.grading import grade
+
+params = {key: {"value": value, "unit": unit, "verified": True} for key, (value, unit) in {
+    "Ta": (20, "C"), "Pcu": (10, "W"), "Pfe": (2, "W"),
+    "Rws": (1, "K/W"), "Rsa": (1, "K/W"), "alpha": (0, "1/K"),
+}.items()}
+doc = {"schema": "1.0", "case_id": "pilot-thermal", "params": params, "reported": {"Tw": 42},
+       "limits": {"Tw_max": 100, "temperature_type": "mean"},
+       "calibration": {"source_type": "simulation_hifi", "delta_cal_K": 0}}
+report = audit(parse_case_doc(doc, "pilot-thermal"), ("thermal",), purpose="thermal")
+report = json.loads(json.dumps(report, allow_nan=False))
+assert grade(report)["features"]["margin_source"] == "point_equilibrium"
+assert grade(report)["features"]["margin_K"] == 58
+assert thermal_receipt_warning(report) is None
+report["verdict_point"]["Tw_corrected"] = 120
+assert thermal_receipt_warning(report) == "invalid_thermal_equilibrium"
+assert grade(report)["features"]["margin_K"] is None
+'''
+        self.assertEqual(self.command("-c", program), "")

@@ -6,7 +6,7 @@ from http import HTTPStatus
 import json
 from math import isfinite
 import re
-from unicodedata import normalize
+from unicodedata import category, normalize
 
 from .audit_loop import (
     AuditLoopError, MAX_CASE_BYTES, _CONTROL, _HEX64, _IDENTIFIER,
@@ -92,9 +92,32 @@ def _text(value, limit):
             and not any(char in value for char in "\r\n\t"))
 
 
-def _evidence(value):
-    # 接收人可复核的依据标识，拒绝空项、占位和私密路径。
+_EVIDENCE_PLACEHOLDERS = frozenset({
+    "unknown", "na", "none", "null", "tbd", "unspecified", "unconfirmed", "notavailable",
+    "notapplicable", "pending", "missing", "placeholder",
+    "无", "待补", "待补充", "待定", "未填", "未填写", "暂无", "暂无依据", "待提供", "待核对",
+    "待核实", "未知", "未确认", "待确认", "需实机确认", "待实机确认", "未提供", "不详",
+    "不适用", "未核实", "不确定", "未审", "待实测", "暂缺", "未提供依据", "需人工确认", "待复核",
+})
+_EVIDENCE_INVISIBLE = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\ufe00-\ufe0f\ufff0-\ufff8\U000e0100-\U000e01ef]"
+)
+
+
+def _legacy_evidence(value):
     return _text(value, 512) and _has_declared_value(value) and value.strip(" ?？-—。.") != ""
+
+
+def _evidence(value):
+    if not _legacy_evidence(value):
+        return False
+    # 检查占位时才折叠空白与不可见字符，保留申报原文。
+    visible = "".join(char for char in normalize("NFKC", value).casefold()
+                      if not char.isspace() and category(char) != "Cf")
+    visible = _EVIDENCE_INVISIBLE.sub("", visible)
+    token = visible.translate(str.maketrans("", "", "?-—–_./。"))
+    return (any(not category(char).startswith("M") for char in token)
+            and token not in _EVIDENCE_PLACEHOLDERS)
 
 
 def _number(value):
@@ -113,7 +136,7 @@ def _csv_reference(csv, number, unit):
             or csv["result_type"] not in ("SteadyState", "EMagnetic")
             or not _matches(_HEX64, csv["sha256"])
             or type(csv["line"]) is not int or not 1 <= csv["line"] <= 10_000
-            or not _evidence(csv["field"])
+            or not _legacy_evidence(csv["field"])
             or csv["result_origin"] not in ("unknown", "existing_solution", "export_recalculation")
             or not _text(csv["recalculation_run_id"], 128)
             or not _text(csv["recalculation_evidence_ref"], 512)
@@ -129,7 +152,7 @@ def _csv_reference(csv, number, unit):
     return None, {"status": "unverified", **csv, "origin": origin}
 
 
-def _manual(path, record):
+def _manual(path, record, *, target_unit=None, evidence_check=_evidence):
     required = {"mode", "value", "unit", "evidence", "method"}
     if not required <= record.keys() <= required | {"csv"}:
         return "invalid_record", None, None, None
@@ -138,11 +161,11 @@ def _manual(path, record):
     error, csv_proof = None, None
     if number is None:
         error = "invalid_value"
-    elif unit != _UNITS[path]:
+    elif unit != (target_unit if target_unit is not None else _UNITS[path]):
         error = "invalid_unit"
     elif method not in PALETTE_ENUMS["method"]:
         error = "invalid_method"
-    elif not _evidence(record["evidence"]):
+    elif not evidence_check(record["evidence"]):
         error = "missing_evidence"
     elif "csv" in record:
         error, csv_proof = _csv_reference(record["csv"], number, unit)

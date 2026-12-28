@@ -30,6 +30,11 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
+if __package__ in (None, ""):
+    from precision import shortest_fraction
+else:
+    from .precision import shortest_fraction
+
 
 @dataclass
 class Geometry:
@@ -117,14 +122,21 @@ def scale(ref_geom: Geometry, ref_R: Dict[str, float],
     # Rrs ∝ g / A_gap
     Rrs = ref_R["Rrs"] * r["g"] * (1.0 / r["A_gap"])
 
-    devs = {k: r[k] - 1.0 for k in _DEVIATION_KEYS}
-    max_deviation = max(abs(v) for v in devs.values())
+    # 热阻模型继续使用原几何比，仅四个外推轴按有效输入的十进制比较。
+    exact_deviations = {
+        key: shortest_fraction(getattr(geom, key)) / shortest_fraction(getattr(ref_geom, key)) - 1
+        for key in _DEVIATION_KEYS
+    }
+    max_exact = max(abs(value) for value in exact_deviations.values())
+    within_reference = max_exact <= shortest_fraction(max_dev)
+    devs = {key: float(value) for key, value in exact_deviations.items()}
+    max_deviation = float(max_exact)
 
     notes = [
         "缩放律未校准：不确定度取 ±%.0f%%，不是统计区间" % (rel_unc * 100),
         "Rws ∝ L_ins/(λ·A_slot)，Rsa ∝ 1/A_case，Rrs ∝ g/A_gap",
     ]
-    if max_deviation > max_dev:
+    if not within_reference:
         notes.append(
             f"几何偏离基准最大 {max_deviation * 100:.1f}%（阈值 {max_dev * 100:.0f}%）"
             "：属外推，应降级为 MODEL_REVIEW")
@@ -136,7 +148,7 @@ def scale(ref_geom: Geometry, ref_R: Dict[str, float],
         Rrs_interval=(Rrs * (1 - rel_unc), Rrs * (1 + rel_unc)),
         deviations=devs,
         max_deviation=max_deviation,
-        within_reference=max_deviation <= max_dev,
+        within_reference=within_reference,
         notes=notes,
     )
 

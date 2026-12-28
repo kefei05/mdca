@@ -39,8 +39,20 @@ import json
 import math
 import sys
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+if __package__ in (None, ""):
+    from precision import (
+        finite_float_projection, shortest_fraction, thermal_equilibrium,
+        thermal_feedback_gain, thermal_winding_numerator,
+    )
+else:
+    from .precision import (
+        finite_float_projection, shortest_fraction, thermal_equilibrium,
+        thermal_feedback_gain, thermal_winding_numerator,
+    )
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -77,7 +89,7 @@ class Cas:
 
     @property
     def g(self) -> float:
-        return self.alpha * self.Req * self.P0
+        return float(_exact_gain(self))
 
     @property
     def N(self) -> float:
@@ -98,13 +110,14 @@ class BoxCas:
     Tw_max: float = 155.0
     temperature_type: str = "mean"
     gamma: float = 2.0
+    Peddy: float = 0.0   # 固定注入定子的转子损耗，参与两个角点
 
     def corner(self, which: str) -> Cas:
         pick = (lambda t: t[1]) if which == "hi" else (lambda t: t[0])
         return Cas(
             name=f"{self.name}[{which}]",
             Rws=pick(self.Rws), Rsa=pick(self.Rsa), P0=pick(self.P0),
-            Pfe=pick(self.Pfe), Ta=pick(self.Ta), alpha=pick(self.alpha),
+            Pfe=pick(self.Pfe) + self.Peddy, Ta=pick(self.Ta), alpha=pick(self.alpha),
             Tref=self.Tref, Tw_max=self.Tw_max,
             temperature_type=self.temperature_type,
         )
@@ -121,28 +134,122 @@ def _require_finite(*values):
         raise OverflowError("non_finite_thermal_calculation")
 
 
+def _exact_gain(c):
+    _require_finite(c.alpha * c.Req * c.P0)
+    return thermal_feedback_gain(*map(shortest_fraction, (c.alpha, c.Rws, c.Rsa, c.P0)))
+
+
+def _exact_numerator(c, stator_losses):
+    _require_finite(c.N)
+    ta, tref, rsa, rws, pcu = map(shortest_fraction, (c.Ta, c.Tref, c.Rsa, c.Rws, c.P0))
+    return thermal_winding_numerator(ta, tref, rsa, rws + rsa, pcu, sum(map(shortest_fraction, stator_losses)))
+
+
 def solve_analytic(c: Cas) -> Optional[float]:
     """解析解，仅用于交叉验证与单元测试。"""
-    gain = c.g
-    _require_finite(gain)
-    if gain >= 1.0:
+    gain = _exact_gain(c)
+    if gain >= 1:
         return None
-    result = c.Tref + c.N / (1.0 - gain)
-    _require_finite(result)
+    return float(shortest_fraction(c.Tref) + _exact_numerator(c, (c.Pfe,)) / (1 - gain))
+
+
+def _equilibrium_inputs(c, *, pfe, peddy=0, rrs=None):
+    return {
+        "rws": c.Rws, "rsa": c.Rsa, "pcu": c.P0, "pfe": pfe, "peddy": peddy,
+        "ta": c.Ta, "tref": c.Tref, "alpha": c.alpha, "rrs": rrs,
+    }
+
+
+def _equilibrium_record(model, result):
+    # 迭代收敛回执保留原温度与后验误差界。后者不含浮点舍入误差。
+    if result.get("status") != "CONVERGED":
+        return None
+    is_box = isinstance(model, BoxCas)
+    has_rotor = isinstance(model, Cas3)
+    if is_box:
+        if any(lo > hi for lo, hi in (model.Rws, model.Rsa, model.P0, model.Pfe,
+                                     model.Ta, model.alpha)):
+            return None
+        specs = [
+            _equilibrium_inputs(model.corner(which), pfe=pfe, peddy=model.Peddy)
+            for which, pfe in zip(("lo", "hi"), model.Pfe)
+        ]
+        keys = ("Tw_lo_raw", "Tw_hi_raw", "Tw_lo", "Tw_hi",
+                "error_bound_lo_K", "error_bound_hi_K", "iterations_hi")
+    else:
+        specs = [_equilibrium_inputs(
+            model, pfe=model.Pfe, peddy=model.Peddy if has_rotor else 0,
+            rrs=model.Rrs if has_rotor else None,
+        )]
+        keys = ("Tw", "Ts", "Pcu", "error_bound_K", "loss_relative_residual", "iterations")
+        if has_rotor:
+            keys += ("Tr",)
+    iteration = {key: result.get(key) for key in keys}
+    if any(type(value) not in (int, float) or not math.isfinite(value) for value in iteration.values()):
+        return None
+    if is_box:
+        if any(iteration[f"Tw_{end}"] != round(iteration[f"Tw_{end}_raw"], 3) for end in ("lo", "hi")):
+            return None
+    else:
+        # 迭代返回的节点来自同一次更新，核对原始算式，防止覆盖不相容的迭代点。
+        if iteration["Tw"] != iteration["Ts"] + model.Rws * iteration["Pcu"]:
+            return None
+        if has_rotor and iteration["Tr"] != iteration["Ts"] + model.Rrs * model.Peddy:
+            return None
+    temperatures = [thermal_equilibrium(**spec) for spec in specs]
+    if None in temperatures:
+        return None
+    if is_box and temperatures[0][0] < shortest_fraction(model.Tref):
+        return None
+    inputs = [
+        {key: str(shortest_fraction(value)) for key, value in spec.items() if value is not None}
+        for spec in specs
+    ]
+    exact = [{"Tw": str(tw)} if tr is None else {"Tw": str(tw), "Tr": str(tr)}
+             for tw, tr in temperatures]
+    return {
+        "version": 1, "inputs": inputs, "iteration": iteration,
+        "temperatures_exact_C": exact,
+    }, temperatures
+
+
+def _with_equilibrium(model, result):
+    checked = _equilibrium_record(model, result)
+    if checked is not None:
+        result["equilibrium_check"] = checked[0]
     return result
 
 
-def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, Any]:
-    g = c.g
-    _require_finite(g)
-    if g >= 1.0:
-        return {
-            "status": "COUPLING_FAILED",
-            "reason": "thermal_feedback_divergence",
-            "g": g,
-            "iterations": 0,
-        }
+def _finite_comparison_inputs(model, delta_cal):
+    # 独立调用也沿用正式判定的限值有效域。
+    limits = (model.Tw_max, model.Tr_max) if isinstance(model, Cas3) else (model.Tw_max,)
+    return math.isfinite(delta_cal) and all(math.isfinite(limit) and limit > 0 for limit in limits)
 
+
+def _verified_equilibrium(model, result, delta_cal):
+    saved = result.get("equilibrium_check")
+    if not isinstance(saved, dict) or type(saved.get("version")) is not int or saved["version"] != 1:
+        return None
+    if not _finite_comparison_inputs(model, delta_cal):
+        return None
+    checked = _equilibrium_record(model, result)
+    # 从当前参数生成预期证据，不解析来自历史或外部回执的分数字符串。
+    if checked is None or saved != checked[0]:
+        return None
+    if any(type(saved["iteration"][key]) is not type(value)
+           for key, value in checked[0]["iteration"].items()):
+        return None
+    return checked[1]
+
+
+def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, Any]:
+    gain = _exact_gain(c)
+    gain_evidence = {"g": float(gain), "gain_exact": str(gain)}
+    if gain >= 1:
+        return {"status": "COUPLING_FAILED", "reason": "thermal_feedback_divergence",
+                **gain_evidence, "iterations": 0}
+
+    error_factor = float(gain / (1 - gain))
     Tw = c.Tref
     Pcu_prev: Optional[float] = None
     iterations = 0
@@ -155,7 +262,7 @@ def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, A
         Tw_new = Ts + c.Rws * Pcu
 
         _require_finite(Pcu, Ts, Tw_new)
-        err_bound = (g / (1.0 - g)) * abs(Tw_new - Tw)
+        err_bound = error_factor * abs(Tw_new - Tw)
         rel = abs(Pcu - Pcu_prev) / max(abs(Pcu), 1.0) if Pcu_prev is not None else float("inf")
         _require_finite(err_bound)
         if Pcu_prev is not None:
@@ -170,117 +277,179 @@ def solve_point(c: Cas, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, A
         return {
             "status": "COUPLING_FAILED",
             "reason": "iteration_limit",
-            "g": g,
+            **gain_evidence,
             "iterations": iterations,
         }
 
-    return {
+    return _with_equilibrium(c, {
         "status": "CONVERGED",
         "Tw": Tw,
         "Ts": Ts,
         "Pcu": Pcu,
-        "g": g,
+        **gain_evidence,
         "iterations": iterations,
         "error_bound_K": err_bound,
         "loss_relative_residual": rel,
-    }
+    })
 
 
 def calibrate(residuals: List[float], gamma: float = 2.0) -> Dict[str, Any]:
     """MDCA 11.9：只取正残差的最大值，负残差既不能降低预测也不能互相抵消。"""
     if not residuals:
-        return {"source_count": 0, "delta_cal": 0.0, "valid": False,
+        return {"source_count": 0, "delta_cal": 0.0, "delta_cal_raw_K": 0.0, "valid": False,
                 "reason": "no_calibration_point"}
     e_under = max([0.0] + [r for r in residuals if r > 0])
+    delta_cal = gamma * e_under
     return {
         "source_count": len(residuals),
         "underestimation_residuals_K": [round(r, 4) for r in residuals],
         "e_under": round(e_under, 4),
         "gamma": gamma,
-        "delta_cal": round(gamma * e_under, 4),
+        "delta_cal": round(delta_cal, 4),
+        "delta_cal_raw_K": delta_cal,
         "valid": True,
         "sample_size_warning": len(residuals) < 3,
     }
+
+
+def _winding_evidence(uncorrected, corrected, delta_cal, limit, source, equilibrium):
+    """保留迭代值和显示。已核实定点时，用定点上界和限值计算同一个裕量。"""
+    is_interval = isinstance(corrected, list)
+    compared = tuple(corrected) if is_interval else (corrected,)
+    precision = {
+        "source": source, "uncorrected_C": uncorrected, "corrected_C": corrected,
+        "delta_cal_K": delta_cal, "limit_C": limit,
+    }
+    if equilibrium is None:
+        precision["margin_K"] = limit - compared[-1]
+    else:
+        correction = shortest_fraction(delta_cal)
+        exact = tuple(tw for tw, _ in equilibrium)
+        compared = tuple(tw + correction for tw in exact)
+        limit = shortest_fraction(limit)
+        margin = limit - compared[-1]
+        precision["margin_K"] = finite_float_projection(margin)
+        precision["equilibrium"] = {
+            "version": 1,
+            "uncorrected_exact_C": list(map(str, exact)) if is_interval else str(exact[0]),
+            "corrected_exact_C": list(map(str, compared)) if is_interval else str(compared[0]),
+            "limit_exact_C": str(limit), "margin_exact_K": str(margin),
+        }
+    evidence = {
+        "Tw_corrected": [round(value, 3) for value in corrected] if is_interval else round(corrected, 3),
+        "winding_precision": precision,
+    }
+    return evidence, compared, limit
+
+
+def _linear_limit(limit):
+    ratio = shortest_fraction(LINEAR_MODEL_RATIO) if isinstance(limit, Fraction) else LINEAR_MODEL_RATIO
+    return ratio * limit
+
+
+def _review_unverified_equilibrium(result, verdict):
+    """新版回执的证据无效时保留迭代读数及原拦截，停用裕量。"""
+    precision = verdict["winding_precision"]
+    if "equilibrium_check" in result and "equilibrium" not in precision:
+        precision["margin_K"] = None
+        if verdict["status"] in ("POINT_PASS", "BOX_PASS"):
+            verdict["status"] = "MODEL_REVIEW"
+        verdict["reasons"] = sorted({*verdict["reasons"], "equilibrium_evidence_invalid"})
+    return verdict
 
 
 def judge_point(r: Dict[str, Any], c: Cas, delta_cal: float = 0.0) -> Dict[str, Any]:
     if r["status"] != "CONVERGED":
         return {"status": r["status"], "reasons": [r.get("reason", "")]}
     Tw = r["Tw"] + delta_cal
+    evidence, (compared,), limit = _winding_evidence(
+        r["Tw"], Tw, delta_cal, c.Tw_max, "point_solver", _verified_equilibrium(c, r, delta_cal),
+    )
 
     # 方案 11.8：Tw 远超绝缘等级上限时，线性电阻模型已失效
-    limit = LINEAR_MODEL_RATIO * c.Tw_max
-    if Tw > limit:
-        return {
+    if compared > _linear_limit(limit):
+        return _review_unverified_equilibrium(r, {
             "status": "MODEL_REVIEW",
-            "Tw_corrected": round(Tw, 3),
+            **evidence,
             "reasons": ["linear_model_out_of_validity", "temperature_exceeds_limit"],
             "note": (f"Tw={Tw:.1f}℃ 达限值的 {Tw / c.Tw_max:.2f}×"
-                     f"（触发线 {limit:.0f}℃）：线性电阻模型与绝缘/材料假设均已失效，"
+                     f"（触发线 {LINEAR_MODEL_RATIO * c.Tw_max:.0f}℃）：线性电阻模型与绝缘/材料假设均已失效，"
                      f"该数值不可用于任何定量结论"),
-        }
+        })
 
-    if Tw <= c.Tw_max:
-        return {"status": "POINT_PASS", "Tw_corrected": round(Tw, 3), "reasons": []}
-    return {"status": "MODEL_FAIL", "Tw_corrected": round(Tw, 3),
-            "reasons": ["temperature_exceeds_limit"]}
+    if compared <= limit:
+        return _review_unverified_equilibrium(r, {"status": "POINT_PASS", **evidence, "reasons": []})
+    return _review_unverified_equilibrium(r, {"status": "MODEL_FAIL", **evidence,
+            "reasons": ["temperature_exceeds_limit"]})
 
 
 def solve_box(b: BoxCas) -> Dict[str, Any]:
     hi = b.corner("hi")
     lo = b.corner("lo")
 
-    _require_finite(lo.g, hi.g, lo.N)
+    gain_lo, gain_hi = _exact_gain(lo), _exact_gain(hi)
+    numerator_lo = _exact_numerator(lo, (b.Pfe[0], b.Peddy))
+    gains = {"g_lo": round(float(gain_lo), 4), "g_hi": round(float(gain_hi), 4),
+             "g_lo_exact": str(gain_lo), "g_hi_exact": str(gain_hi)}
     # 前提检查（顺序重要：先判失稳，再判单调性前提）
-    if lo.g >= 1.0:
-        return {"status": "COUPLING_FAILED", "reason": "thermal_feedback_divergence",
-                "g_lo": round(lo.g, 4), "g_hi": round(hi.g, 4)}
-    if hi.g >= 1.0:
-        return {"status": "MODEL_REVIEW", "reason": "g_interval_crosses_instability",
-                "g_lo": round(lo.g, 4), "g_hi": round(hi.g, 4)}
-    if lo.N < 0.0:
-        return {"status": "MODEL_REVIEW", "reason": "monotonicity_precondition_failed",
-                "N_lo": round(lo.N, 4)}
+    if gain_lo >= 1:
+        return {"status": "COUPLING_FAILED", "reason": "thermal_feedback_divergence", **gains}
+    if gain_hi >= 1:
+        return {"status": "MODEL_REVIEW", "reason": "g_interval_crosses_instability", **gains}
+    numerator = {"N_lo": round(float(numerator_lo), 4), "N_lo_exact": str(numerator_lo)}
+    if numerator_lo < 0:
+        return {"status": "MODEL_REVIEW", "reason": "monotonicity_precondition_failed", **gains, **numerator}
 
     r_hi = solve_point(hi)
     r_lo = solve_point(lo)
     if r_hi["status"] != "CONVERGED" or r_lo["status"] != "CONVERGED":
-        return {"status": "COUPLING_FAILED", "reason": "corner_solve_failed"}
+        return {"status": "COUPLING_FAILED", "reason": "corner_solve_failed", **gains, **numerator}
 
-    return {
+    return _with_equilibrium(b, {
         "status": "CONVERGED",
         "Tw_lo": round(r_lo["Tw"], 3),
         "Tw_hi": round(r_hi["Tw"], 3),
-        "g_lo": round(lo.g, 4),
-        "g_hi": round(hi.g, 4),
-        "N_lo": round(lo.N, 4),
+        "Tw_lo_raw": r_lo["Tw"],
+        "Tw_hi_raw": r_hi["Tw"],
+        "error_bound_lo_K": r_lo["error_bound_K"],
+        "error_bound_hi_K": r_hi["error_bound_K"],
+        **gains,
+        **numerator,
         "iterations_hi": r_hi["iterations"],
-    }
+    })
 
 
 def judge_box(r: Dict[str, Any], b: BoxCas, delta_cal: float = 0.0) -> Dict[str, Any]:
     if r["status"] != "CONVERGED":
         return {"status": r["status"], "reasons": [r.get("reason", "")]}
-    lo = r["Tw_lo"] + delta_cal
-    hi = r["Tw_hi"] + delta_cal
+    if "Tw_lo_raw" in r and "Tw_hi_raw" in r:
+        endpoints = [r["Tw_lo_raw"], r["Tw_hi_raw"]]
+        source = "box_corner_solvers"
+    else:
+        endpoints = [r["Tw_lo"], r["Tw_hi"]]
+        source = "legacy_rounded_box"
+    corrected = [value + delta_cal for value in endpoints]
+    evidence, (lo, hi), limit = _winding_evidence(
+        endpoints, corrected, delta_cal, b.Tw_max, source, _verified_equilibrium(b, r, delta_cal),
+    )
 
-    limit = LINEAR_MODEL_RATIO * b.Tw_max
-    if hi > limit:
-        return {
+    if hi > _linear_limit(limit):
+        displayed_hi = corrected[-1]
+        return _review_unverified_equilibrium(r, {
             "status": "MODEL_REVIEW",
-            "Tw_corrected": [round(lo, 3), round(hi, 3)],
+            **evidence,
             "reasons": ["linear_model_out_of_validity", "temperature_exceeds_limit"],
-            "note": (f"区间上界 {hi:.1f}℃ 达限值的 {hi / b.Tw_max:.2f}×"
-                     f"（触发线 {limit:.0f}℃）：已超出线性模型有效范围"),
-        }
+            "note": (f"区间上界 {displayed_hi:.1f}℃ 达限值的 {displayed_hi / b.Tw_max:.2f}×"
+                     f"（触发线 {LINEAR_MODEL_RATIO * b.Tw_max:.0f}℃）：已超出线性模型有效范围"),
+        })
 
-    if hi <= b.Tw_max:
-        return {"status": "BOX_PASS", "Tw_corrected": [round(lo, 3), round(hi, 3)], "reasons": []}
-    if lo > b.Tw_max:
-        return {"status": "MODEL_FAIL", "Tw_corrected": [round(lo, 3), round(hi, 3)],
-                "reasons": ["temperature_exceeds_limit"]}
-    return {"status": "MODEL_REVIEW", "Tw_corrected": [round(lo, 3), round(hi, 3)],
-            "reasons": ["temperature_bound_crosses_limit"]}
+    if hi <= limit:
+        return _review_unverified_equilibrium(r, {"status": "BOX_PASS", **evidence, "reasons": []})
+    if lo > limit:
+        return _review_unverified_equilibrium(r, {"status": "MODEL_FAIL", **evidence,
+                "reasons": ["temperature_exceeds_limit"]})
+    return _review_unverified_equilibrium(r, {"status": "MODEL_REVIEW", **evidence,
+            "reasons": ["temperature_bound_crosses_limit"]})
 
 
 # --------------------------------------------------------------------------
@@ -312,11 +481,13 @@ class Cas3(Cas):
 
 
 def solve_three(c: Cas3, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, Any]:
-    g = c.alpha * c.Req * c.P0
-    if g >= 1.0:
-        return {"status": "COUPLING_FAILED",
-                "reason": "thermal_feedback_divergence", "g": g, "iterations": 0}
+    gain = _exact_gain(c)
+    gain_evidence = {"g": float(gain), "gain_exact": str(gain)}
+    if gain >= 1:
+        return {"status": "COUPLING_FAILED", "reason": "thermal_feedback_divergence",
+                **gain_evidence, "iterations": 0}
 
+    error_factor = float(gain / (1 - gain))
     Tw = c.Tref
     Pcu_prev: Optional[float] = None
     err_bound = float("inf")
@@ -331,7 +502,7 @@ def solve_three(c: Cas3, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, 
         Tw_new = Ts + c.Rws * Pcu
 
         _require_finite(Pcu, Ts, Tw_new)
-        err_bound = (g / (1.0 - g)) * abs(Tw_new - Tw)
+        err_bound = error_factor * abs(Tw_new - Tw)
         rel = abs(Pcu - Pcu_prev) / max(abs(Pcu), 1.0) if Pcu_prev is not None else float("inf")
         _require_finite(err_bound)
         if Pcu_prev is not None:
@@ -343,16 +514,16 @@ def solve_three(c: Cas3, tol_T: float = 1e-3, tol_P: float = 1e-6) -> Dict[str, 
             break
     else:
         return {"status": "COUPLING_FAILED", "reason": "iteration_limit",
-                "g": g, "iterations": iterations}
+                **gain_evidence, "iterations": iterations}
 
     Tr = Ts + c.Rrs * c.Peddy
     _require_finite(Tr, Pcu + c.Pfe + c.Peddy)
-    return {
+    return _with_equilibrium(c, {
         "status": "CONVERGED", "Tw": Tw, "Ts": Ts, "Tr": Tr, "Pcu": Pcu,
-        "g": g, "iterations": iterations,
+        **gain_evidence, "iterations": iterations,
         "error_bound_K": err_bound, "loss_relative_residual": rel,
         "total_loss": Pcu + c.Pfe + c.Peddy,
-    }
+    })
 
 
 def judge_three(r: Dict[str, Any], c: Cas3, delta_cal: float = 0.0) -> Dict[str, Any]:
@@ -363,87 +534,134 @@ def judge_three(r: Dict[str, Any], c: Cas3, delta_cal: float = 0.0) -> Dict[str,
 
     Tw = r["Tw"] + delta_cal
     Tr = r["Tr"]
+    equilibrium = _verified_equilibrium(c, r, delta_cal)
+    evidence, (compared,), limit = _winding_evidence(
+        r["Tw"], Tw, delta_cal, c.Tw_max, "three_node_solver", equilibrium,
+    )
 
-    limit = LINEAR_MODEL_RATIO * c.Tw_max
-    if Tw > limit:
-        return {
+    if compared > _linear_limit(limit):
+        return _review_unverified_equilibrium(r, {
             "status": "MODEL_REVIEW",
-            "Tw_corrected": round(Tw, 3), "Tr": round(Tr, 3),
+            **evidence, "Tr": round(Tr, 3),
             "reasons": ["linear_model_out_of_validity", "temperature_exceeds_limit"],
             "note": f"Tw={Tw:.1f}℃ 达限值 {Tw / c.Tw_max:.2f}×，线性模型已失效",
-        }
+        })
 
     reasons: List[str] = []
     # 同时给通用码与具体码：前者供分级规则统一匹配，后者说明是哪一头超限
-    if Tw > c.Tw_max:
+    if compared > limit:
         reasons.append("temperature_exceeds_limit")
         reasons.append("winding_over_insulation_limit")
-    if Tr > c.Tr_max:
+    rotor, rotor_limit = Tr, c.Tr_max
+    if equilibrium is not None:
+        rotor = equilibrium[0][1]
+        rotor_limit = shortest_fraction(c.Tr_max)
+        evidence["rotor_equilibrium"] = {
+            "version": 1, "uncorrected_exact_C": str(rotor), "limit_exact_C": str(rotor_limit),
+            "margin_exact_K": str(rotor_limit - rotor),
+        }
+    if rotor > rotor_limit:
         reasons.append("temperature_exceeds_limit")
         reasons.append("rotor_over_magnet_limit")
 
-    return {"status": "MODEL_FAIL" if reasons else "POINT_PASS",
-            "Tw_corrected": round(Tw, 3), "Tr": round(Tr, 3),
-            "reasons": sorted(set(reasons))}
+    return _review_unverified_equilibrium(r, {"status": "MODEL_FAIL" if reasons else "POINT_PASS",
+            **evidence, "Tr": round(Tr, 3),
+            "reasons": sorted(set(reasons))})
+
+
+def _stress_over_limit(result, model, delta_cal, correction_factor=1, *, exact_inputs=None):
+    if exact_inputs is None:
+        verified = _verified_equilibrium(model, result, delta_cal)
+        equilibrium = verified[0] if verified is not None else None
+    else:
+        # 扰动回执来自本次实际迭代。有定点资格时，用原有效值乘精确倍率比较。
+        equilibrium = (thermal_equilibrium(**exact_inputs)
+                       if "equilibrium_check" in result and _finite_comparison_inputs(model, delta_cal)
+                       else None)
+    if equilibrium is None:
+        winding = result["Tw"] + delta_cal * correction_factor > model.Tw_max
+        return winding or (isinstance(model, Cas3) and result["Tr"] > model.Tr_max)
+    tw, tr = equilibrium
+    winding = tw + correction_factor * shortest_fraction(delta_cal) > shortest_fraction(model.Tw_max)
+    return winding or (tr is not None and tr > shortest_fraction(model.Tr_max))
 
 
 def stress_test(c: Cas, base_status: str, delta_cal: float = 0.0) -> Dict[str, Any]:
     """MDCA 11.11：超出盒子的扰动，检查结论是否翻转。"""
     out: Dict[str, Any] = {"performed": True, "decision_flipped": False, "flipped_by": {}}
+    perturbations, failures = {}, {}
+    three = isinstance(c, Cas3)
 
-    def run(label: str, **over) -> Optional[bool]:
-        d = dict(name=c.name, Rws=c.Rws, Rsa=c.Rsa, P0=c.P0, Pfe=c.Pfe, Ta=c.Ta,
-                 Tref=c.Tref, alpha=c.alpha, Tw_max=c.Tw_max,
-                 temperature_type=c.temperature_type)
-        d.update(over)
-        if isinstance(c, Cas3):
-            d.setdefault("Peddy", c.Peddy)
-            d.setdefault("Rrs", c.Rrs)
-            d.setdefault("Tr_max", c.Tr_max)
-            cc = Cas3(**d)
-            r = solve_three(cc)
-            if r["status"] != "CONVERGED":
-                out["flipped_by"][label] = "COUPLING_FAILED"
-                return True
-            over_limit = (r["Tw"] + delta_cal > cc.Tw_max) or (r["Tr"] > cc.Tr_max)
-            return over_limit
-        cc = Cas(**d)
-        r = solve_point(cc)
-        if r["status"] != "CONVERGED":
-            out["flipped_by"][label] = "COUPLING_FAILED"
-            return True
-        return r["Tw"] + delta_cal > cc.Tw_max
+    def run(label, over, precise_axis=None):
+        values = dict(name=c.name, Rws=c.Rws, Rsa=c.Rsa, P0=c.P0, Pfe=c.Pfe, Ta=c.Ta,
+                      Tref=c.Tref, alpha=c.alpha, Tw_max=c.Tw_max,
+                      temperature_type=c.temperature_type)
+        values.update(over)
+        if three:
+            cc = Cas3(**values, Peddy=c.Peddy, Rrs=c.Rrs, Tr_max=c.Tr_max)
+            result = solve_three(cc)
+        else:
+            cc = Cas(**values)
+            result = solve_point(cc)
 
-    tests: List[Tuple[str, Dict[str, Any]]] = []
-    for factor, fname in ((1.10, "10%"), (1.20, "20%")):
-        tests.append((f"A-Rws+{fname}", {"Rws": c.Rws * factor}))
-        tests.append((f"A-Rsa+{fname}", {"Rsa": c.Rsa * factor}))
-        tests.append((f"A-P0+{fname}", {"P0": c.P0 * factor}))
-        tests.append((f"A-Pfe+{fname}", {"Pfe": c.Pfe * factor}))
-    tests.append(("B-alpha=0.004", {"alpha": 0.004}))
+        exact = None
+        if precise_axis is not None:
+            name, key, factor = precise_axis
+            source = shortest_fraction(getattr(c, name))
+            perturbed = source * factor
+            perturbations[label] = {
+                "parameter": name, "input_exact": str(source), "factor_exact": str(factor),
+                "perturbed_exact": str(perturbed), "iteration_input": over[name],
+                "iteration_status": result["status"],
+            }
+            if result["status"] == "CONVERGED":
+                effective = _equilibrium_inputs(
+                    cc, pfe=cc.Pfe, peddy=cc.Peddy if three else 0, rrs=cc.Rrs if three else None,
+                )
+                exact = {axis: shortest_fraction(value) if value is not None else None
+                         for axis, value in effective.items()}
+                exact[key] = perturbed
+                gain = thermal_feedback_gain(exact["alpha"], exact["rws"], exact["rsa"], exact["pcu"])
+                if gain >= 1:
+                    failures[label] = "thermal_feedback_divergence"
+                    return "COUPLING_FAILED"
+        if result["status"] != "CONVERGED":
+            failures[label] = result["reason"]
+            return "COUPLING_FAILED"
+        return "over_limit" if _stress_over_limit(result, cc, delta_cal, exact_inputs=exact) else "ok"
+
+    tests = []
+    axes = (("Rws", "rws"), ("Rsa", "rsa"), ("P0", "pcu"), ("Pfe", "pfe"))
+    for factor, pct in ((Fraction(11, 10), "10%"), (Fraction(6, 5), "20%")):
+        for axis, key in axes:
+            tests.append((f"A-{axis}+{pct}", {axis: getattr(c, axis) * float(factor)}, (axis, key, factor)))
+    tests.append(("B-alpha=0.004", {"alpha": 0.004}, None))
 
     was_pass = base_status in ("POINT_PASS", "BOX_PASS")
     results: Dict[str, Any] = {}
-    for label, over in tests:
-        over_limit = run(label, **over)
-        results[label] = "over_limit" if over_limit else "ok"
-        if was_pass and over_limit:
+    for label, over, precise_axis in tests:
+        status = run(label, over, precise_axis)
+        results[label] = status
+        if status == "COUPLING_FAILED":
+            out["flipped_by"][label] = status
+        if was_pass and status != "ok":
             out["decision_flipped"] = True
-            out["flipped_by"][label] = "temperature_exceeds_limit"
+            if status == "over_limit":
+                out["flipped_by"][label] = "temperature_exceeds_limit"
 
     # C: gamma 加倍
-    c_double = delta_cal * 2.0
-    r = solve_three(c) if isinstance(c, Cas3) else solve_point(c)
+    r = solve_three(c) if three else solve_point(c)
     if r["status"] == "CONVERGED":
-        over = r["Tw"] + c_double > c.Tw_max
-        if isinstance(c, Cas3):
-            over = over or (r["Tr"] > c.Tr_max)
+        over = _stress_over_limit(r, c, delta_cal, correction_factor=2)
         results["C-gamma×2"] = "over_limit" if over else "ok"
         if was_pass and over:
             out["decision_flipped"] = True
             out["flipped_by"]["C-gamma×2"] = "calibration_margin_doubled"
 
     out["results"] = results
+    out["perturbations"] = perturbations
+    if failures:
+        out["failures"] = failures
     return out
 
 
@@ -606,8 +824,8 @@ def run_case(tag: str, c: Cas, b: Optional[BoxCas]) -> Dict[str, Any]:
     r = solve_point(c)
     a = solve_analytic(c)
     cal = calibrate([], gamma=2.0)      # M1：尚无外部校准点
-    verdict = judge_point(r, c, cal["delta_cal"])
-    str_res = stress_test(c, verdict["status"], cal["delta_cal"])
+    verdict = judge_point(r, c, cal["delta_cal_raw_K"])
+    str_res = stress_test(c, verdict["status"], cal["delta_cal_raw_K"])
 
     out: Dict[str, Any] = {
         "case": c.name,
@@ -615,7 +833,7 @@ def run_case(tag: str, c: Cas, b: Optional[BoxCas]) -> Dict[str, Any]:
                    "P0": c.P0, "Pfe": c.Pfe, "Ta": c.Ta, "Tref": c.Tref,
                    "alpha": c.alpha, "Tw_max": c.Tw_max,
                    "temperature_type": c.temperature_type},
-        "coupling": {"status": r["status"], "g": round(c.g, 4),
+        "coupling": {"status": r["status"], "g": round(r["g"], 4), "gain_exact": r["gain_exact"],
                      "iterations": r.get("iterations"),
                      "error_bound_K": r.get("error_bound_K")},
         "temperature": {"Tw_point": round(r["Tw"], 3) if r["status"] == "CONVERGED" else None,
@@ -627,7 +845,7 @@ def run_case(tag: str, c: Cas, b: Optional[BoxCas]) -> Dict[str, Any]:
 
     if b is not None:
         rb = solve_box(b)
-        vb = judge_box(rb, b, cal["delta_cal"])
+        vb = judge_box(rb, b, cal["delta_cal_raw_K"])
         out["box"] = {
             "inputs": {"Rws": b.Rws, "Rsa": b.Rsa, "P0": b.P0, "Pfe": b.Pfe,
                        "Ta": b.Ta, "alpha": b.alpha},
@@ -650,6 +868,32 @@ def run_case(tag: str, c: Cas, b: Optional[BoxCas]) -> Dict[str, Any]:
     return out
 
 
+def format_stress_results(stress: Dict[str, Any]) -> str:
+    """仅按存档里的结果和明确的失败标记显示压力测试。"""
+    results = stress["results"]
+    flipped_by = stress.get("flipped_by")
+    recorded_causes = flipped_by if isinstance(flipped_by, dict) else {}
+    over_limit, failed = [], []
+    unknown = 0
+    for label, state in results.items():
+        if state == "ok":
+            continue
+        if state == "COUPLING_FAILED" or (
+                state == "over_limit" and recorded_causes.get(label) == "COUPLING_FAILED"):
+            failed.append(label)
+        elif state == "over_limit":
+            over_limit.append(label)
+        else:
+            unknown += 1
+
+    def group(title, labels):
+        names = "、".join(label for label in labels if isinstance(label, str) and label.isprintable())
+        return f"{title} {len(labels)} 项" + (f" → {names}" if names else "")
+
+    text = "，".join((f"压力测试：{len(results)} 项", group("超限", over_limit), group("耦合失败", failed)))
+    return text + (f"，状态未知 {unknown} 项" if unknown else "")
+
+
 def print_case(o: Dict[str, Any]) -> None:
     c = o["inputs"]
     print("-" * 78)
@@ -665,10 +909,7 @@ def print_case(o: Dict[str, Any]) -> None:
           f"  （差 {abs(t['Tw_point'] - t['Tw_analytic']):.2e}K）")
     v = o["verdict"]
     print(f"  判定：{v['status']}  {v.get('reasons', '')}")
-    st = o["stress_tests"]
-    bad = [k for k, val in st["results"].items() if val != "ok"]
-    print(f"  压力测试：{len(st['results'])} 项，超限 {len(bad)} 项"
-          + (f" → {bad}" if bad else ""))
+    print("  " + format_stress_results(o["stress_tests"]))
     if "box" in o:
         bx = o["box"]
         if bx["coupling"]["status"] == "CONVERGED":

@@ -61,10 +61,14 @@ from . import run_diagnostics as diag
 from .audit_core import (
     AUDIT_BLOCKED, AUDIT_PASS, AUDIT_REVIEW, CONSTRAINT_VERSION, INTERVAL_CAPABLE,
     OPTIONAL, OUT_DIR, REQUIRED_A, ROOT, SCHEMA_VERSION, STATUS_RANK, Case, Issue, Param,
-    audit as _audit, check_domain, load_case, parse_case_doc, validate, _mk_param, _norm_unit,
+    audit as _audit, check_domain, load_case, parse_case_doc, validate, _mk_param,
 )
-from .audit_result import PURPOSES
+from .audit_result import PURPOSES, report_issues, winding_limit_unavailable
 from .case_io import collect_candidates, publish_reports, run_cases_serial, split_batch_plugins, split_paths
+from .engineering_display import (archived_winding_limit_evidence, coverage_text, external_review,
+                                  thermal_interval_gap_recorded, thermal_interval_lines, unreviewed_lines,
+                                  winding_limit_note)
+from .check_catalog import finding_check as _finding_check
 from .palette import Palette
 from .plugins import (DEFAULT_PLUGINS, PluginError, all_names as plugin_names,
                       describe as describe_plugins, resolve as resolve_plugins,
@@ -88,18 +92,35 @@ def audit(case: Case, plugins: Any = None, *, purpose=None) -> Dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
+def _audit_issue_scope(issue, checks):
+    """显示原因所属判据及该次执行留下的停审依据。"""
+    owner = _finding_check(issue["code"])
+    check = checks.get(owner)
+    if check is None or issue["code"] not in check["finding_codes"]:
+        return None
+    scope = f"判据 {owner}"
+    if check["status"] != "SKIPPED":
+        return scope
+    scope += " · 未执行"
+    basis = (issue.get("detail") or {}).get("reference_basis")
+    if (owner == "C2b_turn_scaling_R" and isinstance(basis, dict)
+            and basis.get("temperature_bases_match") is False):
+        scope += " · 相电阻与参考电阻的申报温标不同"
+        reference = basis.get("R_ref_path")
+        if basis.get("R_phase_path") == "params.R_phase" and reference in ("params.R_ref", "meta.R_ref"):
+            scope += f" · 申报路径 params.R_phase.palette.temp_basis、{reference}.palette.temp_basis"
+    return scope
+
+
 def print_report(o: Dict[str, Any]) -> None:
     engineering = o["engineering_audit"]
-    coverage = engineering["coverage"]
     print(f"工程状态 {engineering['status']} · 用途 {engineering['purpose'] or '未指定'} · "
-          f"必审 {coverage['required_executed']}/{coverage['required_total']}")
-    for row in engineering["checks"]:
-        if row["required"] and not row["executed"]:
-            print(f"  必审未执行 {row['check']} · {row['reason']}")
-        for node, record in row.get("nodes", {}).items():
-            if record["required"] and record["status"] != "EXECUTED":
-                details = "、".join(record["missing_fields"] or record["rejected_fields"])
-                print(f"  必审节点未核对 {node} · {record['reason']}" + (f" · {details}" if details else ""))
+          f"{coverage_text(engineering)}")
+    for detail in (*unreviewed_lines(engineering), *thermal_interval_lines(engineering)):
+        print("  " + detail)
+    limit_note = winding_limit_note(engineering)
+    if limit_note:
+        print("  " + limit_note)
     c = o.get("coupling") or {}
     t = o.get("temperature") or {}
     a = o.get("audit") or {}
@@ -115,7 +136,7 @@ def print_report(o: Dict[str, Any]) -> None:
         print("  缩放覆盖：" + "；".join(
             f"{d['param']} 手填 {d['declared']} → 缩放 {d['scaled']} {d['unit']}"
             for d in ow))
-    print(f"  校验：{'BLOCKED' if v.get('blocked') else 'OK'}"
+    print(f"  旧版校验：{'BLOCKED' if v.get('blocked') else 'OK'}"
           f"（block {v.get('block_count', 0)} / review {v.get('review_count', 0)}）")
     cons = o.get("consistency") or {}
     cov = cons.get("coverage") or {}
@@ -127,9 +148,15 @@ def print_report(o: Dict[str, Any]) -> None:
             names = "、".join(s["check"] for s in (cov.get("skipped") or [])[:4])
             more = "…" if cov["skipped_count"] > 4 else ""
             print(f"    未审：{names}{more}")
-    for i in v.get("issues", []):
-        if i["severity"] in ("BLOCK", "REVIEW"):
-            print(f"    [{i['severity']}] {i['code']}: {i['message']}")
+    visible_issues = [issue for issue in report_issues(o) if issue["severity"] in ("BLOCK", "REVIEW")]
+    if visible_issues:
+        print("  原因记录（含自洽性检查）：")
+        checks = {row["check"]: row for row in engineering["checks"]}
+        for issue in visible_issues:
+            message = "".join(char if char.isprintable() else " " for char in issue["message"])
+            print(f"    [{issue['severity']}] {issue['code']}: {message}")
+            if scope := _audit_issue_scope(issue, checks):
+                print(f"      {scope}")
     if c.get("status") == "NOT_RUN":
         print(f"  耦合：未运行（{c.get('reason')}）")
         print(f"  旧版兼容状态：{a.get('overall_status')}  {a.get('reasons')}")
@@ -140,24 +167,32 @@ def print_report(o: Dict[str, Any]) -> None:
         return
     print(f"  耦合：{c.get('status')}  g={c.get('g')}  iters={c.get('iterations')}")
     if t.get("winding_point_C") is not None:
+        label = "校正点值" if limit_note else "加裕度"
         print(f"  温度：点值 {t['winding_point_C']}℃"
-              f"  加裕度 {t.get('winding_corrected_C')}℃", end="")
+              f"  {label} {t.get('winding_corrected_C')}℃", end="")
         iv = t.get("winding_corrected_interval_C")
         if iv:
-            print(f"  区间 [{iv[0]}, {iv[1]}]℃")
+            winding_scope = engineering.get("thermal_interval_coverage", {}).get("winding", {}).get("status")
+            label = "已算子区间" if winding_scope == "PARTIAL_INTERVAL" else "已算绕组区间"
+            print(f"  {label} [{iv[0]}, {iv[1]}]℃")
         else:
             print()
     st = o.get("stress_tests") or {}
     if st.get("results"):
-        bad = [k for k, val in st["results"].items() if val != "ok"]
-        print(f"  压力测试：{len(st['results'])} 项，超限 {len(bad)} 项"
-              + (f" → {bad}" if bad else ""))
+        if limit_note:
+            print(f"  旧版压力测试记录：{len(st['results'])} 项")
+        else:
+            from .thermal import format_stress_results
+
+            print("  " + format_stress_results(st))
     vp = o.get("verdict_point") or {}
-    if vp.get("note"):
+    if vp.get("note") and not limit_note:
         print(f"  注：{vp['note']}")
     if t.get("rotor_point_C") is not None:
         print(f"  转子：{t['rotor_point_C']}℃（磁钢上限 "
               f"{(o.get('model') or {}).get('Tr_max_C', 150)}℃）")
+        if limit_note and "rotor_over_magnet_limit" in vp.get("reasons", ()):
+            print("  转子点值超过磁钢上限")
     print(f"  旧版兼容状态：{a.get('overall_status')}  {a.get('reasons')}")
 
 
@@ -552,16 +587,290 @@ def _audit_argument_error(exc: PluginError) -> int:
     return 2
 
 
-def _query_text(result):
+def _query_record(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _query_codes(values):
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list):
+        return []
+    return list(dict.fromkeys(code for code in values if isinstance(code, str) and code.isidentifier()))
+
+
+def _query_engineering_lines(entry, *, archive_warning=None):
+    """展示存档中的工程缺口，不把范围或限值口径映射成未执行的判据。"""
+    engineering = _query_record(entry["engineering_audit"])
+    status = engineering.get("status")
+    pending = _query_codes(_query_record(engineering.get("evidence")).get("unresolved"))
+    reasons = _query_codes(engineering.get("status_reasons"))
+    limit_unavailable = winding_limit_unavailable(engineering)
+    uncovered = thermal_interval_gap_recorded(engineering)
+    if status in ("BLOCK", "INCOMPLETE") or pending or limit_unavailable or uncovered:
+        other = [code for code in reasons if code not in pending and code != "required_checks_executed_without_anomaly"]
+        if other:
+            yield "工程状态原因 · " + "、".join(other)
+        if pending:
+            yield "未解决证据 · " + "、".join(pending)
+        yield external_review(status if status in ("BLOCK", "INCOMPLETE") else "UNKNOWN", None)
+    if limit_unavailable:
+        limit_evidence = archived_winding_limit_evidence(entry["report"], engineering)
+        yield winding_limit_note(engineering, evidence_verified=limit_evidence is not None)
+        if limit_evidence is not None:
+            winding, = limit_evidence["winding"]
+            limit = limit_evidence["limit"]
+            yield (f"原申报口径 {winding['path']}={winding['temperature_type']} · "
+                   f"{limit['path']}={limit['temperature_type']}")
+    if uncovered:
+        yield from thermal_interval_lines(engineering, hide_temperatures=bool(archive_warning))
+
+
+_COPPER_CHECK = "C2a_copper_loss_ohm"
+_EFFICIENCY_CHECK = "C3b_efficiency_closure"
+_ELECTRICAL_CHECKS = {_COPPER_CHECK: "C2a", _EFFICIENCY_CHECK: "C3b"}
+_ELECTRICAL_FINDING_TEXT = {
+    "C2_copper_loss_mismatch": "报告记录铜损比较超差",
+    "C3_efficiency_denom_bug": "报告记录效率分母口径复核项",
+    "C3_efficiency_mismatch": "报告记录效率闭合比较超差",
+}
+_CURRENT_METHODS = {
+    "analytic": "解析", "analytic_scaled": "解析折算", "fem": "有限元", "fem_transient": "瞬态有限元",
+    "measured": "实测", "design_target": "设计目标", "literature": "文献", "convention": "约定",
+}
+
+
+def _query_check_row(rows, check):
+    if not isinstance(rows, list):
+        return {}
+    matches = [row for row in rows if isinstance(row, dict) and row.get("check") == check]
+    return matches[0] if len(matches) == 1 else {}
+
+
+def _query_electrical_findings(check, row, consistency, finding):
+    from .audit_result import _same_input
+    from .check_catalog import finding_check
+
+    evidence = row["evidence"]
+    comparison = evidence["comparison"]
+    exceeds = comparison.get("exceeds_threshold")
+    alternate = comparison.get("alternate_within_threshold")
+    if type(exceeds) is not bool or (check == _EFFICIENCY_CHECK and type(alternate) is not bool):
+        return False
+    if check == _COPPER_CHECK:
+        code, severity = "C2_copper_loss_mismatch", "BLOCK"
+    elif alternate:
+        code, severity = "C3_efficiency_denom_bug", "REVIEW"
+    else:
+        code, severity = "C3_efficiency_mismatch", "BLOCK"
+    expected = [code] if exceeds else []
+    issues = consistency.get("issues")
+    if row.get("finding_codes") != expected or not isinstance(issues, list):
+        return False
+    linked = [issue for issue in issues if isinstance(issue, dict) and isinstance(issue.get("code"), str)
+              and finding_check(issue["code"]) == check]
+    if [issue["code"] for issue in linked] != expected:
+        return False
+    if finding is not None:
+        if not linked or finding.get("code") != code:
+            return False
+        linked.append(finding)
+    for issue in linked:
+        params = issue.get("params")
+        if (issue.get("severity") != severity or not isinstance(params, (list, tuple))
+                or not all(isinstance(field, str) for field in params)
+                or sorted(params) != sorted(row["depends_on"])
+                or not _same_input(issue.get("detail"), evidence, json_arrays=True)):
+            return False
+    return True
+
+
+def _query_electrical_record(result, entry, check, finding):
+    """仅采纳工程判据与电磁执行凭据一致的现代存档。"""
+    from .audit_result import _same_input
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD
+
+    engineering = _query_record(entry["engineering_audit"])
+    original = _query_record(engineering.get("original_input"))
+    if (result.get("archive_warning") or any(conflict["check"] in (None, check)
+                                              for conflict in result.get(EXECUTION_ARCHIVE_FIELD, ()))
+            or not result.get("original_inputs_available")
+            or not result.get("case_id") or original.get("case_id") != result["case_id"]):
+        return {}, {}
+    row = _query_check_row(engineering.get("checks"), check)
+    consistency = _query_record(entry["report"].get("consistency"))
+    checks_run = consistency.get("checks_run")
+    coverage = _query_record(engineering.get("coverage"))
+    executed, unreviewed = coverage.get("executed"), coverage.get("unreviewed")
+    not_applicable, required_unreviewed = coverage.get("not_applicable"), coverage.get("required_unreviewed")
+    overwritten = result.get("params_overwritten")
+    evidence = _query_record(row.get("evidence"))
+    if (row.get("status") != "EXECUTED" or row.get("executed") is not True or row.get("applicable") is not True
+            or row.get("rejected_fields") or row.get("missing_fields") or row.get("invalid_units")
+            or not _query_record(evidence.get("comparison"))
+            or consistency.get("ran") is not True
+            or row.get("depends_on") != _query_codes(row.get("depends_on"))
+            or not isinstance(checks_run, list) or checks_run.count(check) != 1
+            or not isinstance(executed, list) or executed.count(check) != 1
+            or not isinstance(unreviewed, list) or check in unreviewed
+            or not isinstance(not_applicable, list) or check in not_applicable
+            or not isinstance(required_unreviewed, list) or check in required_unreviewed
+            or (overwritten is not None and (not isinstance(overwritten, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("param"), str)
+                or item["param"] in row["depends_on"] for item in overwritten)))
+            or not _same_input(row, _query_check_row(consistency.get("execution"), check), json_arrays=True)
+            or not _same_input(evidence, _query_record(consistency.get("electromagnetic")).get(check), json_arrays=True)
+            or not _query_electrical_findings(check, row, consistency, finding)):
+        return {}, {}
+    return row, _query_record(original.get("params"))
+
+
+def _query_electrical_input(result, original, field, unit):
+    from .audit_core import _norm_unit, finite_number
+
+    raw = _query_record(original.get(field))
+    effective = _query_record(_query_record(result.get("effective_params")).get(field))
+    value, label = raw.get("value"), raw.get("unit")
+    current = effective.get("value")
+    if (type(value) not in (int, float) or not finite_number(value)
+            or type(current) not in (int, float) or not finite_number(current) or float(value) != current
+            or not isinstance(label, str) or not label.isprintable() or _norm_unit(label) != unit
+            or _norm_unit(effective.get("unit")) != unit):
+        return None
+    return value, label, current
+
+
+def _query_current_method(result, original, field, basis):
+    """核对原申报方法与口径，未声明的方法留空。"""
+    raw = _query_record(original.get(field))
+    effective = _query_record(_query_record(result.get("effective_params")).get(field))
+    raw_palette = _query_record(raw.get("palette"))
+    saved_palette = _query_record(effective.get("palette"))
+    method, declared_basis = raw_palette.get("method"), raw_palette.get("current_basis")
+    if (not effective or not isinstance(raw.get("palette", {}), dict) or not isinstance(effective.get("palette"), dict)
+            or method != saved_palette.get("method") or declared_basis != saved_palette.get("current_basis")
+            or declared_basis not in (None, basis)):
+        return None
+    if method is None:
+        return ""
+    if isinstance(method, str) and method in _CURRENT_METHODS:
+        return f" · 申报方法 {_CURRENT_METHODS[method]} ({method})"
+    return None
+
+
+def _query_copper_lines(result, row, original):
+    from .audit_core import _norm_unit
+
+    source = _query_record(row["evidence"].get("current_input"))
+    field = source.get("field")
+    if field == "I_rms":
+        basis, conversion, method, other = "rms", "none", "直接使用 RMS", "I_peak"
+    elif field == "I_peak":
+        if "I_rms" in original or "I_rms" in _query_record(result.get("effective_params")):
+            return
+        basis, conversion, method, other = "peak", "sinusoidal_peak_to_rms", "峰值换算为 RMS（正弦波假设）", "I_rms"
+    else:
+        return
+    record = _query_electrical_input(result, original, field, "A")
+    declared_method = _query_current_method(result, original, field, basis)
+    if (record is None or declared_method is None
+            or source.get("path") != f"params.{field}" or source.get("basis") != basis
+            or source.get("conversion") != conversion
+            or source.get("waveform_assumption") != ("sinusoidal" if basis == "peak" else None)
+            or type(source.get("value_A")) not in (int, float) or source["value_A"] != record[0]
+            or set(_query_codes(row.get("depends_on"))) != {"Pcu", field, "R_phase"}):
+        return
+    value, unit, effective = record
+    if value != effective:
+        projected = source.get("effective_value_A")
+        if type(projected) is not float or projected != effective:
+            return
+        yield f"C2a 回执投影 · {field}={projected} {unit} · 原申报 {field}={value} {unit} · 采用值待核"
+        return
+    if "effective_value_A" in source:
+        return
+    yield f"C2a 已采用 · {field}={value} {unit} · 方法 {method}{declared_method}"
+    if other in original:
+        unused = _query_record(original[other])
+        value, unit = unused.get("value"), unused.get("unit")
+        other_effective = _query_record(_query_record(result.get("effective_params")).get(other))
+        saved_value, saved_unit = other_effective.get("value"), other_effective.get("unit")
+        if (type(saved_value) not in (int, float) or type(value) not in (int, float) or value != saved_value
+                or not isinstance(unit, str) or not isinstance(saved_unit, str)
+                or _norm_unit(unit) != _norm_unit(saved_unit)):
+            yield f"双报电流 · {other} 原申报待核（原始记录与有效副本不一致或缺失） · 未核实峰值与 RMS 配对"
+            return
+        unit_code = _norm_unit(unit) if isinstance(unit, str) and unit.isprintable() else None
+        unit_label = "单位待核"
+        if unit_code == "A":
+            unit_label = unit
+        elif unit_code in ("mA", "kA"):
+            unit_label = f"{unit}（单位不可直接使用）"
+        declaration = (f"{other}={value} {unit_label}"
+                       if type(value) in (int, float) else f"{other}（原值未记录）")
+        other_method = _query_current_method(result, original, other, "peak" if basis == "rms" else "rms")
+        if other_method is None:
+            other_method = " · 申报方法或口径待核"
+        yield f"双报电流 · {declaration} 未参与本式{other_method} · 未核实峰值与 RMS 配对"
+
+
+def _query_efficiency_lines(result, row, original):
+    fields = (("P_out", "W"), ("P_loss", "W"), ("eta", "%"))
+    if set(_query_codes(row.get("depends_on"))) != {field for field, _ in fields}:
+        return
+    records = [_query_electrical_input(result, original, field, unit) for field, unit in fields]
+    if any(record is None or record[0] != record[2] for record in records):
+        return
+    evidence = row["evidence"]
+    comparison = evidence["comparison"]
+    if type(comparison.get("reported")) not in (int, float) or comparison["reported"] != float(records[-1][0]):
+        return
+    # 核对运行记录已有的小数摘要，展示时仍使用未经舍入的原申报值。
+    for (field, _), (value, _, _) in zip(fields[:2], records[:2]):
+        saved = evidence.get(f"{field}_W")
+        if type(saved) not in (int, float) or saved != round(float(value), 3):
+            return
+    output, loss, eta = (f"{field}={value} {unit}" for (field, _), (value, unit, _) in zip(fields, records))
+    values = f"{output} · {loss} · 申报效率 {eta}"
+    yield f"C3b 效率依据 · 100 × P_out / (P_out + P_loss) · {values}"
+    if "C3_efficiency_denom_bug" in row["finding_codes"]:
+        yield "候选线索 · 可能误用 P_out 作分母，待核对原公式"
+
+
+def _query_electrical_lines(result, entry, check, finding=None):
+    if check not in _ELECTRICAL_CHECKS:
+        return
+    row, original = _query_electrical_record(result, entry, check, finding)
+    render = _query_copper_lines if check == _COPPER_CHECK else _query_efficiency_lines
+    lines = tuple(render(result, row, original)) if row else ()
+    yield from lines or (f"{_ELECTRICAL_CHECKS[check]} 证据不足 · 无法确认本次采用的字段与口径",)
+
+
+def _query_finding_text(finding):
+    return _ELECTRICAL_FINDING_TEXT.get(finding["code"], finding["message"])
+
+
+def _query_text(result, entry):
     """用原报告保留的值展示定位和证据。"""
+    from .check_catalog import finding_check
+    from .execution_archive import EXECUTION_ARCHIVE_FIELD, EXECUTION_HOLD
     from .locate import UNRECORDED
 
     def show(value):
         return UNRECORDED if value is None else (
             value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False))
 
-    yield (f"{show(result['case_id'])} · 工程状态 {show(result['status'])} · "
+    warning = result.get("archive_warning")
+    conflicts = result.get(EXECUTION_ARCHIVE_FIELD, ())
+    status_label = "原记录工程状态" if warning or conflicts else "工程状态"
+    yield (f"{show(result['case_id'])} · {status_label} {show(result['status'])} · "
            f"用途 {show(result['purpose'])} · 输入序号 {show(result['input_sequence'])}")
+    if warning:
+        yield "读档警告 · 热凭据冲突 · 暂缓送审，热裕量待核对"
+    if conflicts:
+        yield f"读档警告 · 执行凭据冲突 · {EXECUTION_HOLD}"
+        for conflict in conflicts:
+            yield f"  {conflict['path']} · {conflict['check'] or '整案'}"
     yield f"旧版兼容状态 {show(result['legacy_status'])}"
     coverage = result["coverage"]
     if coverage:
@@ -572,6 +881,8 @@ def _query_text(result):
         yield f"必审覆盖 {UNRECORDED}"
     yield f"输入来源 {show(result['source_file'])} · case hash {show(result['case_hash'])}"
     yield f"代码指纹 {show(result['code_digest'])}"
+    engineering_lines = tuple(_query_engineering_lines(entry, archive_warning=warning))
+    yield from engineering_lines
 
     if result["mode"] == "locate":
         if result["next_action"] == "explain":
@@ -579,11 +890,14 @@ def _query_text(result):
             if checks:
                 yield f"仍有未审项 {checks} · 使用 explain --check 查看停审原因"
             else:
-                yield "工程审计仍未完成 · 使用 explain --check 核对判据覆盖及证据"
+                yield ("工程审计仍未完成 · 请核对上述工程证据" if engineering_lines or warning else
+                       "工程审计仍未完成 · 使用 explain --check 核对判据覆盖及证据")
         elif not result["findings"]:
-            yield "报告没有匹配的异常或复核线索"
+            yield ("报告未记录匹配的异常定位条目 · 请核对上述工程证据" if engineering_lines or warning else
+                   "报告没有匹配的异常或复核线索")
         for finding in result["findings"]:
-            yield f"{finding['severity']} · {finding['code']} · {finding['message']}"
+            yield f"{finding['severity']} · {finding['code']} · {_query_finding_text(finding)}"
+            yield from _query_electrical_lines(result, entry, finding_check(finding["code"]), finding)
             yield f"比较记录 {show(finding['comparison'])}"
             if not finding["candidates"]:
                 yield "零条候选线索命中" if finding["candidates_recorded"] else "报告未记录候选线索"
@@ -607,6 +921,7 @@ def _query_text(result):
                f" · 路径 {show(record.get('source_paths'))} · 证据 {show(record.get('evidence'))}")
     yield f"公式依据 {show(result['formula'])}"
     yield f"未舍入比较记录 {show(result['comparison'])}"
+    yield from _query_electrical_lines(result, entry, check["check"])
     evidence = check["evidence"] or {}
     if evidence.get("status") == "feedback_divergent_g_ge_1":
         yield "报告记录反馈增益达到失稳条件，无有限稳态"
@@ -624,7 +939,7 @@ def _query_text(result):
         yield f"派生覆盖记录 {show(result['params_overwritten'])}"
     yield f"来源核验记录 {show(result['sources'])}"
     for finding in result["findings"]:
-        yield f"{finding['severity']} · {finding['code']} · {finding['message']}"
+        yield f"{finding['severity']} · {finding['code']} · {_query_finding_text(finding)}"
     for other in result["other_checks"]:
         if other.get("executed") or other.get("required"):
             yield f"其他判据 {other['check']} · {show(other['status'])} · {show(other.get('reason'))}"
@@ -655,7 +970,7 @@ def cmd_query(mode, args):
             entry = select_case(load_report(options.report), options.case_id, options.sequence)
             result = explain(entry, options.check) if mode == "explain" else locate(entry, options.finding)
             output = (json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) if options.format == "json"
-                      else "\n".join(_query_text(result)))
+                      else "\n".join(_query_text(result, entry)))
     except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError) as exc:
         print(f"报告查询失败 · {exc}", file=sys.stderr)
         return 2

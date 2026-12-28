@@ -15,13 +15,15 @@ from uuid import uuid4
 
 from .audit_core import audit, parse_case_doc
 from .audit_result import PURPOSES, RESULT_VERSION
-from .case_io import Candidate, run_cases_serial
+from .case_io import (Candidate, CaseInputUnderflow, UNREPRESENTABLE_CASE_NUMBER, check_case_input_numbers,
+                      loads_case_input, run_cases_serial)
 from .motorcad import MotReadError, parse_mot
 from .motorcad_mapping import MAPPING_VERSION, PREVIEW_VERSION, MappingConfirmation, preview_mapping
 from .plugins import PluginError, parse_request
 from .provenance import SourceCheck, sha256_bytes
-from .replay_compare import audit_view, compare_entries, mapping_view
+from .replay_compare import audit_view, bind_archive_audit_view, compare_entries, mapping_view
 from .schema import SCHEMA_VERSION
+from .thermal_receipt import thermal_receipt_warning
 
 
 ARCHIVE_VERSION = 1
@@ -86,7 +88,7 @@ def _json(data) -> bytes:
                       separators=(",", ":")).encode("utf-8")
 
 
-def _decode(data: bytes, stage: str, code: str):
+def _decode(data: bytes, stage: str, code: str, *, case_input=False):
     def pairs(items):
         result = dict(items)
         if len(result) != len(items):
@@ -94,7 +96,8 @@ def _decode(data: bytes, stage: str, code: str):
         return result
 
     try:
-        value = json.loads(data.decode("utf-8-sig"), object_pairs_hook=pairs)
+        loads = loads_case_input if case_input else json.loads
+        value = loads(data.decode("utf-8-sig"), object_pairs_hook=pairs)
         _json(value)
         return value
     except (ValueError, TypeError, RecursionError):
@@ -308,7 +311,7 @@ def _sources(declared, paths, expected: list | None) -> tuple[list[SourceCheck],
 
 
 def _audit(data: bytes, config: dict, paths, expected: list | None, row: dict) -> tuple[dict, dict, dict]:
-    raw = _decode(data, "parse", "invalid_case_json")
+    raw = _decode(data, "parse", "invalid_case_json", case_input=True)
     # 显式的正式案例路径只接收现有 JSON 契约。不要把预览或原始模型当案例。
     if (not isinstance(raw, dict) or raw.get("schema") != SCHEMA_VERSION
             or {"preview_version", "reports", "engineering_audit", "audit"}.intersection(raw)):
@@ -316,7 +319,10 @@ def _audit(data: bytes, config: dict, paths, expected: list | None, row: dict) -
     if isinstance(raw.get("case_id"), str) and raw["case_id"]:
         row["audit_case_id_sha256"] = _digest(raw["case_id"])
     try:
+        check_case_input_numbers(raw)
         case = parse_case_doc(raw, "snapshot.json")
+    except CaseInputUnderflow:
+        raise ReplayError("parse", UNREPRESENTABLE_CASE_NUMBER) from None
     except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
         raise ReplayError("parse", "invalid_case_json") from None
     checks, row["source_sha256"] = _sources(case.sources, paths, expected)
@@ -383,13 +389,12 @@ def _verified_outputs(root: Path, row: dict, *, compare: bool = False) -> dict |
                 or (row["kind"] == "mapping" and not isinstance(view.get("targets"), dict))
                 or (row["kind"] == "audit" and not isinstance(view.get("checks"), dict))):
             raise ReplayError("archive_check", "archive_view_invalid")
-        if compare and row["kind"] == "audit" and report_bytes is not None:
-            # 从已核验的原报告补取口径，旧归档无需重写稳定视图。
-            report = _decode(report_bytes, "archive_check", "archive_report_invalid")
-            engineering = report.get("engineering_audit") if isinstance(report, dict) else None
-            if isinstance(engineering, dict):
-                view["_declared_input"] = engineering.get("original_input")
-                view["_input_basis"] = engineering.get("input_basis")
+        if compare and row["kind"] == "audit":
+            # 原报告与稳定视图各自校验过摘要，再核对可以相互印证的证据。
+            report = _decode(report_bytes, "archive_check", "archive_report_invalid") if report_bytes is not None else {}
+            if not isinstance(report, dict):
+                raise ReplayError("archive_check", "archive_report_invalid")
+            return bind_archive_audit_view(view, report, thermal_receipt_warning(report), manifest=row)
         return view
     return None
 

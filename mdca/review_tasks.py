@@ -30,7 +30,8 @@ def _items(rows, failures):
                    "observation": "；".join(row["thermal_notes"]),
                    "action": "核对损耗、热阻、限值、求解状态和校准依据"}
     for failure in failures:
-        yield {"kind": "ERROR", "source": failure["source"], "observation": failure["reason"],
+        yield {"kind": "ERROR", "case_id": failure.get("case_id", ""),
+               "source": failure["source"], "observation": failure["reason"],
                "action": "按来源位置检查输入或审计失败原因，修复后重新提交"}
 
 

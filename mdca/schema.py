@@ -17,6 +17,7 @@ MDCA 候选契约校验器（轻量，无外部依赖）
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -37,6 +38,7 @@ REQUIRED_TOP = ("schema", "case_id", "params", "limits")
 # （这就是「审数据能不能用」与「算电机性能」的分界）。
 REQUIRED_PARAMS = ("Pcu", "Pfe", "Ta")
 SOURCE_TYPES = ("ai", "optimizer", "human", "external")
+CALIBRATION_SOURCE_TYPES = ("external_model_mismatch", "measured", "simulation_hifi")
 TEMP_TYPES = ("mean", "hotspot")
 CONSERVATISM = ("conservative", "optimistic")
 PALETTE_ENUMS = {
@@ -53,6 +55,36 @@ PALETTE_ENUMS = {
                "measured", "design_target", "literature", "convention"),
 }
 GEOM_FIELDS = ("Z", "P_slot", "L", "D_gap", "g", "A_case", "L_ins")
+
+
+# 正式录入、审计与对比共用的字段名称和单位。
+META_NUMBER_FIELDS = ("p", "kw", "coils_per_phase", "n_rpm", "U_bus", "N_ref", "R_ref", "A_case")
+UNCERTAINTY_ALIASES = {"Tw_uncertainty": "Tw_unc", "Tr_uncertainty": "Tr_unc"}
+UNCERTAINTY_UNITS = dict.fromkeys((*UNCERTAINTY_ALIASES, *UNCERTAINTY_ALIASES.values()), "K")
+REPORTED_UNITS = {**dict.fromkeys(("Tw", "Ts", "Tr"), "C"), **UNCERTAINTY_UNITS}
+LIMIT_UNITS = {"Tw_max": "C", "Tr_max": "C"}
+POINT_UNITS = {**dict.fromkeys(("Tw", "Ts", "Ta", "Tr", "Tw_calc", "Tw_exp"), "C"),
+               **dict.fromkeys(("Pcu", "Pfe", "Peddy", "Ptot"), "W"),
+               "P_kW": "kW", "R": "K/W", "x": None}
+TOPOLOGY_UNITS = {**dict.fromkeys(("Req_w", "Req_sr", "Rfc", "Rew_a", "claimed_Rsa"), "K/W"),
+                  **dict.fromkeys(("Ks", "Np", "alpha_ew"), "1")}
+SCALING_GEOMETRY_UNITS = {**dict.fromkeys(("P_slot", "L", "D_gap", "g", "L_ins"), "mm"),
+                          "Z": "1", "A_case": "m2"}
+SCALING_SECTION_UNITS = {
+    "reference_R": dict.fromkeys(("Rws", "Rsa", "Rrs"), "K/W"),
+    "reference_geometry": SCALING_GEOMETRY_UNITS,
+    "geometry": SCALING_GEOMETRY_UNITS,
+}
+SCALING_OPTION_UNITS = dict.fromkeys(("relative_uncertainty", "max_deviation"), "1")
+
+COMPARISON_CONDITIONS = (
+    (("n_rpm", "speed_rpm"), "speed_rpm", "speed_conflict", "rpm"),
+    (("T_out", "torque_Nm"), "torque_Nm", "torque_conflict", "N.m"),
+    (("Ta", "ambient_C"), None, "ambient_conflict", "C"),
+    (("I_rms",), None, "current_conflict:I_rms", "A"),
+    (("I_peak",), None, "current_conflict:I_peak", "A"),
+)
+COMPARISON_NUMBER_FIELDS = frozenset(name for aliases, _, _, _ in COMPARISON_CONDITIONS for name in aliases)
 
 
 def _is_num(x: Any) -> bool:
@@ -96,6 +128,36 @@ def validate_param(name: str, p: Any) -> List[str]:
     if ver is not None and not isinstance(ver, bool):
         errs.append(f"params.{name}.verified 必须是布尔")
     return errs
+
+
+def calibration_contract_errors(record: Any) -> List[Tuple[str, str]]:
+    """校准声明的路径及错误，可由文档解析和编辑后的审计共用。"""
+    if record is None:
+        return []
+    if not isinstance(record, dict):
+        return [("calibration", "calibration 必须是对象")]
+    errors = []
+    source = record.get("source_type")
+    if source is not None and (not isinstance(source, str) or source not in CALIBRATION_SOURCE_TYPES):
+        errors.append(("calibration.source_type", "calibration.source_type 必须是已支持的校准来源或 null"))
+    for key, minimum, domain in (("delta_cal_K", 0, "非负"), ("gamma", 1, "不小于 1 的")):
+        if key not in record or (key == "delta_cal_K" and record[key] is None):
+            continue
+        value = record[key]
+        try:
+            valid_value = _is_num(value) and value >= minimum and math.isfinite(value)
+        except OverflowError:
+            valid_value = False
+        if not valid_value:
+            path = f"calibration.{key}"
+            errors.append((path, f"{path} 必须是{domain}有限数"))
+    for key in ("fitted_on_same_points", "model_similarity_assumed"):
+        if key in record and not isinstance(record[key], bool):
+            path = f"calibration.{key}"
+            errors.append((path, f"{path} 必须是布尔值"))
+    if "note" in record and not isinstance(record["note"], str):
+        errors.append(("calibration.note", "calibration.note 必须是字符串"))
+    return errors
 
 
 def validate_document(doc: Any) -> List[str]:
@@ -146,14 +208,7 @@ def validate_document(doc: Any) -> List[str]:
         if tr is not None and (not _is_num(tr) or tr <= 0):
             errs.append("limits.Tr_max 必须是正数")
 
-    cal = doc.get("calibration")
-    if cal is not None:
-        if not isinstance(cal, dict):
-            errs.append("calibration 必须是对象")
-        else:
-            d = cal.get("delta_cal_K")
-            if d is not None and (not _is_num(d) or d < 0):
-                errs.append("calibration.delta_cal_K 必须是非负数")
+    errs.extend(error for _, error in calibration_contract_errors(doc.get("calibration")))
 
     dom = doc.get("domain")
     if dom is not None:
@@ -205,7 +260,7 @@ def validate_document(doc: Any) -> List[str]:
 # --------------------------------------------------------------------------
 
 
-def read_jsonl(path: Path) -> List[Tuple[int, Any, Optional[str]]]:
+def read_jsonl(path: Path, *, loads=json.loads) -> List[Tuple[int, Any, Optional[str]]]:
     """读 JSONL：每行一个候选。返回 [(行号, 对象, 错误信息)]。
     单行解析失败不影响其他行（纠偏基线 B2 要求）。"""
     out: List[Tuple[int, Any, Optional[str]]] = []
@@ -217,7 +272,7 @@ def read_jsonl(path: Path) -> List[Tuple[int, Any, Optional[str]]]:
             try:
                 # 逐行拒绝解码时保留的非法字节，避免整批中断或静默替换。
                 s.encode("utf-8")
-                out.append((i, json.loads(s), None))
+                out.append((i, loads(s), None))
             except UnicodeError:
                 out.append((i, None, "不是有效的 UTF-8 文本"))
             except (ValueError, RecursionError) as e:

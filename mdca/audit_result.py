@@ -1,9 +1,16 @@
 """版本化工程审计结果与旧状态迁移。"""
 
+from collections.abc import Mapping
+import json
 from math import isfinite
+
+from .check_catalog import REVIEW_ANOMALY_CODES, finding_is_anomaly
+from .schema import TEMP_TYPES
+from .thermal_interval_coverage import UNCOVERED_REASON
 
 
 RESULT_VERSION = "1.1"
+WINDING_LIMIT_BASIS_REASON = "winding_temperature_type_mismatch"
 THERMAL_REQUIRED = ("I1_thermal_kcl", "I2_implied_resistance")
 THERMAL_INPUT_UNITS = {"Peddy": "W", "Tref": "C", "alpha": "1/K"}
 PURPOSES = {"thermal": ("thermal-2", THERMAL_REQUIRED)}
@@ -15,7 +22,7 @@ REVIEW_MIGRATION = {
     "C1_bus_voltage_tight": "manual_review",
     "C2_turn_scaling_mismatch": "pending_confirmation",
     "C2_slot_fill_unmatched": "pending_confirmation",
-    "C3_efficiency_denom_bug": "anomaly",
+    **dict.fromkeys(REVIEW_ANOMALY_CODES, "anomaly"),
     "I2_cooling_regime_mismatch": "manual_review",
     "I3_rsa_non_constant": "pending_confirmation",
     "I3_non_monotonic_response": "pending_confirmation",
@@ -80,7 +87,173 @@ def _input_basis(checks, original_input, used):
     return basis
 
 
-def build_result(report, purpose, original_input, plugin_failure):
+def declared_winding_limit_conflict(original):
+    """从原申报提取明确异类的口径，计算入口另行确认输入有效。"""
+    limits = original.get("limits") if isinstance(original, Mapping) else None
+    limit_type = limits.get("temperature_type") if isinstance(limits, Mapping) else None
+    if limit_type not in TEMP_TYPES:
+        return None
+    # 与 I1/I2 的有效读数顺序一致，未标记的有效声明不借用低优先级来源的标签。
+    for source in ("reported", "_ai_reported", "params"):
+        values = original.get(source)
+        raw = values.get("Tw") if isinstance(values, Mapping) else None
+        if raw is None:
+            continue
+        palette = raw.get("palette") if isinstance(raw, Mapping) else None
+        declared_type = palette.get("temp_basis") if isinstance(palette, Mapping) else None
+        if declared_type not in TEMP_TYPES or declared_type == limit_type:
+            return None
+        return {
+            "status": "UNAVAILABLE", "reason": WINDING_LIMIT_BASIS_REASON,
+            "limit": {"path": "limits.temperature_type", "temperature_type": limit_type},
+            "winding": [{"path": f"{source}.Tw.palette.temp_basis", "temperature_type": declared_type}],
+        }
+    return None
+
+
+def winding_limit_unavailable(result):
+    """现行冲突信号优先，避免从缺损的比较证据恢复已停用裕量。"""
+    if not isinstance(result, dict):
+        return False
+    if "thermal_limit_comparison" in result:
+        # 现行契约只有停用时才写此字段，无法解释的记录继续停用。
+        return True
+    evidence = result.get("evidence")
+    unresolved = evidence.get("unresolved") if isinstance(evidence, dict) else None
+    return any(reasons == WINDING_LIMIT_BASIS_REASON
+               or isinstance(reasons, (list, tuple)) and WINDING_LIMIT_BASIS_REASON in reasons
+               for reasons in (result.get("status_reasons"), unresolved))
+
+
+def _recorded_winding_conflict(document, *, effective_view=False):
+    """只在同一份申报内确认有效读数和显式异类限值。"""
+    conflict = declared_winding_limit_conflict(document)
+    if conflict is None:
+        return False
+    limit = _basis_number(document["limits"].get("Tw_max"))
+    if limit is None or limit <= 0:
+        return False
+    from .audit_core import _norm_unit, finite_number
+
+    source = conflict["winding"][0]["path"].split(".", 1)[0]
+    if effective_view and source == "params":
+        # 顶层报告可能省略仍被 I1 取用的 _ai_reported，不能因此改选 params。
+        consistency = document.get("consistency")
+        execution = consistency.get("execution") if isinstance(consistency, Mapping) else None
+        for check in execution if isinstance(execution, (list, tuple)) else ():
+            if isinstance(check, Mapping) and check.get("check") == THERMAL_REQUIRED[0]:
+                nodes = check.get("nodes")
+                winding = nodes.get("Tw") if isinstance(nodes, Mapping) else None
+                paths = winding.get("source_paths") if isinstance(winding, Mapping) else None
+                if isinstance(paths, (list, tuple)) and any(path in paths for path in ("reported.Tw", "_ai_reported.Tw")):
+                    return False
+    raw = document[source]["Tw"]
+    value = raw.get("value")
+    valid = _basis_number(value) is not None if source == "params" else finite_number(value)
+    return valid and _norm_unit(raw.get("unit")) == "C"
+
+
+def _hidden_ai_winding_conflict(report):
+    """顶层省略的 AI 绕组读数须与同报告的声明、I1 节点和限值相符。"""
+    for source in ("reported", "_ai_reported"):
+        visible = report.get(source)
+        if visible is not None and (not isinstance(visible, Mapping) or visible.get("Tw") is not None):
+            return False
+    consistency = report.get("consistency")
+    declarations = consistency.get("declarations") if isinstance(consistency, Mapping) else None
+    if not isinstance(declarations, Mapping):
+        return False
+    entries = declarations.get("Tw")
+    if not isinstance(entries, list) or any(not isinstance(row, Mapping) for row in entries):
+        return False
+    paths = [row.get("path") for row in entries]
+    # I1 的路径保留实际的声明顺序。参数的同值旁证不改变 AI 读数优先级。
+    if paths not in (["_ai_reported.Tw"], ["params.Tw", "_ai_reported.Tw"]):
+        return False
+    entry = entries[-1]
+    limits = report.get("limits")
+    raw = entry.get("record")
+    if (entry.get("implicit_unit") != "C" or entry.get("reason") is not None
+            or not _recorded_winding_conflict({"_ai_reported": {"Tw": raw}, "limits": limits})):
+        return False
+    limit_entry = {"path": "limits.Tw_max", "record": limits["Tw_max"], "implicit_unit": "C"}
+    if not _same_input(declarations.get("Tw_max"), [limit_entry]):
+        return False
+    execution = consistency.get("execution")
+    if not isinstance(execution, list):
+        return False
+    matches = [row for row in execution if isinstance(row, Mapping) and row.get("check") == THERMAL_REQUIRED[0]]
+    if len(matches) != 1:
+        return False
+    check = matches[0]
+    if (check.get("executed") is not True or check.get("applicable") is not True
+            or check.get("status") not in ("EXECUTED", "PARTIAL")):
+        return False
+    nodes = check.get("nodes")
+    node = nodes.get("Tw") if isinstance(nodes, Mapping) else None
+    if (not isinstance(node, Mapping) or node.get("status") != "EXECUTED" or node.get("declared") is not True
+            or node.get("source_paths") != paths or node.get("reason") is not None
+            or node.get("missing_fields") != [] or node.get("rejected_fields") != {}):
+        return False
+    detail = node.get("evidence")
+    evidence = check.get("evidence")
+    comparison = evidence.get("comparison") if isinstance(evidence, Mapping) else None
+    saved = _basis_number(detail.get("Tw_reported_C")) if isinstance(detail, Mapping) else None
+    return (saved == float(raw["value"]) and isinstance(comparison, Mapping)
+            and _same_input(comparison.get("Tw_reported_C"), saved))
+
+
+def report_winding_limit_unavailable(report):
+    """读回报告时保留已有停用信号，并从独立完整的申报确认异类。"""
+    if not isinstance(report, Mapping):
+        return False
+    engineering = report.get("engineering_audit")
+    if winding_limit_unavailable(engineering):
+        return True
+    plugin = report.get("plugins")
+    active = plugin.get("active") if isinstance(plugin, Mapping) else None
+    temperature = report.get("temperature")
+    point = temperature.get("winding_corrected_C") if isinstance(temperature, Mapping) else None
+    if not isinstance(active, (list, tuple)) or "thermal" not in active or _basis_number(point) is None:
+        return False
+    original = engineering.get("original_input") if isinstance(engineering, Mapping) else None
+    return (_recorded_winding_conflict(original) or _recorded_winding_conflict(report, effective_view=True)
+            or _hidden_ai_winding_conflict(report))
+
+
+def winding_limit_comparison_evidence(result):
+    """仅展示能与原申报相互印证的路径，保持存档原文。"""
+    if not isinstance(result, dict):
+        return None
+    record = result.get("thermal_limit_comparison")
+    if isinstance(record, dict) and record == declared_winding_limit_conflict(result.get("original_input")):
+        return record
+    return None
+
+
+def _pressure_review_masks_box_failure(report, interval_coverage):
+    """旧压力汇总可以盖过已记录的箱角失败，工程异常仍保留该失败。"""
+    plugins = report.get("plugins")
+    active = plugins.get("active") if isinstance(plugins, Mapping) else None
+    reasons = report["audit"].get("reasons")
+    if (not isinstance(active, (list, tuple)) or "thermal" not in active
+            or not isinstance(reasons, (list, tuple))
+            or "decision_flipped_under_stress" not in reasons):
+        return False
+    point = report.get("verdict_point")
+    coupling = report.get("coupling")
+    box = report.get("box_coupling")
+    winding = interval_coverage.get("winding")
+    if not all(isinstance(record, dict) for record in (point, coupling, box, winding)):
+        return False
+    status, reason = box.get("status"), box.get("reason")
+    return (point.get("status") == "POINT_PASS" and coupling.get("status") == "CONVERGED"
+            and status == "COUPLING_FAILED" and reason == "corner_solve_failed" and reason in reasons
+            and _same_input(box, report.get("verdict_box"))
+            and winding.get("box_status") == status and winding.get("box_reason") == reason)
+
+
+def build_result(report, purpose, original_input, plugin_failure, interval_coverage, limit_comparison=None):
     """从内核的执行记录与证据计算唯一工程状态。"""
     profile, required = PURPOSES.get(purpose, (None, ()))
     physical = report["consistency"]
@@ -108,19 +281,20 @@ def build_result(report, purpose, original_input, plugin_failure):
                 err.startswith(("params 缺少必需参数 ", "limits 缺少 ")) for err in contract_errors)
             if code in NON_ANOMALY_BLOCKS or (code == "P0_contract" and missing_only):
                 unresolved.add(code)
-            else:
-                anomalies.add(code)
+                continue
         if severity == "REVIEW":
             kind = REVIEW_MIGRATION.get(code, "pending_confirmation")
             migration.append({"code": code, "classification": kind})
-            if kind == "anomaly":
-                anomalies.add(code)
-            elif kind != "information":
+            if kind not in ("anomaly", "information"):
                 unresolved.add(code)
+        if finding_is_anomaly(code, severity):
+            anomalies.add(code)
 
     legacy = report["audit"]["overall_status"]
     if legacy in ("MODEL_FAIL", "COUPLING_FAILED"):
         anomalies.add(legacy)
+    elif legacy == "MODEL_REVIEW" and not plugin_failure and _pressure_review_masks_box_failure(report, interval_coverage):
+        anomalies.add("COUPLING_FAILED")
     if legacy in ("MODEL_REVIEW", "SOLVER_UNKNOWN"):
         unresolved.add(legacy)
     if not required:
@@ -133,6 +307,10 @@ def build_result(report, purpose, original_input, plugin_failure):
         unresolved.add("required_nodes_not_executed")
     if plugin_failure:
         unresolved.add(plugin_failure)
+    if interval_coverage["status"] == "INCOMPLETE":
+        unresolved.add(UNCOVERED_REASON)
+    if limit_comparison is not None:
+        unresolved.add(WINDING_LIMIT_BASIS_REASON)
     if "P1_source_hash" in anomalies:
         unresolved.add("source_evidence_rejected")
     reviewed = [row["check"] for row in checks if row["executed"]]
@@ -143,13 +321,21 @@ def build_result(report, purpose, original_input, plugin_failure):
                   "EXECUTION_ERROR" if plugin_failure else "COMPLETED",
         "reason": plugin_failure,
     }
+    status_reasons = set(anomalies or unresolved)
+    if limit_comparison is not None:
+        status_reasons.add(WINDING_LIMIT_BASIS_REASON)
+    temperature = report.get("temperature") or {}
+    precision = temperature.get("winding_precision") or {}
+    equilibrium_branches = [name for name in ("point", "interval")
+                            if isinstance(precision.get(name), dict) and "equilibrium" in precision[name]]
     return {
         "version": RESULT_VERSION,
+        **({"thermal_equilibrium": {"version": 1, "branches": equilibrium_branches}} if equilibrium_branches else {}),
         "purpose": purpose,
         "required_configuration": profile,
         "required_checks": list(required),
         "status": "BLOCK" if anomalies else "INCOMPLETE" if unresolved else "PASS",
-        "status_reasons": sorted(anomalies or unresolved) or ["required_checks_executed_without_anomaly"],
+        "status_reasons": sorted(status_reasons) or ["required_checks_executed_without_anomaly"],
         "execution": execution,
         "coverage": {
             "required_total": len(required), "required_executed": len(required) - len(missing),
@@ -176,6 +362,8 @@ def build_result(report, purpose, original_input, plugin_failure):
         "review_migration": migration,
         "checks": checks,
         "input_basis": input_basis,
+        "thermal_interval_coverage": interval_coverage,
+        **({"thermal_limit_comparison": limit_comparison} if limit_comparison is not None else {}),
         "declarations": physical["declarations"],
         "original_input": original_input,
         "legacy_status": legacy,
@@ -193,6 +381,64 @@ def engineering_exit_code(results, *, input_errors=0, execution_errors=0):
     if "BLOCK" in states:
         return 1
     return 3 if not states or "INCOMPLETE" in states else 0
+
+
+def _same_input(left, right, *, json_arrays=False):
+    """比较记录的结构和叶值类型。比较 JSON 投影时元组与列表同属数组。"""
+    if type(left) is not type(right) and not (
+            json_arrays and isinstance(left, (list, tuple)) and isinstance(right, (list, tuple))):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _same_input(value, right[key], json_arrays=json_arrays) for key, value in left.items())
+    if isinstance(left, (list, tuple)):
+        return len(left) == len(right) and all(_same_input(a, b, json_arrays=json_arrays) for a, b in zip(left, right))
+    return left == right
+
+
+def report_issues(report):
+    """按整条记录配对 A 路的镜像，保留每一侧未配对的异常及原顺序。"""
+    issues = list((report.get("validation") or {}).get("issues") or [])
+    unmatched = issues.copy()
+    for issue in (report.get("consistency") or {}).get("issues") or []:
+        for index, original in enumerate(unmatched):
+            if _same_input(issue, original, json_arrays=True):
+                unmatched.pop(index)
+                break
+        else:
+            issues.append(issue)
+    return issues
+
+
+class ReportReadError(ValueError):
+    """独立报告文件的可公开读取错误。"""
+
+
+def _unique_report_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ReportReadError("报告 JSON 包含重复键")
+    return result
+
+
+def _finite_report_float(token):
+    value = float(token)
+    if not isfinite(value):
+        raise ReportReadError("报告 JSON 包含非有限数值")
+    return value
+
+
+def read_report_json(path):
+    """只打开指定报告，拒绝重复键和非有限数值。"""
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_report_keys,
+                          parse_float=_finite_report_float, parse_constant=_finite_report_float)
+    except ReportReadError:
+        raise
+    except OSError:
+        raise ReportReadError("无法读取报告文件") from None
+    except (ValueError, RecursionError):
+        raise ReportReadError("报告 JSON 无效") from None
 
 
 def read_audit_cases(document):

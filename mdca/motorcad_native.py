@@ -22,6 +22,11 @@ _THERMAL_SECTIONS = {
     ),
 }
 
+_RESULT_SIGNATURES = {
+    "SteadyState": ("温度", frozenset(_THERMAL_SECTIONS)),
+    "EMagnetic": ("驱动", frozenset(("电磁", "矢量图", "等效电路"))),
+}
+
 
 def describe_result_origin(declarations):
     """记录声明和补件，来源声明及证据引用本身不授予审计资格。"""
@@ -107,6 +112,70 @@ def preview_native_csv_bytes(raw, *, expected_sha256, result_type, result_origin
             "result_origin": describe_result_origin(declarations)}
 
 
+def _result_table_restart_line(rows, result_type, *, same_type_only=False):
+    """定位首表签名齐备或已有非空数据后出现的首区块，行号从 1 起。"""
+    first, required = _RESULT_SIGNATURES[result_type]
+    starts = {label for label, _ in _RESULT_SIGNATURES.values()}
+    seen = set()
+    seen_data = False
+    for row in rows:
+        is_section = row["kind"] == "section"
+        if same_type_only:
+            # 原生预览仍按签名和精确区名识别完整同类双表。
+            if is_section and row["section"] == first and required <= seen:
+                return row["line"]
+        else:
+            # 空填充首区块是标记，本身不算已有数据。此处只判非空，不判数值有效性。
+            cells = row["cells"]
+            marker = cells and cells[0].strip() in starts and not any(cell.strip() for cell in cells[1:])
+            if marker and (seen_data or required <= seen):
+                return row["line"]
+            if not seen_data and row["kind"] == "data" and not marker and any(cell.strip() for cell in cells):
+                seen_data = True
+        if is_section:
+            seen.add(row["section"])
+    return None
+
+
+_EM_SECTIONS = {"驱动", "电磁", "矢量图", "等效电路", "损耗", "绕组"}
+
+
+def _em_scoped_rows(rows):
+    """给计算端标记电磁字段所属的物理分区与歧义，不修改原生预览。"""
+    restart = _result_table_restart_line(rows, "EMagnetic")
+    first, _ = _RESULT_SIGNATURES["EMagnetic"]
+    seen = set()
+    active = None
+    ambiguous = populated = False
+    for row in rows:
+        cells = row["cells"]
+        title = cells[0].strip() if cells else ""
+        restarted = restart is not None and row["line"] >= restart
+        if title in _EM_SECTIONS and not any(cell.strip() for cell in cells[1:]):
+            exact = cells == [title]
+            if title == first and not restarted and not exact:
+                # 首批数据前的空驱动标记不赋予取数资格，仍保留预览的分区归属。
+                if row["kind"] == "section":
+                    active = None
+                continue
+            # 首区块由全表重启门控；其他同名段在已填数据或离开后重新出现时隔离。
+            continuation = active == title and not (ambiguous or populated)
+            ambiguous = not exact or title != first and title in seen and not continuation
+            if exact:
+                seen.add(title)
+            active = title
+            section_line = row["section_line"] if exact else row["line"]
+            populated = False
+        elif row["kind"] == "section":
+            active = None
+        elif active is not None and row["kind"] == "data":
+            if any(cell.strip() for cell in cells):
+                populated = True
+                # 异常表头下已有数据，后续标准表头不能把同名段恢复为首段。
+                seen.add(active)
+            yield row, active, section_line, ambiguous or restarted
+
+
 def _read_rows(content, result_type):
     reader = csv.reader(io.StringIO(content, newline=""), delimiter=";", strict=True)
     rows = []
@@ -138,25 +207,19 @@ def _read_rows(content, result_type):
             kind = "data"
         row.update(kind=kind, section=section, section_line=section_line)
         rows.append(row)
-    signatures = {"SteadyState": ("温度", set(_THERMAL_SECTIONS)),
-                  "EMagnetic": ("驱动", {"电磁", "矢量图", "等效电路"})}
-    first, required = signatures[result_type]
+    first, required = _RESULT_SIGNATURES[result_type]
     sections = set(section_headers)
     first_section = next(iter(section_headers), None)
     other = "EMagnetic" if result_type == "SteadyState" else "SteadyState"
-    other_first, other_required = signatures[other]
+    other_first, other_required = _RESULT_SIGNATURES[other]
     mixed = other_first in sections and other_required <= sections
     if (not data_count or first_section != first or not required <= sections or mixed
             or (result_type == "EMagnetic" and sections & _THERMAL_SECTIONS.keys())):
         raise ValueError("Motor-CAD 原生 CSV 与声明类型不符或缺少可识别分区")
-    seen = set()
-    restarted = False
-    for section in section_headers:
-        if section == first and not restarted and required <= seen:
-            restarted = True
-            seen.clear()
-        seen.add(section)
-        if restarted and required <= seen:
+    restart = _result_table_restart_line(rows, result_type, same_type_only=True)
+    if restart is not None:
+        tail_sections = {row["section"] for row in rows if row["kind"] == "section" and row["line"] >= restart}
+        if required <= tail_sections:
             raise ValueError("Motor-CAD 原生 CSV 包含多份同类型结果表")
     return rows
 
